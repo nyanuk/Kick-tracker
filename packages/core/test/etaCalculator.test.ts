@@ -183,6 +183,68 @@ describe('calculateNextLevelEta', () => {
     expect(boostedFallback.hoursRemaining).toBeCloseTo(curveFallback.hoursRemaining!, 5);
   });
 
+  it('resets DOM % run across a 20h offline gap so offline hours do not inflate hoursRemaining', () => {
+    const domProfile = makeProfile({
+      level: 63,
+      progressXp: null,
+      xpToNextLevel: null,
+      totalXp: null,
+      percentToNextLevel: 75,
+      source: 'dom',
+    });
+
+    // Day 1 session: 60% -> 65% in 30m (10%/hr)
+    // 20h offline gap
+    // Day 2 session: 65% -> 75% in 60m (10%/hr)
+    // Remaining: 25% at 10%/hr -> 2.5h (would be ~28.3h if 20h gap were included!)
+    const multiSessionSamples: XpSample[] = [
+      {
+        timestamp: new Date(NOW_MS - (21 * 60 + 30) * 60_000).toISOString(),
+        level: 63,
+        totalXp: null,
+        progressXp: null,
+        xpToNextLevel: null,
+        percentToNextLevel: 60,
+        source: 'dom',
+        isDuplicateBoost: false,
+      },
+      {
+        timestamp: new Date(NOW_MS - 21 * 60 * 60_000).toISOString(),
+        level: 63,
+        totalXp: null,
+        progressXp: null,
+        xpToNextLevel: null,
+        percentToNextLevel: 65,
+        source: 'dom',
+        isDuplicateBoost: false,
+      },
+      {
+        timestamp: new Date(NOW_MS - 60 * 60_000).toISOString(),
+        level: 63,
+        totalXp: null,
+        progressXp: null,
+        xpToNextLevel: null,
+        percentToNextLevel: 65,
+        source: 'dom',
+        isDuplicateBoost: false,
+      },
+      {
+        timestamp: NOW_ISO,
+        level: 63,
+        totalXp: null,
+        progressXp: null,
+        xpToNextLevel: null,
+        percentToNextLevel: 75,
+        source: 'dom',
+        isDuplicateBoost: false,
+      },
+    ];
+
+    const eta = calculateNextLevelEta(domProfile, multiSessionSamples, makeCalibration(120), 4, NOW_MS);
+    expect(eta.mode).toBe('percent_estimate');
+    expect(eta.hoursRemaining).toBeCloseTo(2.5, 5);
+  });
+
   it('returns unavailable when profile has neither xpToNextLevel nor percentToNextLevel', () => {
     const profile = makeProfile({
       xpToNextLevel: null,
@@ -221,7 +283,7 @@ describe('projectMultiLevelEta', () => {
     expect(noBonus!.effectiveCompletionIso).toBe(noBonus!.pureCompletionIso);
     expect(noBonus!.isEstimate).toBe(true);
 
-    // Rewards spanning 3 days with total 360 bonus minutes -> 120 avgDailyBonusMinutes (2h/day extra)
+    // Rewards spanning 2 days (48h) with total 360 bonus minutes -> 180 avgDailyBonusMinutes (3h/day extra)
     const rewards: RewardUnpackRecord[] = [
       {
         id: 'r1',

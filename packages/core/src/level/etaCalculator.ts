@@ -4,6 +4,7 @@ import { BASELINE_XP_PER_HOUR, type XpCalibrationResult } from './xpCalibrator.j
 const MS_PER_HOUR = 3_600_000;
 const MS_PER_DAY = 86_400_000;
 const MIN_DOM_PERCENT_GAP_MS = 15 * 60_000;
+const MAX_DOM_SESSION_GAP_MS = 180 * 60_000;
 const DEFAULT_DAILY_WATCH_HOURS = 4;
 
 export interface NextLevelEta {
@@ -102,23 +103,34 @@ function estimateHoursFromDomPercentDelta(
 
   let bestHoursEstimate: number | null = null;
   let runStart = timed[0];
+  let prev = timed[0];
 
   for (let i = 1; i < timed.length; i++) {
     const curr = timed[i];
-    if (curr.sample.isDuplicateBoost) {
+    const prevPct = prev.sample.percentToNextLevel!;
+    const currPct = curr.sample.percentToNextLevel!;
+    const consecutiveGapMs = curr.timeMs - prev.timeMs;
+
+    if (
+      curr.sample.isDuplicateBoost ||
+      consecutiveGapMs > MAX_DOM_SESSION_GAP_MS ||
+      currPct < prevPct
+    ) {
       runStart = curr;
+      prev = curr;
       continue;
     }
 
     const gapMs = curr.timeMs - runStart.timeMs;
     const startPct = runStart.sample.percentToNextLevel!;
-    const currPct = curr.sample.percentToNextLevel!;
     const pctDelta = currPct - startPct;
 
     if (gapMs >= MIN_DOM_PERCENT_GAP_MS && pctDelta > 0) {
       const percentPerHour = pctDelta / (gapMs / MS_PER_HOUR);
       bestHoursEstimate = percentRemaining / percentPerHour;
     }
+
+    prev = curr;
   }
 
   return bestHoursEstimate;
@@ -283,7 +295,7 @@ export function projectMultiLevelEta(
   dailyWatchHours: number,
   nowMs: number,
 ): MultiLevelProjection | null {
-  if (profile === null || !Number.isFinite(targetLevel)) {
+  if (profile === null || !Number.isFinite(profile.level) || !Number.isFinite(targetLevel)) {
     return null;
   }
 
