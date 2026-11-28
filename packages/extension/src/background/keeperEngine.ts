@@ -1054,6 +1054,17 @@ export async function runWatchdogCheck(
   return nextState;
 }
 
+function normalizeOptionalNotes(record: RewardUnpackRecord): void {
+  if (typeof record.notes === 'string') {
+    const trimmed = record.notes.trim();
+    if (trimmed.length > 0) {
+      record.notes = trimmed;
+    } else {
+      delete record.notes;
+    }
+  }
+}
+
 /**
  * Apply any typed extension runtime message cleanly against canonical AppState.
  */
@@ -1564,6 +1575,7 @@ export async function applyRuntimeMessage(
         dedupeKey,
         source: 'manual',
       };
+      normalizeOptionalNotes(fullRecord);
       const upserted = upsertRewardUnpack(state.rewardUnpacks, fullRecord);
       const nextState: AppState = {
         ...state,
@@ -1602,6 +1614,7 @@ export async function applyRuntimeMessage(
         Number.isFinite(merged.bonusWatchMinutes) && merged.bonusWatchMinutes > 0
           ? Math.round(merged.bonusWatchMinutes)
           : 0;
+      normalizeOptionalNotes(merged);
       merged.dedupeKey = buildRewardDedupeKey(merged.caseType, merged.itemName, merged.openedAt);
 
       const nextRewards = state.rewardUnpacks.slice();

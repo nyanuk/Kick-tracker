@@ -90,6 +90,7 @@ export async function saveRewardEdit(
               : 0,
         }
       : {}),
+    ...(patch.notes !== undefined ? { notes: patch.notes.trim() } : {}),
   };
 
   const res = await sendRequest({
@@ -218,7 +219,7 @@ export function RewardsTab({
             rarity,
             isDuplicate,
             bonusWatchMinutes: safeBonusMin,
-            notes: notes.trim() || undefined,
+            notes: notes.trim(),
           })
         : await onLogReward({
             caseType,

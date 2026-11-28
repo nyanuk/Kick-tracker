@@ -420,6 +420,22 @@ describe('Dashboard 4-tab UI & analytics integration', () => {
     );
     expect(okUpdate).toEqual({ ok: true, state: undefined });
 
+    let capturedUpdatePayload: unknown = null;
+    const clearedNoteUpdate = await saveRewardEdit(
+      'r1',
+      { itemName: 'UPDATED_CROWN', notes: '   ' },
+      async (msg) => {
+        capturedUpdatePayload = JSON.parse(JSON.stringify(msg));
+        return { ok: true };
+      },
+    );
+    expect(clearedNoteUpdate).toEqual({ ok: true, state: undefined });
+    expect(capturedUpdatePayload).toEqual({
+      type: 'UPDATE_REWARD',
+      id: 'r1',
+      patch: { itemName: 'UPDATED_CROWN', notes: '' },
+    });
+
     const errDelete = await removeRewardById('missing', async () => ({
       ok: false,
       error: 'Reward record "missing" not found',
@@ -487,6 +503,7 @@ describe('Dashboard 4-tab UI & analytics integration', () => {
     expect(html).toContain('Show Kick.com On-Page HUD');
     expect(html).toContain('Reset Hour');
     expect(html).toContain('Auto-Claim');
+    expect(html).toContain('Enable Opt-In Auto-Claim (OFF)');
     expect(html).toContain('Cloudflare');
     expect(html).toContain('CAPTCHA');
     expect(html).toContain('Debug Payload Inspector');

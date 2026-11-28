@@ -1202,5 +1202,41 @@ describe('keeperEngine & notifier & serviceWorker', () => {
     );
     expect(validReset.response).toMatchObject({ ok: true });
     expect(validReset.state.streakState.resetHourLocal).toBe(23);
+
+    // Simulate MV3 chrome.runtime.sendMessage JSON round-trip clearing notes via empty string ""
+    const logged = await applyRuntimeMessage(
+      state,
+      {
+        type: 'LOG_MANUAL_REWARD',
+        record: {
+          openedAt: new Date(t0).toISOString(),
+          caseType: 'daily',
+          caseName: 'Daily Reward',
+          itemName: 'NOTE_EMOTE',
+          itemCategory: 'emote',
+          rarity: 'rare',
+          isDuplicate: false,
+          bonusWatchMinutes: 0,
+          notes: 'Initial note',
+        },
+      },
+      t0 + 4000,
+      mock.actions,
+    );
+    state = logged.state;
+    const noteId = state.rewardUnpacks[0].id;
+    expect(state.rewardUnpacks[0].notes).toBe('Initial note');
+
+    const serializedClearMsg = JSON.parse(
+      JSON.stringify({
+        type: 'UPDATE_REWARD',
+        id: noteId,
+        patch: { notes: '' },
+      }),
+    ) as Parameters<typeof applyRuntimeMessage>[1];
+    const cleared = await applyRuntimeMessage(state, serializedClearMsg, t0 + 5000, mock.actions);
+    expect(cleared.response).toMatchObject({ ok: true });
+    expect(cleared.state.rewardUnpacks[0].notes).toBeUndefined();
+    expect('notes' in cleared.state.rewardUnpacks[0]).toBe(false);
   });
 });
