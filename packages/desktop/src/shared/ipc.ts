@@ -1,0 +1,86 @@
+import type {
+  AppState,
+  ChannelLiveInfo,
+  KeeperConfig,
+  RewardUnpackRecord,
+  UiPrefs,
+} from '@kick-tracker/core';
+import type { DesktopConfig } from './desktopConfig.js';
+
+export interface DesktopRuntimeStatus {
+  isKickWindowVisible: boolean;
+  isPreviewUnmuted: boolean;
+  xpStagnationWarning: boolean;
+  workerMemoryMb: number | null;
+  liveChannels: Record<string, ChannelLiveInfo>;
+}
+
+export interface DesktopStateSnapshot {
+  appState: AppState;
+  desktopConfig: DesktopConfig;
+  status: DesktopRuntimeStatus;
+}
+
+export type DesktopRendererAction =
+  | { type: 'GET_SNAPSHOT' }
+  | { type: 'KEEPER_START' }
+  | { type: 'KEEPER_STOP' }
+  | { type: 'KEEPER_UPDATE_CONFIG'; patch: Partial<KeeperConfig> }
+  | {
+      type: 'LOG_MANUAL_REWARD';
+      record: Omit<RewardUnpackRecord, 'id' | 'dedupeKey' | 'source'>;
+    }
+  | { type: 'UPDATE_REWARD'; id: string; patch: Partial<RewardUnpackRecord> }
+  | { type: 'DELETE_REWARD'; id: string }
+  | { type: 'UPDATE_UI_PREFS'; patch: Partial<UiPrefs> }
+  | { type: 'UPDATE_STREAK_PREFS'; resetHourLocal: number }
+  | { type: 'IMPORT_STATE'; rawJson: string; mode: 'replace' | 'merge' }
+  | { type: 'UPDATE_DESKTOP_CONFIG'; patch: Partial<DesktopConfig> }
+  | { type: 'TOGGLE_KICK_WINDOW'; visible?: boolean }
+  | { type: 'SET_PREVIEW_UNMUTED'; unmuted: boolean };
+
+export const IPC_CHANNELS = {
+  GET_SNAPSHOT: 'kick-desktop:get-snapshot',
+  SNAPSHOT_UPDATED: 'kick-desktop:snapshot-updated',
+  DISPATCH_ACTION: 'kick-desktop:dispatch-action',
+  EXPORT_JSON_DIALOG: 'kick-desktop:export-json-dialog',
+  IMPORT_JSON_DIALOG: 'kick-desktop:import-json-dialog',
+  EXPORT_CSV_DIALOG: 'kick-desktop:export-csv-dialog',
+} as const;
+
+export type DesktopActionResult =
+  | { ok: true; snapshot: DesktopStateSnapshot }
+  | { ok: false; error: string };
+
+export interface DesktopDialogResult {
+  ok: boolean;
+  canceled?: boolean;
+  filePath?: string;
+  error?: string;
+}
+
+export interface DesktopImportDialogResult extends DesktopDialogResult {
+  snapshot?: DesktopStateSnapshot;
+}
+
+export interface KickDesktopApi {
+  getSnapshot(): Promise<DesktopStateSnapshot>;
+  subscribeSnapshot(listener: (snapshot: DesktopStateSnapshot) => void): () => void;
+  dispatchAction(action: DesktopRendererAction): Promise<DesktopActionResult>;
+  exportJsonDialog(): Promise<DesktopDialogResult>;
+  importJsonDialog(mode: 'replace' | 'merge'): Promise<DesktopImportDialogResult>;
+  exportCsvDialog(kind: 'rewards' | 'channels'): Promise<DesktopDialogResult>;
+}
+
+/**
+ * Create the initial runtime status for the desktop main process.
+ */
+export function createDefaultRuntimeStatus(): DesktopRuntimeStatus {
+  return {
+    isKickWindowVisible: false,
+    isPreviewUnmuted: false,
+    xpStagnationWarning: false,
+    workerMemoryMb: null,
+    liveChannels: {},
+  };
+}
