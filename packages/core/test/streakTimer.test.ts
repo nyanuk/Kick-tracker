@@ -141,4 +141,20 @@ describe('computeStreakTimers', () => {
     expect(snap.cycleKey).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(snap.watchCaseMinutesInCycle).toBe(45);
   });
+
+  it('resets watchCaseMinutesInCycle when watchCaseCycleKey is from an earlier cycle even if updatedAt was bumped', () => {
+    const nowMs = Date.parse('2026-11-28T10:00:00.000Z');
+    const streak = makeStreak({
+      dailyResetAtIso: '2026-11-29T01:00:00.000Z',
+      watchCaseProgressMinutes: 180,
+      watchCaseTargetMinutes: 180,
+      watchCaseCycleKey: '2026-11-27',
+      updatedAt: '2026-11-28T10:00:00.000Z',
+    });
+
+    const snap = computeStreakTimers(streak, 2, nowMs);
+    expect(snap.cycleKey).toBe('2026-11-28');
+    expect(snap.watchCaseMinutesInCycle).toBe(0);
+    expect(snap.watchCaseReady).toBe(false);
+  });
 });

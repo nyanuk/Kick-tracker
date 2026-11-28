@@ -74,7 +74,11 @@ export function computeStreakTimers(
     !dailyClaimedInCurrentCycle && warningMs > 0 && msUntilReset > 0 && msUntilReset <= warningMs;
 
   const updatedMs = streak.updatedAt ? Date.parse(streak.updatedAt) : NaN;
-  const isProgressFromEarlierCycle = Number.isFinite(updatedMs) && updatedMs < cycleStartMs;
+  const hasWatchCaseCycleKey =
+    typeof streak.watchCaseCycleKey === 'string' && streak.watchCaseCycleKey.length > 0;
+  const isProgressFromEarlierCycle = hasWatchCaseCycleKey
+    ? streak.watchCaseCycleKey !== cycleKey
+    : Number.isFinite(updatedMs) && updatedMs < cycleStartMs;
 
   const rawProgressMinutes =
     Number.isFinite(streak.watchCaseProgressMinutes) && streak.watchCaseProgressMinutes > 0

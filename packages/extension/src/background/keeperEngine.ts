@@ -334,6 +334,44 @@ function mergeRewardClaimState(
   return state.streakState;
 }
 
+function mergeStreakUpdate(
+  prev: StreakState,
+  incoming: Partial<StreakState>,
+  warningHoursBeforeReset: number,
+  nowMs: number,
+): StreakState {
+  const incomingMs = incoming.updatedAt ? Date.parse(incoming.updatedAt) : NaN;
+  const prevMs = prev.updatedAt ? Date.parse(prev.updatedAt) : NaN;
+  if (Number.isFinite(prevMs) && Number.isFinite(incomingMs) && incomingMs < prevMs) {
+    return prev;
+  }
+
+  const effectiveMs = Number.isFinite(incomingMs) ? incomingMs : nowMs;
+  const timersForCycle = computeStreakTimers(
+    {
+      ...prev,
+      ...incoming,
+      watchCaseProgressMinutes: prev.watchCaseProgressMinutes,
+      watchCaseCycleKey: prev.watchCaseCycleKey,
+      updatedAt: prev.updatedAt,
+    },
+    warningHoursBeforeReset,
+    effectiveMs,
+  );
+
+  const nextWatchCaseProgressMinutes =
+    incoming.watchCaseProgressMinutes !== undefined
+      ? incoming.watchCaseProgressMinutes
+      : timersForCycle.watchCaseMinutesInCycle;
+
+  return {
+    ...prev,
+    ...incoming,
+    watchCaseProgressMinutes: nextWatchCaseProgressMinutes,
+    watchCaseCycleKey: timersForCycle.cycleKey,
+  };
+}
+
 function mergeProfileUpdate(
   existing: ProfileProgress | null,
   incoming: ProfileProgress,
@@ -1110,10 +1148,12 @@ export async function applyRuntimeMessage(
       if (parsed.streak) {
         nextState = {
           ...nextState,
-          streakState: {
-            ...nextState.streakState,
-            ...parsed.streak,
-          },
+          streakState: mergeStreakUpdate(
+            nextState.streakState,
+            parsed.streak,
+            nextState.uiPrefs.notifications.streakWarningHoursBeforeReset,
+            nowMs,
+          ),
         };
       }
 
@@ -1215,10 +1255,12 @@ export async function applyRuntimeMessage(
       if (parsed.streak) {
         nextState = {
           ...nextState,
-          streakState: {
-            ...nextState.streakState,
-            ...parsed.streak,
-          },
+          streakState: mergeStreakUpdate(
+            nextState.streakState,
+            parsed.streak,
+            nextState.uiPrefs.notifications.streakWarningHoursBeforeReset,
+            nowMs,
+          ),
         };
       }
 
@@ -1268,10 +1310,12 @@ export async function applyRuntimeMessage(
       if (parsed.streak) {
         nextState = {
           ...nextState,
-          streakState: {
-            ...nextState.streakState,
-            ...parsed.streak,
-          },
+          streakState: mergeStreakUpdate(
+            nextState.streakState,
+            parsed.streak,
+            nextState.uiPrefs.notifications.streakWarningHoursBeforeReset,
+            nowMs,
+          ),
         };
       }
 

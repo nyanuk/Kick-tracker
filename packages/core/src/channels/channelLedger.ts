@@ -68,6 +68,10 @@ function resolveBaseWatchCaseMinutes(
       ? streak.watchCaseProgressMinutes
       : 0;
 
+  if (typeof streak.watchCaseCycleKey === 'string' && streak.watchCaseCycleKey.length > 0) {
+    return streak.watchCaseCycleKey === cycleKey ? rawProgress : 0;
+  }
+
   if (!streak.updatedAt) {
     return rawProgress;
   }
@@ -185,6 +189,7 @@ export function recordWatchHeartbeat(
   const nextStreakState: StreakState = {
     ...streak,
     watchCaseProgressMinutes: baseWatchCaseMinutes + creditedSeconds / 60,
+    watchCaseCycleKey: input.cycleKey,
     updatedAt: input.nowIso,
   };
 

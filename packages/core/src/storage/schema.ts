@@ -42,6 +42,7 @@ export interface StreakState {
   watchCaseProgressMinutes: number;
   watchCaseTargetMinutes: number; // default 180
   watchCaseClaimedForCycleKey: string | null;
+  watchCaseCycleKey?: string | null;
   updatedAt: string | null;
 }
 
@@ -183,6 +184,7 @@ export function createDefaultAppState(nowIso?: string): AppState {
       watchCaseProgressMinutes: 0,
       watchCaseTargetMinutes: 180,
       watchCaseClaimedForCycleKey: null,
+      watchCaseCycleKey: null,
       updatedAt: nowIso ?? null,
     },
     rewardUnpacks: [],

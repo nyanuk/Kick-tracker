@@ -121,6 +121,7 @@ function isStreakState(value: unknown): value is StreakState {
     isFiniteNumber(value.watchCaseProgressMinutes) &&
     isFiniteNumber(value.watchCaseTargetMinutes) &&
     isNullableString(value.watchCaseClaimedForCycleKey) &&
+    (value.watchCaseCycleKey === undefined || isNullableString(value.watchCaseCycleKey)) &&
     isNullableString(value.updatedAt)
   );
 }

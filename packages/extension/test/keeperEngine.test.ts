@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CURRENT_SCHEMA_VERSION,
+  computeStreakTimers,
   createDefaultAppState,
   type AppState,
   type ChannelLiveInfo,
@@ -1238,5 +1239,111 @@ describe('keeperEngine & notifier & serviceWorker', () => {
     expect(cleared.response).toMatchObject({ ok: true });
     expect(cleared.state.rewardUnpacks[0].notes).toBeUndefined();
     expect('notes' in cleared.state.rewardUnpacks[0]).toBe(false);
+  });
+
+  it('resets yesterday 180m watchCaseProgressMinutes on post-reset DOM/API streak updates while preserving same-cycle progress', async () => {
+    const mock = createMockActions();
+
+    // Same-cycle DOM_PROFILE_SNAPSHOT preserves in-progress 120m
+    let sameCycleState = createDefaultAppState('2026-11-27T23:00:00.000Z');
+    sameCycleState.streakState.dailyResetAtIso = '2026-11-28T01:00:00.000Z';
+    sameCycleState.streakState.watchCaseProgressMinutes = 120;
+    sameCycleState.streakState.watchCaseTargetMinutes = 180;
+    sameCycleState.streakState.updatedAt = '2026-11-27T23:00:00.000Z';
+
+    const tSame = Date.parse('2026-11-27T23:30:00.000Z');
+    sameCycleState = (
+      await applyRuntimeMessage(
+        sameCycleState,
+        {
+          type: 'DOM_PROFILE_SNAPSHOT',
+          capturedAt: new Date(tSame).toISOString(),
+          snapshot: {
+            username: 'nanuk007',
+            progressLine: '75% towards Lvl 64',
+            streakText: 'x90',
+            freezeText: '1',
+          },
+        },
+        tSame,
+        mock.actions,
+      )
+    ).state;
+    expect(sameCycleState.streakState.watchCaseProgressMinutes).toBe(120);
+    expect(computeStreakTimers(sameCycleState.streakState, 2, tSame).watchCaseMinutesInCycle).toBe(120);
+
+    // Post-reset Day 2: yesterday's 180m MUST reset to 0 on DOM_PROFILE_SNAPSHOT
+    const makeYesterdayComplete = (): AppState => {
+      const s = createDefaultAppState('2026-11-27T23:00:00.000Z');
+      s.streakState.dailyResetAtIso = '2026-11-28T01:00:00.000Z';
+      s.streakState.watchCaseProgressMinutes = 180;
+      s.streakState.watchCaseTargetMinutes = 180;
+      s.streakState.updatedAt = '2026-11-27T23:00:00.000Z';
+      return s;
+    };
+
+    const tDay2 = Date.parse('2026-11-28T10:00:00.000Z');
+    const afterProfile = (
+      await applyRuntimeMessage(
+        makeYesterdayComplete(),
+        {
+          type: 'DOM_PROFILE_SNAPSHOT',
+          capturedAt: new Date(tDay2).toISOString(),
+          snapshot: {
+            username: 'nanuk007',
+            progressLine: '75% towards Lvl 64',
+            streakText: 'x91',
+            freezeText: '1',
+          },
+        },
+        tDay2,
+        mock.actions,
+      )
+    ).state;
+    expect(afterProfile.streakState.watchCaseProgressMinutes).toBe(0);
+    expect(afterProfile.streakState.watchCaseCycleKey).toBe('2026-11-28');
+    const timersAfterProfile = computeStreakTimers(afterProfile.streakState, 2, tDay2);
+    expect(timersAfterProfile.cycleKey).toBe('2026-11-28');
+    expect(timersAfterProfile.watchCaseMinutesInCycle).toBe(0);
+    expect(timersAfterProfile.watchCaseReady).toBe(false);
+
+    // Post-reset Day 2 DOM_REWARDS_SNAPSHOT also resets yesterday's 180m
+    const afterRewardsDom = (
+      await applyRuntimeMessage(
+        makeYesterdayComplete(),
+        {
+          type: 'DOM_REWARDS_SNAPSHOT',
+          capturedAt: new Date(tDay2).toISOString(),
+          snapshot: {
+            caseTitle: 'Sunset Reward Case',
+            resetFooterText: 'Sunset Reward Case resets at Nov 29, 01:00 AM',
+          },
+        },
+        tDay2,
+        mock.actions,
+      )
+    ).state;
+    expect(afterRewardsDom.streakState.watchCaseProgressMinutes).toBe(0);
+    expect(computeStreakTimers(afterRewardsDom.streakState, 2, tDay2).watchCaseMinutesInCycle).toBe(0);
+
+    // Post-reset Day 2 TAP_API_PAYLOAD without watchCaseProgressMinutes also resets yesterday's 180m
+    const afterApi = (
+      await applyRuntimeMessage(
+        makeYesterdayComplete(),
+        {
+          type: 'TAP_API_PAYLOAD',
+          endpointPath: '/api/v2/rewards/streak',
+          capturedAt: new Date(tDay2).toISOString(),
+          payload: {
+            current_streak: 91,
+            freeze_count: 1,
+          },
+        },
+        tDay2,
+        mock.actions,
+      )
+    ).state;
+    expect(afterApi.streakState.watchCaseProgressMinutes).toBe(0);
+    expect(computeStreakTimers(afterApi.streakState, 2, tDay2).watchCaseMinutesInCycle).toBe(0);
   });
 });
