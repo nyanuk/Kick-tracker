@@ -1542,10 +1542,23 @@ export async function applyRuntimeMessage(
     }
 
     case 'LOG_MANUAL_REWARD': {
+      const trimmedItem = msg.record.itemName.trim();
+      if (!trimmedItem) {
+        return {
+          state,
+          response: { ok: false, error: 'Item name is required.' },
+        };
+      }
       const openedAt = resolveTimestampIso(msg.record.openedAt, nowMs);
-      const dedupeKey = buildRewardDedupeKey(msg.record.caseType, msg.record.itemName, openedAt);
+      const dedupeKey = buildRewardDedupeKey(msg.record.caseType, trimmedItem, openedAt);
       const fullRecord: RewardUnpackRecord = {
         ...msg.record,
+        caseName: msg.record.caseName.trim() || 'Reward Case',
+        itemName: trimmedItem,
+        bonusWatchMinutes:
+          Number.isFinite(msg.record.bonusWatchMinutes) && msg.record.bonusWatchMinutes > 0
+            ? Math.round(msg.record.bonusWatchMinutes)
+            : 0,
         openedAt,
         id: `manual:${dedupeKey}:${nowMs}`,
         dedupeKey,
@@ -1571,12 +1584,24 @@ export async function applyRuntimeMessage(
           response: { ok: false, error: `Reward record "${msg.id}" not found` },
         };
       }
+      if (msg.patch.itemName !== undefined && msg.patch.itemName.trim().length === 0) {
+        return {
+          state,
+          response: { ok: false, error: 'Item name is required.' },
+        };
+      }
       const existing = state.rewardUnpacks[idx];
       const merged: RewardUnpackRecord = {
         ...existing,
         ...msg.patch,
         id: existing.id,
       };
+      merged.itemName = merged.itemName.trim();
+      merged.caseName = merged.caseName.trim() || existing.caseName;
+      merged.bonusWatchMinutes =
+        Number.isFinite(merged.bonusWatchMinutes) && merged.bonusWatchMinutes > 0
+          ? Math.round(merged.bonusWatchMinutes)
+          : 0;
       merged.dedupeKey = buildRewardDedupeKey(merged.caseType, merged.itemName, merged.openedAt);
 
       const nextRewards = state.rewardUnpacks.slice();
@@ -1593,6 +1618,12 @@ export async function applyRuntimeMessage(
 
     case 'DELETE_REWARD': {
       const nextRewards = state.rewardUnpacks.filter((r) => r.id !== msg.id);
+      if (nextRewards.length === state.rewardUnpacks.length) {
+        return {
+          state,
+          response: { ok: false, error: `Reward record "${msg.id}" not found` },
+        };
+      }
       const nextState: AppState = {
         ...state,
         rewardUnpacks: nextRewards,
@@ -1610,6 +1641,18 @@ export async function applyRuntimeMessage(
           ? Math.min(24, Math.max(1, patch.dailyWatchGoalHours))
           : state.uiPrefs.dailyWatchGoalHours;
 
+      const mergedNotifications = patch.notifications
+        ? {
+            ...state.uiPrefs.notifications,
+            ...patch.notifications,
+            streakWarningHoursBeforeReset:
+              patch.notifications.streakWarningHoursBeforeReset !== undefined &&
+              Number.isFinite(patch.notifications.streakWarningHoursBeforeReset)
+                ? Math.min(24, Math.max(0, patch.notifications.streakWarningHoursBeforeReset))
+                : state.uiPrefs.notifications.streakWarningHoursBeforeReset,
+          }
+        : state.uiPrefs.notifications;
+
       const nextState: AppState = {
         ...state,
         uiPrefs: {
@@ -1619,9 +1662,28 @@ export async function applyRuntimeMessage(
           hudPosition: patch.hudPosition
             ? { ...state.uiPrefs.hudPosition, ...patch.hudPosition }
             : state.uiPrefs.hudPosition,
-          notifications: patch.notifications
-            ? { ...state.uiPrefs.notifications, ...patch.notifications }
-            : state.uiPrefs.notifications,
+          notifications: mergedNotifications,
+        },
+      };
+      return {
+        state: nextState,
+        response: { ok: true, state: nextState },
+      };
+    }
+
+    case 'UPDATE_STREAK_PREFS': {
+      if (!Number.isFinite(msg.resetHourLocal)) {
+        return {
+          state,
+          response: { ok: false, error: 'resetHourLocal must be a finite number between 0 and 23.' },
+        };
+      }
+      const clampedHour = Math.max(0, Math.min(23, Math.floor(msg.resetHourLocal)));
+      const nextState: AppState = {
+        ...state,
+        streakState: {
+          ...state.streakState,
+          resetHourLocal: clampedHour,
         },
       };
       return {

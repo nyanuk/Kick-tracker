@@ -12,6 +12,8 @@ import {
 } from '@kick-tracker/core';
 import { KICK_THEME } from '../shared/theme.js';
 import {
+  CASE_TYPE_OPTIONS,
+  ITEM_CATEGORY_OPTIONS,
   deriveTrackerMetrics,
   formatClockTime,
   formatDurationHm,
@@ -19,8 +21,13 @@ import {
   loadInitialTrackerState,
   openExtensionDashboard,
   sendRuntimeRequest,
+  submitManualReward,
   subscribeTrackerStorage,
+  type SubmitManualRewardInput,
+  type SubmitManualRewardResult,
 } from '../shared/trackerView.js';
+
+export { submitManualReward, type SubmitManualRewardInput, type SubmitManualRewardResult };
 
 export interface PopupAppProps {
   initialState?: AppState;
@@ -28,21 +35,6 @@ export interface PopupAppProps {
   nowMsOverride?: number;
   initialLogModalOpen?: boolean;
 }
-
-const CASE_TYPE_OPTIONS: Array<{ value: CaseType; label: string; defaultName: string }> = [
-  { value: 'daily', label: 'Daily Reward', defaultName: 'Daily Reward' },
-  { value: 'watch_event', label: '3h Watch Case', defaultName: '3h Watch Case' },
-  { value: 'other', label: 'Other', defaultName: 'Bonus Case' },
-];
-
-const ITEM_CATEGORY_OPTIONS: Array<{ value: ItemCategory; label: string }> = [
-  { value: 'emote', label: 'Emote' },
-  { value: 'badge', label: 'Badge' },
-  { value: 'collectible', label: 'Collectible' },
-  { value: 'prize', label: 'Prize' },
-  { value: 'xp', label: 'XP' },
-  { value: 'other', label: 'Other' },
-];
 
 function getPlaybackHealthColor(state: PlaybackState): string {
   switch (state) {
@@ -58,61 +50,6 @@ function getPlaybackHealthColor(state: PlaybackState): string {
     default:
       return KICK_THEME.mutedText;
   }
-}
-
-export interface SubmitManualRewardInput {
-  caseType: CaseType;
-  caseName: string;
-  itemName: string;
-  itemCategory: ItemCategory;
-  rarity: RarityTier;
-  isDuplicate: boolean;
-  bonusWatchMinutes: string | number;
-}
-
-export type SubmitManualRewardResult =
-  | { ok: true; state?: AppState }
-  | { ok: false; error: string };
-
-/**
- * Validate manual reward input and submit LOG_MANUAL_REWARD, preserving
- * user form inputs when the background request fails or returns ok:false.
- */
-export async function submitManualReward(
-  input: SubmitManualRewardInput,
-  sendRequest: typeof sendRuntimeRequest = sendRuntimeRequest,
-): Promise<SubmitManualRewardResult> {
-  const trimmedItem = input.itemName.trim();
-  if (!trimmedItem) {
-    return { ok: false, error: 'Item name is required.' };
-  }
-  const parsedMinutes = Number(input.bonusWatchMinutes);
-  const safeBonusMinutes =
-    Number.isFinite(parsedMinutes) && parsedMinutes > 0 ? Math.round(parsedMinutes) : 0;
-
-  const res = await sendRequest({
-    type: 'LOG_MANUAL_REWARD',
-    record: {
-      openedAt: new Date().toISOString(),
-      caseType: input.caseType,
-      caseName: input.caseName.trim() || 'Reward Case',
-      itemName: trimmedItem,
-      itemCategory: input.itemCategory,
-      rarity: input.rarity,
-      isDuplicate: input.isDuplicate,
-      bonusWatchMinutes: safeBonusMinutes,
-    },
-  });
-
-  if (!res || !res.ok) {
-    const errorMsg =
-      res && 'error' in res && typeof res.error === 'string' && res.error.trim().length > 0
-        ? res.error
-        : 'Failed to save reward.';
-    return { ok: false, error: errorMsg };
-  }
-
-  return { ok: true, state: res.state };
 }
 
 export function PopupApp({

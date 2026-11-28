@@ -5,8 +5,11 @@ import {
   computeStreakTimers,
   createDefaultAppState,
   type AppState,
+  type CaseType,
   type ChannelLiveInfo,
+  type ItemCategory,
   type NextLevelEta,
+  type RarityTier,
   type StreakTimerSnapshot,
   type XpCalibrationResult,
 } from '@kick-tracker/core';
@@ -338,4 +341,126 @@ export function getChannelWatchSummary(
     sessionSeconds,
     totalSeconds,
   };
+}
+
+/**
+ * Format an ISO timestamp into a compact month/day + 24h clock string.
+ */
+export function formatDateTimeCompact(iso: string | null | undefined): string {
+  if (!iso) return '--';
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return '--';
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      month: 'short',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(ms));
+  } catch {
+    return new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
+  }
+}
+
+export const CASE_TYPE_OPTIONS: Array<{ value: CaseType; label: string; defaultName: string }> = [
+  { value: 'daily', label: 'Daily Reward', defaultName: 'Daily Reward' },
+  { value: 'watch_event', label: '3h Watch Case', defaultName: '3h Watch Case' },
+  { value: 'other', label: 'Other', defaultName: 'Bonus Case' },
+];
+
+export const ITEM_CATEGORY_OPTIONS: Array<{ value: ItemCategory; label: string }> = [
+  { value: 'emote', label: 'Emote' },
+  { value: 'badge', label: 'Badge' },
+  { value: 'collectible', label: 'Collectible' },
+  { value: 'prize', label: 'Prize' },
+  { value: 'xp', label: 'XP' },
+  { value: 'other', label: 'Other' },
+];
+
+export interface SubmitManualRewardInput {
+  caseType: CaseType;
+  caseName: string;
+  itemName: string;
+  itemCategory: ItemCategory;
+  rarity: RarityTier;
+  isDuplicate: boolean;
+  bonusWatchMinutes: string | number;
+  notes?: string;
+}
+
+export type SubmitManualRewardResult =
+  | { ok: true; state?: AppState }
+  | { ok: false; error: string };
+
+/**
+ * Extract an explicit failure message from an ExtensionRuntimeResponse.
+ */
+export function extractRuntimeError(
+  res: ExtensionRuntimeResponse | null,
+  fallbackMessage: string,
+): string {
+  if (res && !res.ok && typeof res.error === 'string' && res.error.trim().length > 0) {
+    return res.error;
+  }
+  return fallbackMessage;
+}
+
+/**
+ * Validate manual reward input and submit LOG_MANUAL_REWARD cleanly.
+ */
+export async function submitManualReward(
+  input: SubmitManualRewardInput,
+  sendRequest: typeof sendRuntimeRequest = sendRuntimeRequest,
+): Promise<SubmitManualRewardResult> {
+  const trimmedItem = input.itemName.trim();
+  if (!trimmedItem) {
+    return { ok: false, error: 'Item name is required.' };
+  }
+  const parsedMinutes = Number(input.bonusWatchMinutes);
+  const safeBonusMinutes =
+    Number.isFinite(parsedMinutes) && parsedMinutes > 0 ? Math.round(parsedMinutes) : 0;
+  const trimmedNotes = input.notes?.trim();
+
+  const res = await sendRequest({
+    type: 'LOG_MANUAL_REWARD',
+    record: {
+      openedAt: new Date().toISOString(),
+      caseType: input.caseType,
+      caseName: input.caseName.trim() || 'Reward Case',
+      itemName: trimmedItem,
+      itemCategory: input.itemCategory,
+      rarity: input.rarity,
+      isDuplicate: input.isDuplicate,
+      bonusWatchMinutes: safeBonusMinutes,
+      ...(trimmedNotes ? { notes: trimmedNotes } : {}),
+    },
+  });
+
+  if (!res || !res.ok) {
+    return { ok: false, error: extractRuntimeError(res, 'Failed to save reward.') };
+  }
+
+  return { ok: true, state: res.state };
+}
+
+/**
+ * Trigger a client-side file download for exported JSON/CSV payloads.
+ */
+export function downloadTextFile(filename: string, content: string, mimeType: string): void {
+  if (typeof document === 'undefined' || typeof Blob === 'undefined') {
+    return;
+  }
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  try {
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.style.display = 'none';
+    document.body?.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 }

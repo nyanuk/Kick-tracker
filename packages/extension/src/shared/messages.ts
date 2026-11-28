@@ -45,6 +45,7 @@ export type ExtensionRuntimeMessage =
   | { type: 'UPDATE_REWARD'; id: string; patch: Partial<RewardUnpackRecord> }
   | { type: 'DELETE_REWARD'; id: string }
   | { type: 'UPDATE_UI_PREFS'; patch: Partial<UiPrefs> }
+  | { type: 'UPDATE_STREAK_PREFS'; resetHourLocal: number }
   | { type: 'IMPORT_STATE'; rawJson: string; mode: 'replace' | 'merge' }
   | { type: 'AUTO_CLAIM_RESULT'; attempted: boolean; cycleKey: string; abortedReason?: string }
   | { type: 'OPEN_DASHBOARD' };

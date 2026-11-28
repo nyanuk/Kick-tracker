@@ -1151,4 +1151,56 @@ describe('keeperEngine & notifier & serviceWorker', () => {
     expect(mock.reloadedTabIds).toEqual([91]);
     expect(state.keeperRuntime.consecutiveReloads).toBe(1);
   });
+
+  it('validates LOG_MANUAL_REWARD, UPDATE_REWARD, DELETE_REWARD, and UPDATE_STREAK_PREFS ok/error responses', async () => {
+    const mock = createMockActions();
+    let state = createDefaultAppState('2026-11-28T16:00:00.000Z');
+    const t0 = Date.parse('2026-11-28T16:00:00.000Z');
+
+    const emptyManual = await applyRuntimeMessage(
+      state,
+      {
+        type: 'LOG_MANUAL_REWARD',
+        record: {
+          openedAt: new Date(t0).toISOString(),
+          caseType: 'daily',
+          caseName: 'Daily Reward',
+          itemName: '   ',
+          itemCategory: 'emote',
+          rarity: 'common',
+          isDuplicate: false,
+          bonusWatchMinutes: 0,
+        },
+      },
+      t0,
+      mock.actions,
+    );
+    expect(emptyManual.response).toMatchObject({ ok: false });
+    expect(emptyManual.state.rewardUnpacks).toHaveLength(0);
+
+    const missingDelete = await applyRuntimeMessage(
+      state,
+      { type: 'DELETE_REWARD', id: 'non-existent' },
+      t0 + 1000,
+      mock.actions,
+    );
+    expect(missingDelete.response).toMatchObject({ ok: false });
+
+    const badReset = await applyRuntimeMessage(
+      state,
+      { type: 'UPDATE_STREAK_PREFS', resetHourLocal: Number.NaN },
+      t0 + 2000,
+      mock.actions,
+    );
+    expect(badReset.response).toMatchObject({ ok: false });
+
+    const validReset = await applyRuntimeMessage(
+      state,
+      { type: 'UPDATE_STREAK_PREFS', resetHourLocal: 27 },
+      t0 + 3000,
+      mock.actions,
+    );
+    expect(validReset.response).toMatchObject({ ok: true });
+    expect(validReset.state.streakState.resetHourLocal).toBe(23);
+  });
 });
