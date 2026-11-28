@@ -52,3 +52,22 @@ export {
   type NextLevelEta,
   type MultiLevelProjection,
 } from './level/etaCalculator.js';
+
+export {
+  RARITY_ORDER,
+  RARITY_META,
+  type RarityMetadata,
+} from './rewards/rarity.js';
+
+export {
+  computeWilsonInterval95,
+  computeRewardAnalytics,
+  type RewardStatsFilter,
+  type RarityTierStat,
+  type RewardAnalytics,
+} from './rewards/rewardStats.js';
+
+export {
+  computeStreakTimers,
+  type StreakTimerSnapshot,
+} from './rewards/streakTimer.js';
