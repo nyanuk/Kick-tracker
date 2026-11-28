@@ -190,4 +190,74 @@ describe('schema & portability', () => {
     }]);
     expect(csvWithNewline).toContain('"line1\nline2"');
   });
+
+  it('rejects incomplete nested shapes and __proto__/malformed channelStats entries', () => {
+    const base = createDefaultAppState('2026-11-28T10:00:00.000Z');
+
+    expect(importStateFromJson(JSON.stringify({ ...base, keeperConfig: {} }), base, 'replace').ok).toBe(false);
+    expect(importStateFromJson(JSON.stringify({ ...base, uiPrefs: {} }), base, 'replace').ok).toBe(false);
+    expect(importStateFromJson(JSON.stringify({ ...base, streakState: {} }), base, 'replace').ok).toBe(false);
+    expect(importStateFromJson(JSON.stringify({ ...base, profileProgress: { username: 'alice' } }), base, 'replace').ok).toBe(false);
+    expect(importStateFromJson(JSON.stringify({ ...base, xpSamples: [{ bad: true }] }), base, 'replace').ok).toBe(false);
+    expect(importStateFromJson(JSON.stringify({ ...base, channelStats: { bad: null } }), base, 'merge').ok).toBe(false);
+
+    const protoPayload = JSON.stringify(base).replace(
+      '"channelStats":{}',
+      '"channelStats":{"__proto__":{"slug":"evil","displayName":"Evil","totalWatchSeconds":10,"sessionsCount":1,"lastWatchedAt":null,"lastSeenLiveAt":null,"isPriority":false}}',
+    );
+    expect(importStateFromJson(protoPayload, base, 'merge').ok).toBe(false);
+  });
+
+  it('deduplicates and sorts debugCaptures on merge and keeps existing on tied/invalid timestamps', () => {
+    const existing = createDefaultAppState('2026-11-28T10:00:00.000Z');
+    existing.profileProgress = {
+      username: 'existing-user',
+      level: 12,
+      progressXp: 200,
+      xpToNextLevel: 500,
+      totalXp: 2200,
+      percentToNextLevel: 40,
+      source: 'api',
+      updatedAt: '2026-11-28T10:00:00.000Z',
+    };
+    existing.streakState.currentStreakDays = 5;
+    existing.debugCaptures.push(
+      { capturedAt: '2026-11-28T10:05:00.000Z', channel: 'api', endpointOrSelector: '/b', sanitizedPreview: 'existing-b' },
+    );
+
+    const incoming = createDefaultAppState('2026-11-28T10:00:00.000Z');
+    incoming.profileProgress = {
+      username: 'tied-user',
+      level: 99,
+      progressXp: 0,
+      xpToNextLevel: 100,
+      totalXp: 9999,
+      percentToNextLevel: 0,
+      source: 'dom',
+      updatedAt: '2026-11-28T10:00:00.000Z',
+    };
+    incoming.streakState.currentStreakDays = 99;
+    incoming.debugCaptures.push(
+      { capturedAt: '2026-11-28T10:05:00.000Z', channel: 'api', endpointOrSelector: '/b', sanitizedPreview: 'dup-b' },
+      { capturedAt: '2026-11-28T10:01:00.000Z', channel: 'dom', endpointOrSelector: '#a', sanitizedPreview: 'older-a' },
+    );
+
+    const merged = importStateFromJson(JSON.stringify(incoming), existing, 'merge');
+    expect(merged.ok).toBe(true);
+    if (merged.ok) {
+      expect(merged.state.profileProgress?.username).toBe('existing-user');
+      expect(merged.state.streakState.currentStreakDays).toBe(5);
+      expect(merged.state.debugCaptures).toHaveLength(2);
+      expect(merged.state.debugCaptures.map((d) => d.endpointOrSelector)).toEqual(['#a', '/b']);
+      expect(merged.state.debugCaptures[1].sanitizedPreview).toBe('existing-b');
+    }
+
+    // Invalid incoming timestamp should also preserve existing profileProgress
+    incoming.profileProgress.updatedAt = 'not-a-date';
+    const mergedInvalidTs = importStateFromJson(JSON.stringify(incoming), existing, 'merge');
+    expect(mergedInvalidTs.ok).toBe(true);
+    if (mergedInvalidTs.ok) {
+      expect(mergedInvalidTs.state.profileProgress?.username).toBe('existing-user');
+    }
+  });
 });
