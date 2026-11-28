@@ -1,0 +1,48 @@
+{
+  "manifest_version": 3,
+  "name": "Kick Tracker",
+  "version": "0.1.0",
+  "description": "Track Kick XP, level ETA, streaks, reward unpacks, and keep streams alive.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Kick Tracker",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "serviceWorker.js",
+    "type": "module"
+  },
+  "permissions": [
+    "storage",
+    "alarms",
+    "tabs",
+    "windows",
+    "notifications"
+  ],
+  "host_permissions": [
+    "https://kick.com/*",
+    "https://*.kick.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["https://kick.com/*"],
+      "js": ["mainWorldTap.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://kick.com/*"],
+      "js": ["contentMain.js"],
+      "run_at": "document_start"
+    }
+  ]
+}
