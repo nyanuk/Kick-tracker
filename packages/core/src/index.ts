@@ -38,3 +38,17 @@ export {
   exportChannelsToCsv,
   type ImportResult,
 } from './storage/portability.js';
+
+export {
+  BASELINE_XP_PER_HOUR,
+  calibrateXpRate,
+  type XpCalibrationResult,
+} from './level/xpCalibrator.js';
+
+export {
+  xpForLevel,
+  calculateNextLevelEta,
+  projectMultiLevelEta,
+  type NextLevelEta,
+  type MultiLevelProjection,
+} from './level/etaCalculator.js';
