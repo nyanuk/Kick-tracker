@@ -766,6 +766,73 @@ describe('desktopKeeperEngine', () => {
     expect(merge2.snapshot.appState.streakState.watchCaseProgressMinutes).toBe(45);
     expect(merge2.snapshot.desktopConfig).toEqual(savedDesktopConfig);
     expect(await store.loadDesktopConfig()).toEqual(savedDesktopConfig);
+
+    // 5. Cross-day backup import (Day 1 backup imported on Day 2 via IMPORT_STATE merge)
+    const day1Backup: AppState = createDefaultAppState('2026-11-27T20:00:00.000Z');
+    day1Backup.streakState.dailyResetAtIso = '2026-11-28T01:00:00.000Z';
+    day1Backup.streakState.watchCaseCycleKey = '2026-11-27';
+    day1Backup.streakState.watchCaseProgressMinutes = 180;
+    day1Backup.streakState.watchCaseTargetMinutes = 180;
+    day1Backup.streakState.updatedAt = '2026-11-27T20:00:00.000Z';
+    const rawDay1Backup = exportStateToJson(day1Backup);
+
+    const tDay2Import = Date.parse('2026-11-28T17:30:00.000Z');
+    // 5a. Importing Day 1 backup into an already-rolled-over Day 2 state preserves Day 2 cycle & progress
+    const mergeDay1IntoDay2 = await engine.dispatchAction(
+      {
+        type: 'IMPORT_STATE',
+        rawJson: rawDay1Backup,
+        mode: 'merge',
+      },
+      tDay2Import,
+    );
+    expect(mergeDay1IntoDay2.ok).toBe(true);
+    expect(mergeDay1IntoDay2.snapshot.appState.streakState.watchCaseCycleKey).toBe('2026-11-28');
+    expect(mergeDay1IntoDay2.snapshot.appState.streakState.watchCaseProgressMinutes).toBe(45);
+
+    // 5b. Importing Day 1 backup on Day 2 into an older pre-reset state rolls over watchCaseCycleKey cleanly on Day 2
+    const dirCrossDay = await makeTempDir();
+    const storeCrossDay = createFileStore(dirCrossDay);
+    await storeCrossDay.updateAppState((prev) => ({
+      ...prev,
+      streakState: {
+        ...prev.streakState,
+        watchCaseCycleKey: '2026-11-27',
+        watchCaseProgressMinutes: 0,
+        updatedAt: '2026-11-27T08:00:00.000Z',
+      },
+    }));
+    const engineCrossDay = createDesktopKeeperEngine({
+      store: storeCrossDay,
+      actions: createMockActions().actions,
+    });
+    const crossDayMerge = await engineCrossDay.dispatchAction(
+      {
+        type: 'IMPORT_STATE',
+        rawJson: rawDay1Backup,
+        mode: 'merge',
+      },
+      tDay2Import,
+    );
+    expect(crossDayMerge.ok).toBe(true);
+    expect(
+      computeStreakTimers(crossDayMerge.snapshot.appState.streakState, 2, tDay2Import),
+    ).toMatchObject({
+      cycleKey: '2026-11-28',
+      watchCaseMinutesInCycle: 0,
+    });
+    const postImportDay2 = await engineCrossDay.handleDomProfile(
+      {
+        username: 'nanuk007',
+        progressLine: '80% towards Lvl 64',
+        streakText: 'x91',
+        freezeText: '1',
+      },
+      new Date(tDay2Import + 1_000).toISOString(),
+      tDay2Import + 1_000,
+    );
+    expect(postImportDay2.appState.streakState.watchCaseCycleKey).toBe('2026-11-28');
+    expect(postImportDay2.appState.streakState.watchCaseProgressMinutes).toBe(0);
   });
 
   it('Review Focus: triggers xpStagnationWarning: true and 1 deduplicated XP Stagnation Warning notification after >= 25m playing with unchanged XP, and clears immediately on XP advance', async () => {
@@ -1127,6 +1194,186 @@ describe('desktopKeeperEngine', () => {
       xpToNextLevel: 1200,
       totalXp: 50000,
       percentToNextLevel: 77,
+    });
+  });
+
+  it('prevents premature checkWatchdog stall recovery from stale lastHeartbeatAt after reconcileStartup, KEEPER_STOP/START, or channel switch', async () => {
+    // 1. reconcileStartup clears lastHeartbeatAt and immediate checkWatchdog / KEEPER_START + checkWatchdog does not stall
+    const dirStartup = await makeTempDir();
+    const storeStartup = createFileStore(dirStartup);
+    const tRestart = Date.parse('2026-11-28T18:00:00.000Z');
+    await storeStartup.updateAppState((prev) => ({
+      ...prev,
+      keeperConfig: {
+        ...prev.keeperConfig,
+        enabled: true,
+        priorityChannels: ['xqc'],
+        stallThresholdSeconds: 45,
+      },
+      keeperRuntime: {
+        ...prev.keeperRuntime,
+        activeChannelSlug: 'xqc',
+        activeSource: 'priority',
+        playbackState: 'playing',
+        lastHeartbeatAt: new Date(tRestart - 600_000).toISOString(),
+        lastSwitchAt: new Date(tRestart - 1_200_000).toISOString(),
+      },
+    }));
+
+    const mockStartup = createMockActions();
+    const startupEngine = createDesktopKeeperEngine({
+      store: storeStartup,
+      actions: mockStartup.actions,
+    });
+    const reconciled = await startupEngine.reconcileStartup(tRestart);
+    expect(reconciled.appState.keeperRuntime.lastHeartbeatAt).toBeNull();
+
+    const watchdogAfterStartup = await startupEngine.checkWatchdog(tRestart + 1_000);
+    expect(watchdogAfterStartup.appState.keeperRuntime.playbackState).toBe('idle');
+    expect(
+      mockStartup.sentCommands.filter((c) => c.type === 'SOFT_PLAY_RECOVER'),
+    ).toHaveLength(0);
+    expect(mockStartup.reloadCount).toBe(0);
+
+    const startedAfterReconcile = await startupEngine.dispatchAction(
+      { type: 'KEEPER_START' },
+      tRestart + 2_000,
+    );
+    expect(startedAfterReconcile.snapshot.appState.keeperRuntime.lastHeartbeatAt).toBeNull();
+    const watchdogAfterStart = await startupEngine.checkWatchdog(tRestart + 7_000);
+    expect(watchdogAfterStart.appState.keeperRuntime.playbackState).toBe('idle');
+    expect(
+      mockStartup.sentCommands.filter((c) => c.type === 'SOFT_PLAY_RECOVER'),
+    ).toHaveLength(0);
+    expect(mockStartup.reloadCount).toBe(0);
+
+    // 2. KEEPER_STOP clears lastHeartbeatAt so restarting > 60s later + checkWatchdog does not stall
+    const dirStopStart = await makeTempDir();
+    const storeStopStart = createFileStore(dirStopStart);
+    const mockStopStart = createMockActions();
+    const stopStartEngine = createDesktopKeeperEngine({
+      store: storeStopStart,
+      actions: mockStopStart.actions,
+    });
+    const t0 = Date.parse('2026-11-28T18:10:00.000Z');
+    await stopStartEngine.dispatchAction(
+      { type: 'KEEPER_UPDATE_CONFIG', patch: { priorityChannels: ['xqc'] } },
+      t0,
+    );
+    await stopStartEngine.dispatchAction({ type: 'KEEPER_START' }, t0);
+    await stopStartEngine.handleHeartbeat(makeHeartbeat({ currentTime: 10 }, t0 + 5_000), t0 + 5_000);
+
+    const stopped = await stopStartEngine.dispatchAction(
+      { type: 'KEEPER_STOP' },
+      t0 + 10_000,
+    );
+    expect(stopped.snapshot.appState.keeperRuntime.lastHeartbeatAt).toBeNull();
+
+    const tRestarted = t0 + 130_000;
+    const restarted = await stopStartEngine.dispatchAction(
+      { type: 'KEEPER_START' },
+      tRestarted,
+    );
+    expect(restarted.snapshot.appState.keeperRuntime.lastHeartbeatAt).toBeNull();
+    const watchdogAfterRestart = await stopStartEngine.checkWatchdog(tRestarted + 5_000);
+    expect(watchdogAfterRestart.appState.keeperRuntime.playbackState).toBe('idle');
+    expect(
+      mockStopStart.sentCommands.filter((c) => c.type === 'SOFT_PLAY_RECOVER'),
+    ).toHaveLength(0);
+    expect(mockStopStart.reloadCount).toBe(0);
+
+    // 3. Channel switch in runPollCycle clears lastHeartbeatAt so immediate checkWatchdog does not stall
+    await stopStartEngine.handleHeartbeat(
+      makeHeartbeat({ channelSlug: 'summit1g', currentTime: 20 }, tRestarted + 10_000),
+      tRestarted + 10_000,
+    );
+    await storeStopStart.updateAppState((prev) => ({
+      ...prev,
+      keeperConfig: {
+        ...prev.keeperConfig,
+        priorityChannels: ['xqc'],
+        fallbackChannels: ['summit1g'],
+        fallbackMode: 'backup_list',
+      },
+      keeperRuntime: {
+        ...prev.keeperRuntime,
+        activeChannelSlug: 'summit1g',
+        activeSource: 'fallback',
+        playbackState: 'playing',
+        lastHeartbeatAt: new Date(tRestarted + 10_000).toISOString(),
+      },
+    }));
+    const tSwitch = tRestarted + 100_000; // 90s after summit1g heartbeat
+    const switched = await stopStartEngine.runPollCycle(
+      { xqc: { slug: 'xqc', isLive: true }, summit1g: { slug: 'summit1g', isLive: true } },
+      tSwitch,
+    );
+    expect(switched.appState.keeperRuntime.activeChannelSlug).toBe('xqc');
+    expect(switched.appState.keeperRuntime.lastHeartbeatAt).toBeNull();
+    const watchdogAfterSwitch = await stopStartEngine.checkWatchdog(tSwitch + 5_000);
+    expect(watchdogAfterSwitch.appState.keeperRuntime.playbackState).toBe('idle');
+    expect(
+      mockStopStart.sentCommands.filter((c) => c.type === 'SOFT_PLAY_RECOVER'),
+    ).toHaveLength(0);
+    expect(mockStopStart.reloadCount).toBe(0);
+
+    // 4. checkWatchdog uses Math.max(lastHbMs, lastSwitchMs) when both are finite
+    await storeStopStart.updateAppState((prev) => ({
+      ...prev,
+      keeperRuntime: {
+        ...prev.keeperRuntime,
+        activeChannelSlug: 'xqc',
+        playbackState: 'idle',
+        lastHeartbeatAt: new Date(tSwitch - 120_000).toISOString(),
+        lastSwitchAt: new Date(tSwitch).toISOString(),
+      },
+    }));
+    const guardedWatchdog = await stopStartEngine.checkWatchdog(tSwitch + 10_000);
+    expect(guardedWatchdog.appState.keeperRuntime.playbackState).toBe('idle');
+    expect(
+      mockStopStart.sentCommands.filter((c) => c.type === 'SOFT_PLAY_RECOVER'),
+    ).toHaveLength(0);
+    expect(mockStopStart.reloadCount).toBe(0);
+  });
+
+  it('protects existing source: api ProfileProgress from DOM replacement when totalXp or progressXp is present without xpToNextLevel', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const engine = createDesktopKeeperEngine({
+      store,
+      actions: createMockActions().actions,
+    });
+    const t0 = Date.parse('2026-11-28T18:30:00.000Z');
+
+    await engine.handleApiTap(
+      '/api/v2/user/progress',
+      {
+        username: 'nanuk007',
+        level: 63,
+        progress_xp: 3600,
+        total_xp: 50000,
+      },
+      new Date(t0).toISOString(),
+      t0,
+    );
+
+    const afterDom = await engine.handleDomProfile(
+      {
+        username: 'nanuk007',
+        progressLine: '76% towards Lvl 64',
+        streakText: 'x90',
+      },
+      new Date(t0 + 10_000).toISOString(),
+      t0 + 10_000,
+    );
+
+    expect(afterDom.appState.profileProgress).toMatchObject({
+      source: 'api',
+      level: 63,
+      progressXp: 3600,
+      xpToNextLevel: null,
+      totalXp: 50000,
+      percentToNextLevel: 76,
     });
   });
 });

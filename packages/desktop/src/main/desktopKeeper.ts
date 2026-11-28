@@ -338,7 +338,9 @@ function mergeProfileUpdate(
     existing &&
     existing.source === 'api' &&
     existing.level === incoming.level &&
-    existing.xpToNextLevel !== null
+    (existing.xpToNextLevel !== null ||
+      existing.totalXp !== null ||
+      existing.progressXp !== null)
   ) {
     const percentChanged =
       incoming.percentToNextLevel !== null &&
@@ -377,6 +379,7 @@ function clearEphemeralRuntimeState(state: AppState): AppState {
     rt.activeChannelSlug === null &&
     rt.activeSource === 'none' &&
     rt.consecutiveReloads === 0 &&
+    rt.lastHeartbeatAt === null &&
     rt.playbackState === nextPlaybackState
   ) {
     return state;
@@ -391,6 +394,7 @@ function clearEphemeralRuntimeState(state: AppState): AppState {
       activeSource: 'none',
       playbackState: nextPlaybackState,
       consecutiveReloads: 0,
+      lastHeartbeatAt: null,
     },
   };
 }
@@ -1057,6 +1061,7 @@ export function createDesktopKeeperEngine(
           activeSource: resolution.source,
           playbackState: 'idle',
           consecutiveReloads: 0,
+          lastHeartbeatAt: null,
           lastSwitchAt: nowIso,
         },
       };
@@ -1136,6 +1141,7 @@ export function createDesktopKeeperEngine(
           activeSource: resolution.source,
           playbackState: 'idle',
           consecutiveReloads: 0,
+          lastHeartbeatAt: null,
           lastSwitchAt: nowIso,
         },
       };
@@ -1255,6 +1261,7 @@ export function createDesktopKeeperEngine(
                   activeSource: initialSource,
                   playbackState: 'idle',
                   consecutiveReloads: 0,
+                  lastHeartbeatAt: null,
                   lastSwitchAt: nowIso,
                 },
               };
@@ -1296,6 +1303,7 @@ export function createDesktopKeeperEngine(
                 activeSource: 'none',
                 playbackState: 'idle',
                 consecutiveReloads: 0,
+                lastHeartbeatAt: null,
               },
             };
             nextState = addHealthEntry(
@@ -1911,7 +1919,8 @@ export function createDesktopKeeperEngine(
         }
         if (
           state.keeperRuntime.playbackState === 'auth_blocked' ||
-          state.keeperRuntime.playbackState === 'offline'
+          state.keeperRuntime.playbackState === 'offline' ||
+          state.keeperRuntime.activeChannelSlug === null
         ) {
           return buildSnapshot(state, desktopConfig);
         }
@@ -1923,19 +1932,22 @@ export function createDesktopKeeperEngine(
         const lastHbMs = state.keeperRuntime.lastHeartbeatAt
           ? Date.parse(state.keeperRuntime.lastHeartbeatAt)
           : NaN;
+        const lastSwitchMs = state.keeperRuntime.lastSwitchAt
+          ? Date.parse(state.keeperRuntime.lastSwitchAt)
+          : NaN;
 
-        let silenceMs = 0;
-        if (Number.isFinite(lastHbMs)) {
-          silenceMs = nowMs - lastHbMs;
-        } else {
-          const lastSwitchMs = state.keeperRuntime.lastSwitchAt
-            ? Date.parse(state.keeperRuntime.lastSwitchAt)
-            : NaN;
-          if (!Number.isFinite(lastSwitchMs)) {
-            return buildSnapshot(state, desktopConfig);
-          }
-          silenceMs = nowMs - lastSwitchMs;
+        const baselineMs =
+          Number.isFinite(lastHbMs) && Number.isFinite(lastSwitchMs)
+            ? Math.max(lastHbMs, lastSwitchMs)
+            : Number.isFinite(lastHbMs)
+              ? lastHbMs
+              : lastSwitchMs;
+
+        if (!Number.isFinite(baselineMs)) {
+          return buildSnapshot(state, desktopConfig);
         }
+
+        const silenceMs = nowMs - baselineMs;
 
         if (silenceMs < thresholdMs) {
           await evaluateXpStagnation(state, desktopConfig, nowMs);
