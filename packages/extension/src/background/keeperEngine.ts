@@ -376,28 +376,32 @@ function mergeProfileUpdate(
   existing: ProfileProgress | null,
   incoming: ProfileProgress,
 ): { nextProfile: ProfileProgress; shouldAppendSample: boolean } {
-  const mergedUsername = incoming.username ?? existing?.username ?? null;
-
   if (
     incoming.source === 'dom' &&
     existing &&
     existing.source === 'api' &&
     existing.level === incoming.level &&
-    existing.xpToNextLevel !== null &&
-    (incoming.percentToNextLevel === null ||
-      (existing.percentToNextLevel !== null &&
-        Math.abs(existing.percentToNextLevel - incoming.percentToNextLevel) < 0.5))
+    existing.xpToNextLevel !== null
   ) {
+    const percentChanged =
+      incoming.percentToNextLevel !== null &&
+      (existing.percentToNextLevel === null ||
+        Math.abs(existing.percentToNextLevel - incoming.percentToNextLevel) >= 0.5);
+
     return {
       nextProfile: {
         ...existing,
-        username: mergedUsername,
+        username: existing.username ?? incoming.username ?? null,
+        percentToNextLevel: percentChanged
+          ? incoming.percentToNextLevel
+          : existing.percentToNextLevel,
         updatedAt: incoming.updatedAt,
       },
-      shouldAppendSample: false,
+      shouldAppendSample: percentChanged,
     };
   }
 
+  const mergedUsername = incoming.username ?? existing?.username ?? null;
   return {
     nextProfile: {
       ...incoming,
@@ -1276,11 +1280,11 @@ export async function applyRuntimeMessage(
         if (shouldAppendSample) {
           nextState = appendUniqueXpSample(nextState, {
             timestamp: capturedAtIso,
-            level: nextProfile.level,
-            totalXp: nextProfile.totalXp,
-            progressXp: nextProfile.progressXp,
-            xpToNextLevel: nextProfile.xpToNextLevel,
-            percentToNextLevel: nextProfile.percentToNextLevel,
+            level: parsed.progress.level,
+            totalXp: parsed.progress.totalXp,
+            progressXp: parsed.progress.progressXp,
+            xpToNextLevel: parsed.progress.xpToNextLevel,
+            percentToNextLevel: parsed.progress.percentToNextLevel,
             source: 'dom',
             isDuplicateBoost: isRecentDuplicateReward(nextState.rewardUnpacks, capturedAtIso),
           });

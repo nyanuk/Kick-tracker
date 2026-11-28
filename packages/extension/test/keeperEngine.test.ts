@@ -1346,4 +1346,77 @@ describe('keeperEngine & notifier & serviceWorker', () => {
     expect(afterApi.streakState.watchCaseProgressMinutes).toBe(0);
     expect(computeStreakTimers(afterApi.streakState, 2, tDay2).watchCaseMinutesInCycle).toBe(0);
   });
+
+  it('Important 2B: DOM % snapshot with changed percent on same level does NOT downgrade API exact XP profile', async () => {
+    const mock = createMockActions();
+    let state = createDefaultAppState('2026-11-28T16:00:00.000Z');
+    const t0 = Date.parse('2026-11-28T16:00:00.000Z');
+
+    // Exact API profile arrives
+    state = (
+      await applyRuntimeMessage(
+        state,
+        {
+          type: 'TAP_API_PAYLOAD',
+          endpointPath: '/api/v2/user/progress',
+          capturedAt: new Date(t0).toISOString(),
+          payload: {
+            username: 'nanuk007',
+            level: 63,
+            progress_xp: 3600,
+            xp_to_next_level: 1200,
+            total_xp: 50000,
+          },
+        },
+        t0,
+        mock.actions,
+      )
+    ).state;
+
+    expect(state.profileProgress).toMatchObject({
+      source: 'api',
+      level: 63,
+      progressXp: 3600,
+      xpToNextLevel: 1200,
+      totalXp: 50000,
+      percentToNextLevel: 75,
+    });
+
+    // Later DOM snapshot on same level has progressed to 78% (>= 0.5% delta)
+    const t1 = t0 + 15 * 60_000;
+    state = (
+      await applyRuntimeMessage(
+        state,
+        {
+          type: 'DOM_PROFILE_SNAPSHOT',
+          capturedAt: new Date(t1).toISOString(),
+          snapshot: {
+            username: 'nanuk007',
+            progressLine: '78% towards Lvl 64',
+            streakText: 'x90',
+            freezeText: '1',
+          },
+        },
+        t1,
+        mock.actions,
+      )
+    ).state;
+
+    // Must preserve source: 'api' and exact API XP fields (no null overwrite!)
+    expect(state.profileProgress).toMatchObject({
+      source: 'api',
+      username: 'nanuk007',
+      level: 63,
+      progressXp: 3600,
+      xpToNextLevel: 1200,
+      totalXp: 50000,
+    });
+    // Any DOM sample appended must NOT copy stale totalXp from API
+    const domSamples = state.xpSamples.filter((s) => s.source === 'dom');
+    for (const s of domSamples) {
+      expect(s.totalXp).toBeNull();
+      expect(s.progressXp).toBeNull();
+      expect(s.xpToNextLevel).toBeNull();
+    }
+  });
 });

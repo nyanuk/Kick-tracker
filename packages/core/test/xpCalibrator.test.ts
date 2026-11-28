@@ -175,4 +175,54 @@ describe('calibrateXpRate', () => {
     expect(result.validIntervalCount).toBe(25);
     expect(result.effectiveXpPerHour).toBeCloseTo(180, 5);
   });
+
+  it('accumulates 2-minute Kick ticks across interleaved DOM %-only samples to reach calibrated', () => {
+    const samples: XpSample[] = [];
+    // 14 minutes of 2-minute ticks (+5 XP per 2m = 150 XP/hr) interleaved with DOM %-only samples
+    for (let m = 0; m <= 24; m += 2) {
+      samples.push(
+        makeSample(m, {
+          totalXp: 10000 + (m / 2) * 5,
+          progressXp: 1000 + (m / 2) * 5,
+          source: 'api',
+        }),
+      );
+      if (m < 24) {
+        samples.push(
+          makeSample(m + 1, {
+            totalXp: null,
+            progressXp: null,
+            xpToNextLevel: null,
+            percentToNextLevel: 20 + m * 0.05,
+            source: 'dom',
+          }),
+        );
+      }
+    }
+
+    const result = calibrateXpRate(samples, []);
+    // 0->4, 4->8, 8->12, 12->16, 16->20, 20->24 => 6 valid 4-minute intervals at 150 XP/hr
+    expect(result.confidence).toBe('calibrated');
+    expect(result.validIntervalCount).toBe(6);
+    expect(result.effectiveXpPerHour).toBeCloseTo(150, 5);
+  });
+
+  it('resets anchor on duplicate boost or overlapping duplicate reward during 2-minute ticks', () => {
+    const samples: XpSample[] = [
+      makeSample(0, { totalXp: 10000 }),
+      makeSample(2, { totalXp: 10005 }),
+      // Duplicate reward occurs at t=3 -> contaminates [0, 4], anchor resets at t=4
+      makeSample(4, { totalXp: 10080 }),
+      makeSample(6, { totalXp: 10085 }),
+      makeSample(8, { totalXp: 10090 }), // [4, 8] => +10 XP in 4m = 150 XP/hr
+      makeSample(10, { totalXp: 10150, isDuplicateBoost: true }), // boost resets anchor to 10
+      makeSample(12, { totalXp: 10155 }),
+      makeSample(14, { totalXp: 10160 }), // [10, 14] => +10 XP in 4m = 150 XP/hr
+    ];
+
+    const result = calibrateXpRate(samples, [makeDuplicateReward(3, 25)]);
+    expect(result.validIntervalCount).toBe(2);
+    expect(result.confidence).toBe('calibrating');
+    expect(result.effectiveXpPerHour).toBeCloseTo(132, 5);
+  });
 });

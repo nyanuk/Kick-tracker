@@ -66,6 +66,13 @@ function computeMedian(values: readonly number[]): number {
   return (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
+function hasNumericXp(sample: XpSample): boolean {
+  return (
+    (sample.totalXp !== null && Number.isFinite(sample.totalXp)) ||
+    (sample.progressXp !== null && Number.isFinite(sample.progressXp))
+  );
+}
+
 /**
  * Self-calibrate observed XP/hr from chronological XP samples while rejecting
  * intervals contaminated by duplicate reward watch-time boosts or implausible rates.
@@ -76,6 +83,9 @@ export function calibrateXpRate(
 ): XpCalibrationResult {
   const timedSamples: TimedXpSample[] = [];
   for (const sample of samples) {
+    if (!hasNumericXp(sample)) {
+      continue;
+    }
     const timeMs = parseTimestampMs(sample.timestamp);
     if (timeMs !== null) {
       timedSamples.push({ timeMs, sample });
@@ -95,32 +105,44 @@ export function calibrateXpRate(
   }
 
   const validRates: number[] = [];
-  for (let i = 1; i < timedSamples.length; i++) {
-    const prev = timedSamples[i - 1];
-    const curr = timedSamples[i];
-    const durationMinutes = (curr.timeMs - prev.timeMs) / 60_000;
+  if (timedSamples.length >= 2) {
+    let anchor = timedSamples[0];
 
-    if (durationMinutes < MIN_INTERVAL_MINUTES || durationMinutes > MAX_INTERVAL_MINUTES) {
-      continue;
-    }
-    if (curr.sample.isDuplicateBoost) {
-      continue;
-    }
-    if (hasOverlappingDuplicateReward(prev.timeMs, curr.timeMs, duplicateRewardTimes)) {
-      continue;
-    }
+    for (let i = 1; i < timedSamples.length; i++) {
+      const curr = timedSamples[i];
+      const durationMinutes = (curr.timeMs - anchor.timeMs) / 60_000;
 
-    const xpDelta = computeXpDelta(prev.sample, curr.sample);
-    if (xpDelta === null) {
-      continue;
-    }
+      if (durationMinutes > MAX_INTERVAL_MINUTES) {
+        anchor = curr;
+        continue;
+      }
+      if (curr.sample.isDuplicateBoost) {
+        anchor = curr;
+        continue;
+      }
+      if (hasOverlappingDuplicateReward(anchor.timeMs, curr.timeMs, duplicateRewardTimes)) {
+        anchor = curr;
+        continue;
+      }
 
-    const impliedRate = xpDelta / (durationMinutes / 60);
-    if (!Number.isFinite(impliedRate) || impliedRate < MIN_VALID_RATE || impliedRate > MAX_VALID_RATE) {
-      continue;
-    }
+      const xpDelta = computeXpDelta(anchor.sample, curr.sample);
+      if (xpDelta === null || xpDelta < 0) {
+        anchor = curr;
+        continue;
+      }
 
-    validRates.push(impliedRate);
+      if (durationMinutes < MIN_INTERVAL_MINUTES) {
+        continue;
+      }
+
+      const impliedRate = xpDelta / (durationMinutes / 60);
+      anchor = curr;
+      if (!Number.isFinite(impliedRate) || impliedRate < MIN_VALID_RATE || impliedRate > MAX_VALID_RATE) {
+        continue;
+      }
+
+      validRates.push(impliedRate);
+    }
   }
 
   const validIntervalCount = validRates.length;

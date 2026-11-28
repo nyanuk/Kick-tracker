@@ -171,8 +171,16 @@ function extractProgress(
       'progressPercent',
       'percentage',
     ]);
+    const computedPercent =
+      percentRaw === null &&
+      progressXp !== null &&
+      xpToNextLevel !== null &&
+      progressXp + xpToNextLevel > 0
+        ? (progressXp / (progressXp + xpToNextLevel)) * 100
+        : null;
+    const rawPercent = percentRaw ?? computedPercent;
     const percentToNextLevel =
-      percentRaw !== null ? Math.min(100, Math.max(0, percentRaw)) : null;
+      rawPercent !== null ? Math.min(100, Math.max(0, rawPercent)) : null;
 
     if (
       progressXp === null &&

@@ -194,7 +194,7 @@ describe('parseKickApiPayload', () => {
       progressXp: 1250,
       xpToNextLevel: 3571,
       totalXp: 4821,
-      percentToNextLevel: null,
+      percentToNextLevel: (1250 / (1250 + 3571)) * 100,
       source: 'api',
       updatedAt: capturedAtIso,
     });
@@ -221,10 +221,17 @@ describe('parseKickApiPayload', () => {
       progressXp: 1250,
       xpToNextLevel: 3571,
       totalXp: 4821,
-      percentToNextLevel: null,
+      percentToNextLevel: (1250 / (1250 + 3571)) * 100,
       source: 'api',
       updatedAt: capturedAtIso,
     });
+
+    const zeroDenominator = parseKickApiPayload(
+      '/api/v2/user/progress',
+      { level: 36, progress_xp: 0, xp_to_next_level: 0, total_xp: 0 },
+      capturedAtIso,
+    );
+    expect(zeroDenominator.progress?.percentToNextLevel).toBeNull();
   });
 
   it('parses single channel livestream status and arrays of followed/live channels', () => {
