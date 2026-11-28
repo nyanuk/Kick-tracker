@@ -325,9 +325,8 @@ export function getChannelWatchSummary(
     const session = state.watchSessions[i];
     if (session.channelSlug.toLowerCase() === normalized) {
       const endedMs = Date.parse(session.endedAt);
-      const isLatest = i === state.watchSessions.length - 1;
       const isRecent = Number.isFinite(endedMs) && nowMs - endedMs <= 10 * 60_000;
-      if (isLatest || isRecent) {
+      if (isRecent) {
         sessionSeconds = session.activeSeconds;
       }
       break;

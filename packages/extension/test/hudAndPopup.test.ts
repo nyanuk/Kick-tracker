@@ -9,7 +9,7 @@ import {
 } from '../src/shared/trackerView.js';
 import { HudApp } from '../src/content/hud/HudApp.js';
 import { mountHud } from '../src/content/hud/mountHud.js';
-import { PopupApp } from '../src/popup/PopupApp.js';
+import { PopupApp, submitManualReward } from '../src/popup/PopupApp.js';
 
 function createPopulatedState(overrides: Partial<AppState> = {}): AppState {
   const base = createDefaultAppState('2026-11-28T15:00:00.000Z');
@@ -144,12 +144,20 @@ describe('trackerView metrics & clamping', () => {
     ).toEqual({ x: 952, y: 40 });
   });
 
-  it('computes session and total watch seconds for active channel', () => {
+  it('computes session and total watch seconds for active channel and ignores stale sessions', () => {
     const nowMs = Date.parse('2026-11-28T15:00:30.000Z');
     const summary = getChannelWatchSummary(createPopulatedState(), 'xqc', nowMs);
     expect(summary).toEqual({
       slug: 'xqc',
       sessionSeconds: 2700,
+      totalSeconds: 11700,
+    });
+
+    const daysLaterMs = Date.parse('2026-11-30T15:00:30.000Z');
+    const staleSummary = getChannelWatchSummary(createPopulatedState(), 'xqc', daysLaterMs);
+    expect(staleSummary).toEqual({
+      slug: 'xqc',
+      sessionSeconds: 0,
       totalSeconds: 11700,
     });
   });
@@ -325,5 +333,33 @@ describe('PopupApp', () => {
     for (const tier of RARITY_ORDER) {
       expect(html.toLowerCase()).toContain(tier);
     }
+  });
+
+  it('submitManualReward returns error on null or ok:false responses and succeeds when ok:true', async () => {
+    const baseInput = {
+      caseType: 'daily' as const,
+      caseName: 'Daily Reward',
+      itemName: 'FEELSCOMFYMAN',
+      itemCategory: 'emote' as const,
+      rarity: 'rare' as const,
+      isDuplicate: true,
+      bonusWatchMinutes: '25',
+    };
+
+    const nullRes = await submitManualReward(baseInput, async () => null);
+    expect(nullRes).toEqual({ ok: false, error: 'Failed to save reward.' });
+
+    const errRes = await submitManualReward(baseInput, async () => ({
+      ok: false,
+      error: 'Storage write rejected',
+    }));
+    expect(errRes).toEqual({ ok: false, error: 'Storage write rejected' });
+
+    const nextState = createPopulatedState();
+    const okRes = await submitManualReward(baseInput, async () => ({
+      ok: true,
+      state: nextState,
+    }));
+    expect(okRes).toEqual({ ok: true, state: nextState });
   });
 });

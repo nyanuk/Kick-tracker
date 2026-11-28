@@ -60,6 +60,61 @@ function getPlaybackHealthColor(state: PlaybackState): string {
   }
 }
 
+export interface SubmitManualRewardInput {
+  caseType: CaseType;
+  caseName: string;
+  itemName: string;
+  itemCategory: ItemCategory;
+  rarity: RarityTier;
+  isDuplicate: boolean;
+  bonusWatchMinutes: string | number;
+}
+
+export type SubmitManualRewardResult =
+  | { ok: true; state?: AppState }
+  | { ok: false; error: string };
+
+/**
+ * Validate manual reward input and submit LOG_MANUAL_REWARD, preserving
+ * user form inputs when the background request fails or returns ok:false.
+ */
+export async function submitManualReward(
+  input: SubmitManualRewardInput,
+  sendRequest: typeof sendRuntimeRequest = sendRuntimeRequest,
+): Promise<SubmitManualRewardResult> {
+  const trimmedItem = input.itemName.trim();
+  if (!trimmedItem) {
+    return { ok: false, error: 'Item name is required.' };
+  }
+  const parsedMinutes = Number(input.bonusWatchMinutes);
+  const safeBonusMinutes =
+    Number.isFinite(parsedMinutes) && parsedMinutes > 0 ? Math.round(parsedMinutes) : 0;
+
+  const res = await sendRequest({
+    type: 'LOG_MANUAL_REWARD',
+    record: {
+      openedAt: new Date().toISOString(),
+      caseType: input.caseType,
+      caseName: input.caseName.trim() || 'Reward Case',
+      itemName: trimmedItem,
+      itemCategory: input.itemCategory,
+      rarity: input.rarity,
+      isDuplicate: input.isDuplicate,
+      bonusWatchMinutes: safeBonusMinutes,
+    },
+  });
+
+  if (!res || !res.ok) {
+    const errorMsg =
+      res && 'error' in res && typeof res.error === 'string' && res.error.trim().length > 0
+        ? res.error
+        : 'Failed to save reward.';
+    return { ok: false, error: errorMsg };
+  }
+
+  return { ok: true, state: res.state };
+}
+
 export function PopupApp({
   initialState,
   initialLiveChannels,
@@ -196,33 +251,24 @@ export function PopupApp({
 
   const handleSubmitReward = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
-    const trimmedItem = itemName.trim();
-    if (!trimmedItem) {
-      setLogError('Item name is required.');
-      return;
-    }
-    const parsedMinutes = Number(bonusWatchMinutes);
-    const safeBonusMinutes =
-      Number.isFinite(parsedMinutes) && parsedMinutes > 0 ? Math.round(parsedMinutes) : 0;
-
     setBusyAction(true);
     setLogError(null);
     try {
-      const res = await sendRuntimeRequest({
-        type: 'LOG_MANUAL_REWARD',
-        record: {
-          openedAt: new Date().toISOString(),
-          caseType,
-          caseName: caseName.trim() || 'Reward Case',
-          itemName: trimmedItem,
-          itemCategory,
-          rarity,
-          isDuplicate,
-          bonusWatchMinutes: safeBonusMinutes,
-        },
+      const result = await submitManualReward({
+        caseType,
+        caseName,
+        itemName,
+        itemCategory,
+        rarity,
+        isDuplicate,
+        bonusWatchMinutes,
       });
-      if (res?.ok && res.state) {
-        setAppState(res.state);
+      if (!result.ok) {
+        setLogError(result.error);
+        return;
+      }
+      if (result.state) {
+        setAppState(result.state);
       }
       setItemName('');
       setIsDuplicate(false);
