@@ -1,0 +1,280 @@
+export const CURRENT_SCHEMA_VERSION = 1 as const;
+
+export const MAX_XP_SAMPLES = 500;
+export const MAX_WATCH_SESSIONS = 1000;
+export const MAX_HEALTH_LOG_ENTRIES = 200;
+export const MAX_DEBUG_CAPTURES = 30;
+
+export type RarityTier = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic';
+export type CaseType = 'daily' | 'watch_event' | 'other';
+export type ItemCategory = 'emote' | 'badge' | 'collectible' | 'prize' | 'xp' | 'other';
+export type CaptureSource = 'auto_api' | 'auto_dom' | 'manual';
+
+export interface ProfileProgress {
+  username: string | null;
+  level: number;
+  progressXp: number | null;
+  xpToNextLevel: number | null;
+  totalXp: number | null;
+  percentToNextLevel: number | null;
+  source: 'api' | 'dom' | 'manual';
+  updatedAt: string;
+}
+
+export interface XpSample {
+  timestamp: string;
+  level: number;
+  totalXp: number | null;
+  progressXp: number | null;
+  xpToNextLevel: number | null;
+  percentToNextLevel: number | null;
+  source: 'api' | 'dom';
+  isDuplicateBoost: boolean;
+}
+
+export interface StreakState {
+  currentStreakDays: number;
+  freezeCount: number;
+  dailyClaimedForCycleKey: string | null;
+  dailyResetAtIso: string | null;
+  resetHourLocal: number; // default 1 (01:00 AM fallback)
+  watchCaseName: string | null;
+  watchCaseProgressMinutes: number;
+  watchCaseTargetMinutes: number; // default 180
+  watchCaseClaimedForCycleKey: string | null;
+  updatedAt: string | null;
+}
+
+export interface RewardUnpackRecord {
+  id: string;
+  dedupeKey: string;
+  openedAt: string;
+  caseType: CaseType;
+  caseName: string;
+  itemName: string;
+  itemCategory: ItemCategory;
+  rarity: RarityTier;
+  isDuplicate: boolean;
+  bonusWatchMinutes: number;
+  source: CaptureSource;
+  notes?: string;
+}
+
+export interface ChannelStats {
+  slug: string;
+  displayName: string;
+  totalWatchSeconds: number;
+  sessionsCount: number;
+  lastWatchedAt: string | null;
+  lastSeenLiveAt: string | null;
+  isPriority: boolean;
+}
+
+export interface WatchSession {
+  id: string;
+  channelSlug: string;
+  startedAt: string;
+  endedAt: string;
+  activeSeconds: number;
+  keeperManaged: boolean;
+}
+
+export type KeeperMode = 'pinned_tab' | 'compact_window';
+export type FallbackMode = 'followed' | 'category' | 'backup_list' | 'none';
+export type PlaybackState = 'idle' | 'playing' | 'stalled' | 'paused' | 'offline' | 'auth_blocked';
+
+export interface KeeperConfig {
+  enabled: boolean;
+  mode: KeeperMode;
+  priorityChannels: string[];
+  fallbackMode: FallbackMode;
+  fallbackCategory: string | null;
+  fallbackChannels: string[];
+  ecoMode160p: boolean;
+  tabMute: boolean;
+  autoClaimEnabled: boolean; // MUST default to false
+  pollIntervalSeconds: number; // default 60
+  stallThresholdSeconds: number; // default 45
+}
+
+export interface HealthLogEntry {
+  timestamp: string;
+  event:
+    | 'started'
+    | 'stopped'
+    | 'switched_priority'
+    | 'switched_fallback'
+    | 'soft_play_recovery'
+    | 'tab_reload_recovery'
+    | 'auth_blocked'
+    | 'auto_claim_attempted'
+    | 'auto_claim_aborted'
+    | 'offline_waiting';
+  channelSlug: string | null;
+  detail: string;
+}
+
+export interface KeeperRuntime {
+  keeperTabId: number | null;
+  keeperWindowId: number | null;
+  activeChannelSlug: string | null;
+  activeSource: 'priority' | 'fallback' | 'manual' | 'none';
+  playbackState: PlaybackState;
+  consecutiveReloads: number;
+  lastHeartbeatAt: string | null;
+  lastSwitchAt: string | null;
+  lastAutoClaimAttemptCycleKey: string | null;
+  healthLog: HealthLogEntry[]; // cap 200
+}
+
+export interface NotificationPrefs {
+  streakWarningHoursBeforeReset: number; // default 2
+  dailyReady: boolean;
+  watchCaseReady: boolean;
+  priorityLive: boolean;
+  actionNeeded: boolean;
+}
+
+export interface UiPrefs {
+  hudVisible: boolean;
+  hudCollapsed: boolean;
+  hudPosition: { x: number; y: number };
+  dailyWatchGoalHours: number; // default 4
+  notifications: NotificationPrefs;
+  debugCaptureEnabled: boolean; // default false
+}
+
+export interface DebugCaptureEntry {
+  capturedAt: string;
+  channel: 'api' | 'dom';
+  endpointOrSelector: string;
+  sanitizedPreview: unknown; // cap 30
+}
+
+export interface AppState {
+  schemaVersion: typeof CURRENT_SCHEMA_VERSION;
+  profileProgress: ProfileProgress | null;
+  xpSamples: XpSample[]; // cap 500
+  streakState: StreakState;
+  rewardUnpacks: RewardUnpackRecord[];
+  channelStats: Record<string, ChannelStats>;
+  watchSessions: WatchSession[]; // cap 1000
+  keeperConfig: KeeperConfig;
+  keeperRuntime: KeeperRuntime;
+  uiPrefs: UiPrefs;
+  debugCaptures: DebugCaptureEntry[]; // cap 30
+}
+
+/**
+ * Create a fresh canonical AppState v1 with safe defaults.
+ */
+export function createDefaultAppState(nowIso?: string): AppState {
+  return {
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    profileProgress: null,
+    xpSamples: [],
+    streakState: {
+      currentStreakDays: 0,
+      freezeCount: 0,
+      dailyClaimedForCycleKey: null,
+      dailyResetAtIso: null,
+      resetHourLocal: 1,
+      watchCaseName: null,
+      watchCaseProgressMinutes: 0,
+      watchCaseTargetMinutes: 180,
+      watchCaseClaimedForCycleKey: null,
+      updatedAt: nowIso ?? null,
+    },
+    rewardUnpacks: [],
+    channelStats: {},
+    watchSessions: [],
+    keeperConfig: {
+      enabled: false,
+      mode: 'pinned_tab',
+      priorityChannels: [],
+      fallbackMode: 'followed',
+      fallbackCategory: null,
+      fallbackChannels: [],
+      ecoMode160p: true,
+      tabMute: true,
+      autoClaimEnabled: false,
+      pollIntervalSeconds: 60,
+      stallThresholdSeconds: 45,
+    },
+    keeperRuntime: {
+      keeperTabId: null,
+      keeperWindowId: null,
+      activeChannelSlug: null,
+      activeSource: 'none',
+      playbackState: 'idle',
+      consecutiveReloads: 0,
+      lastHeartbeatAt: null,
+      lastSwitchAt: null,
+      lastAutoClaimAttemptCycleKey: null,
+      healthLog: [],
+    },
+    uiPrefs: {
+      hudVisible: true,
+      hudCollapsed: false,
+      hudPosition: { x: 24, y: 24 },
+      dailyWatchGoalHours: 4,
+      notifications: {
+        streakWarningHoursBeforeReset: 2,
+        dailyReady: true,
+        watchCaseReady: true,
+        priorityLive: true,
+        actionNeeded: true,
+      },
+      debugCaptureEnabled: false,
+    },
+    debugCaptures: [],
+  };
+}
+
+function appendBounded<T>(items: readonly T[], item: T, cap: number): T[] {
+  const next = [...items, item];
+  return next.length > cap ? next.slice(next.length - cap) : next;
+}
+
+/**
+ * Append an XP sample while enforcing the 500-entry ring buffer cap.
+ */
+export function appendXpSample(state: AppState, sample: XpSample): AppState {
+  return {
+    ...state,
+    xpSamples: appendBounded(state.xpSamples, sample, MAX_XP_SAMPLES),
+  };
+}
+
+/**
+ * Append a watch session while enforcing the 1,000-entry ring buffer cap.
+ */
+export function appendWatchSession(state: AppState, session: WatchSession): AppState {
+  return {
+    ...state,
+    watchSessions: appendBounded(state.watchSessions, session, MAX_WATCH_SESSIONS),
+  };
+}
+
+/**
+ * Append a keeper health log entry while enforcing the 200-entry ring buffer cap.
+ */
+export function appendHealthLog(state: AppState, entry: HealthLogEntry): AppState {
+  return {
+    ...state,
+    keeperRuntime: {
+      ...state.keeperRuntime,
+      healthLog: appendBounded(state.keeperRuntime.healthLog, entry, MAX_HEALTH_LOG_ENTRIES),
+    },
+  };
+}
+
+/**
+ * Append a sanitized debug capture while enforcing the 30-entry ring buffer cap.
+ */
+export function appendDebugCapture(state: AppState, entry: DebugCaptureEntry): AppState {
+  return {
+    ...state,
+    debugCaptures: appendBounded(state.debugCaptures, entry, MAX_DEBUG_CAPTURES),
+  };
+}

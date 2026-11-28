@@ -1,0 +1,193 @@
+import { describe, it, expect } from 'vitest';
+import {
+  CURRENT_SCHEMA_VERSION,
+  createDefaultAppState,
+  appendXpSample,
+  appendHealthLog,
+  appendDebugCapture,
+  appendWatchSession,
+  exportStateToJson,
+  importStateFromJson,
+  exportRewardsToCsv,
+  exportChannelsToCsv,
+} from '../src/index.js';
+
+describe('schema & portability', () => {
+  it('defaults autoClaimEnabled to false and enforces ring buffer caps', () => {
+    let state = createDefaultAppState('2026-11-28T10:00:00.000Z');
+    expect(state.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+    expect(state.keeperConfig.autoClaimEnabled).toBe(false);
+    expect(state.uiPrefs.debugCaptureEnabled).toBe(false);
+
+    for (let i = 0; i < 510; i++) {
+      state = appendXpSample(state, {
+        timestamp: `2026-11-28T10:00:${String(i % 60).padStart(2, '0')}.000Z`,
+        level: 63, totalXp: 1000 + i, progressXp: i, xpToNextLevel: 5000 - i,
+        percentToNextLevel: 75, source: 'api', isDuplicateBoost: false,
+      });
+    }
+    expect(state.xpSamples).toHaveLength(500);
+    expect(state.xpSamples[0].totalXp).toBe(1010);
+
+    for (let i = 0; i < 205; i++) {
+      state = appendHealthLog(state, { timestamp: '2026-11-28T10:00:00.000Z', event: 'started', channelSlug: 'x', detail: String(i) });
+    }
+    expect(state.keeperRuntime.healthLog).toHaveLength(200);
+
+    for (let i = 0; i < 35; i++) {
+      state = appendDebugCapture(state, { capturedAt: '2026-11-28T10:00:00.000Z', channel: 'api', endpointOrSelector: '/a', sanitizedPreview: i });
+    }
+    expect(state.debugCaptures).toHaveLength(30);
+
+    for (let i = 0; i < 1005; i++) {
+      state = appendWatchSession(state, { id: `s-${i}`, channelSlug: 'kick', startedAt: '2026-11-28T10:00:00.000Z', endedAt: '2026-11-28T10:01:00.000Z', activeSeconds: 60, keeperManaged: true });
+    }
+    expect(state.watchSessions).toHaveLength(1000);
+  });
+
+  it('strips ephemeral tab/window IDs on JSON export and deduplicates on merge import', () => {
+    const base = createDefaultAppState('2026-11-28T10:00:00.000Z');
+    base.keeperRuntime.keeperTabId = 42;
+    base.keeperRuntime.keeperWindowId = 99;
+    base.rewardUnpacks.push({
+      id: 'r1', dedupeKey: 'dk-1', openedAt: '2026-11-28T09:00:00.000Z',
+      caseType: 'daily', caseName: 'Daily Reward', itemName: 'FEELSCOMFYMAN',
+      itemCategory: 'emote', rarity: 'common', isDuplicate: true, bonusWatchMinutes: 25, source: 'auto_dom',
+    });
+
+    const json = exportStateToJson(base);
+    const parsed = JSON.parse(json);
+    expect(parsed.keeperRuntime.keeperTabId).toBeNull();
+    expect(parsed.keeperRuntime.keeperWindowId).toBeNull();
+
+    const imported = createDefaultAppState('2026-11-28T10:00:00.000Z');
+    imported.rewardUnpacks.push(
+      { ...base.rewardUnpacks[0], id: 'r1-dup' },
+      { id: 'r2', dedupeKey: 'dk-2', openedAt: '2026-11-28T11:00:00.000Z', caseType: 'watch_event', caseName: 'Sunset Reward Case', itemName: 'Badge', itemCategory: 'badge', rarity: 'rare', isDuplicate: false, bonusWatchMinutes: 0, source: 'manual' }
+    );
+
+    const res = importStateFromJson(exportStateToJson(imported), base, 'merge');
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.state.rewardUnpacks).toHaveLength(2);
+  });
+
+  it('rejects malformed JSON or unsupported schemaVersion and escapes CSV cells', () => {
+    const base = createDefaultAppState();
+    expect(importStateFromJson('{bad', base, 'replace').ok).toBe(false);
+    expect(importStateFromJson(JSON.stringify({ ...base, schemaVersion: 99 }), base, 'replace').ok).toBe(false);
+
+    const csv = exportRewardsToCsv([{
+      id: '1', dedupeKey: 'k', openedAt: '2026-11-28T10:00:00.000Z',
+      caseType: 'daily', caseName: 'Daily, Reward', itemName: 'Emote "X"',
+      itemCategory: 'emote', rarity: 'common', isDuplicate: true, bonusWatchMinutes: 25, source: 'manual',
+    }]);
+    expect(csv.split('\n')[0]).toBe('openedAt,caseType,caseName,itemName,itemCategory,rarity,isDuplicate,bonusWatchMinutes,source,notes');
+    expect(csv).toContain('"Daily, Reward"');
+    expect(csv).toContain('"Emote ""X"""');
+
+    const chCsv = exportChannelsToCsv({
+      xqc: { slug: 'xqc', displayName: 'xQc', totalWatchSeconds: 3600, sessionsCount: 2, lastWatchedAt: '2026-11-28T10:00:00.000Z', lastSeenLiveAt: null, isPriority: true },
+    });
+    expect(chCsv.split('\n')[0]).toBe('slug,displayName,totalWatchSeconds,sessionsCount,isPriority,lastWatchedAt');
+  });
+
+  it('handles replace mode sanitization, merge channelStats/sessions/profileProgress, and newline CSV escaping', () => {
+    const existing = createDefaultAppState('2026-11-28T09:00:00.000Z');
+    existing.profileProgress = {
+      username: 'alice',
+      level: 10,
+      progressXp: 100,
+      xpToNextLevel: 500,
+      totalXp: 1100,
+      percentToNextLevel: 20,
+      source: 'api',
+      updatedAt: '2026-11-28T09:00:00.000Z',
+    };
+    existing.channelStats.xqc = {
+      slug: 'xqc',
+      displayName: 'xQc',
+      totalWatchSeconds: 120,
+      sessionsCount: 1,
+      lastWatchedAt: '2026-11-28T09:00:00.000Z',
+      lastSeenLiveAt: null,
+      isPriority: false,
+    };
+    existing.watchSessions.push({
+      id: 'ws-1',
+      channelSlug: 'xqc',
+      startedAt: '2026-11-28T08:58:00.000Z',
+      endedAt: '2026-11-28T09:00:00.000Z',
+      activeSeconds: 120,
+      keeperManaged: true,
+    });
+
+    const incoming = createDefaultAppState('2026-11-28T10:00:00.000Z');
+    incoming.keeperRuntime.keeperTabId = 777;
+    incoming.keeperRuntime.keeperWindowId = 888;
+    incoming.profileProgress = {
+      username: 'alice',
+      level: 11,
+      progressXp: 50,
+      xpToNextLevel: 600,
+      totalXp: 1550,
+      percentToNextLevel: 8.3,
+      source: 'api',
+      updatedAt: '2026-11-28T10:00:00.000Z',
+    };
+    incoming.channelStats.xqc = {
+      slug: 'xqc',
+      displayName: 'xQc',
+      totalWatchSeconds: 300,
+      sessionsCount: 2,
+      lastWatchedAt: '2026-11-28T10:00:00.000Z',
+      lastSeenLiveAt: '2026-11-28T10:00:00.000Z',
+      isPriority: true,
+    };
+    incoming.watchSessions.push(
+      { ...existing.watchSessions[0] },
+      {
+        id: 'ws-2',
+        channelSlug: 'xqc',
+        startedAt: '2026-11-28T09:55:00.000Z',
+        endedAt: '2026-11-28T10:00:00.000Z',
+        activeSeconds: 300,
+        keeperManaged: true,
+      },
+    );
+
+    const replaced = importStateFromJson(JSON.stringify(incoming), existing, 'replace');
+    expect(replaced.ok).toBe(true);
+    if (replaced.ok) {
+      expect(replaced.state.keeperRuntime.keeperTabId).toBeNull();
+      expect(replaced.state.keeperRuntime.keeperWindowId).toBeNull();
+      expect(replaced.state.watchSessions).toHaveLength(2);
+    }
+
+    const merged = importStateFromJson(JSON.stringify(incoming), existing, 'merge');
+    expect(merged.ok).toBe(true);
+    if (merged.ok) {
+      expect(merged.state.profileProgress?.level).toBe(11);
+      expect(merged.state.watchSessions).toHaveLength(2);
+      expect(merged.state.channelStats.xqc.totalWatchSeconds).toBe(420);
+      expect(merged.state.channelStats.xqc.sessionsCount).toBe(3);
+      expect(merged.state.channelStats.xqc.isPriority).toBe(true);
+      expect(merged.state.channelStats.xqc.lastWatchedAt).toBe('2026-11-28T10:00:00.000Z');
+    }
+
+    const csvWithNewline = exportRewardsToCsv([{
+      id: '2',
+      dedupeKey: 'k2',
+      openedAt: '2026-11-28T10:00:00.000Z',
+      caseType: 'other',
+      caseName: 'Special',
+      itemName: 'Badge',
+      itemCategory: 'badge',
+      rarity: 'mythic',
+      isDuplicate: false,
+      bonusWatchMinutes: 0,
+      source: 'auto_api',
+      notes: 'line1\nline2',
+    }]);
+    expect(csvWithNewline).toContain('"line1\nline2"');
+  });
+});
