@@ -4,8 +4,317 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Kick Tracker</title>
+    <style>
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
+
+      html, body {
+        margin: 0;
+        padding: 0;
+        width: 360px;
+        overflow-x: hidden;
+        background-color: #0B0E0F;
+        color: #F9FAFB;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+        font-size: 12px;
+        line-height: 1.4;
+      }
+
+      .kp-shell {
+        width: 360px;
+        padding: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        background: #0B0E0F;
+        position: relative;
+      }
+
+      .kp-card {
+        background: #14171A;
+        border: 1px solid #24292E;
+        border-radius: 10px;
+        padding: 10px;
+      }
+
+      .kp-header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .kp-ring-wrap {
+        position: relative;
+        width: 56px;
+        height: 56px;
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .kp-ring-level {
+        position: absolute;
+        font-size: 15px;
+        font-weight: 700;
+        color: #F9FAFB;
+      }
+
+      .kp-header-meta {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+
+      .kp-username {
+        font-size: 13px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .kp-pill-tag {
+        font-size: 10px;
+        color: #53FC18;
+        background: rgba(83, 252, 24, 0.12);
+        border: 1px solid rgba(83, 252, 24, 0.3);
+        border-radius: 999px;
+        padding: 1px 6px;
+        white-space: nowrap;
+      }
+
+      .kp-sub {
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .kp-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .kp-section {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .kp-mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .kp-muted {
+        color: #9CA3AF;
+      }
+
+      .kp-bar-track {
+        width: 100%;
+        height: 6px;
+        border-radius: 999px;
+        background: #0B0E0F;
+        border: 1px solid #24292E;
+        overflow: hidden;
+      }
+
+      .kp-bar-fill {
+        height: 100%;
+        background: #53FC18;
+      }
+
+      .kp-btn {
+        appearance: none;
+        border: 1px solid #24292E;
+        background: #0B0E0F;
+        color: #F9FAFB;
+        border-radius: 8px;
+        padding: 6px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+
+      .kp-btn:hover {
+        border-color: #9CA3AF;
+      }
+
+      .kp-btn:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+
+      .kp-btn-primary {
+        background: #53FC18;
+        color: #0B0E0F;
+        border-color: #53FC18;
+      }
+
+      .kp-btn-danger {
+        background: rgba(239, 68, 68, 0.16);
+        color: #EF4444;
+        border-color: rgba(239, 68, 68, 0.45);
+      }
+
+      .kp-mode-group {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+      }
+
+      .kp-seg {
+        appearance: none;
+        border: 1px solid #24292E;
+        background: #0B0E0F;
+        color: #9CA3AF;
+        border-radius: 7px;
+        padding: 5px 8px;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .kp-seg-active {
+        color: #53FC18;
+        border-color: rgba(83, 252, 24, 0.5);
+        background: rgba(83, 252, 24, 0.1);
+      }
+
+      .kp-priority-form {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .kp-live-pill {
+        margin-left: 6px;
+        padding: 0 5px;
+        border-radius: 999px;
+        border: 1px solid #24292E;
+        font-size: 10px;
+        font-weight: 700;
+      }
+
+      .kp-input {
+        width: 100%;
+        min-width: 0;
+        background: #0B0E0F;
+        color: #F9FAFB;
+        border: 1px solid #24292E;
+        border-radius: 7px;
+        padding: 5px 8px;
+        font-size: 12px;
+      }
+
+      .kp-input:focus {
+        outline: 1px solid #53FC18;
+        border-color: #53FC18;
+      }
+
+      .kp-checks {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+
+      .kp-check {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 12px;
+        cursor: pointer;
+      }
+
+      .kp-footer {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .kp-alert {
+        background: rgba(239, 68, 68, 0.14);
+        border: 1px solid rgba(239, 68, 68, 0.4);
+        color: #FCA5A5;
+        border-radius: 8px;
+        padding: 6px 8px;
+        font-size: 11px;
+      }
+
+      .kp-modal-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(11, 14, 15, 0.85);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 10px;
+        z-index: 20;
+      }
+
+      .kp-modal {
+        width: 100%;
+        background: #14171A;
+        border: 1px solid #24292E;
+        border-radius: 10px;
+        padding: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .kp-field-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+
+      .kp-field {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        font-size: 11px;
+        color: #9CA3AF;
+      }
+
+      .kp-rarity-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 5px;
+      }
+
+      .kp-rarity-btn {
+        appearance: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        background: #0B0E0F;
+        color: #F9FAFB;
+        border: 1px solid #24292E;
+        border-radius: 7px;
+        padding: 4px 6px;
+        font-size: 11px;
+        cursor: pointer;
+      }
+
+      .kp-rarity-selected {
+        border-color: #53FC18;
+        background: rgba(83, 252, 24, 0.08);
+      }
+
+      .kp-rarity-swatch {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+    </style>
   </head>
-  <body style="margin: 0; background-color: #0B0E0F; color: #F9FAFB;">
+  <body>
     <div id="root"></div>
     <script type="module" src="/src/popup/main.tsx"></script>
   </body>

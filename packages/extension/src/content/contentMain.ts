@@ -1,5 +1,6 @@
 import type { DomProfileSnapshot, DomRewardsModalSnapshot } from '@kick-tracker/core';
 import { startDomObserver } from './domObserver.js';
+import { mountHud } from './hud/mountHud.js';
 import { sendRuntimeMessage, startIsolatedBridge } from './isolatedBridge.js';
 import { startPlayerMonitor } from './playerMonitor.js';
 
@@ -46,7 +47,8 @@ export function startContentMain(win: Window, doc: Document): () => void {
     );
 
     const stopPlayerMonitor = startPlayerMonitor(doc);
-    cleanups.push(stopDomObserver, stopPlayerMonitor);
+    const unmountHud = mountHud(doc);
+    cleanups.push(stopDomObserver, stopPlayerMonitor, unmountHud);
   };
 
   if (doc.readyState !== 'loading' && doc.body) {
