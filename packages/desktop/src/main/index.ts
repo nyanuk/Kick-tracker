@@ -1,0 +1,427 @@
+import { existsSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Notification,
+  type IpcMainEvent,
+} from 'electron';
+import {
+  exportChannelsToCsv,
+  exportRewardsToCsv,
+  exportStateToJson,
+} from '@kick-tracker/core';
+import {
+  IPC_CHANNELS,
+  type DesktopActionResult,
+  type DesktopDialogResult,
+  type DesktopImportDialogResult,
+  type DesktopRendererAction,
+  type DesktopStateSnapshot,
+} from '../shared/ipc.js';
+import {
+  WORKER_IPC_CHANNELS,
+  type WorkerApiTapPayload,
+  type WorkerDomProfilePayload,
+  type WorkerDomRewardsPayload,
+} from '../shared/workerIpc.js';
+import {
+  createDesktopKeeperEngine,
+  type DesktopAutoClaimResult,
+  type DesktopPlaybackHeartbeat,
+} from './desktopKeeper.js';
+import { createFileStore } from './fileStore.js';
+import { createKickWorkerManager, fetchChannelLiveMap } from './kickWorker.js';
+import { createDesktopNotifier } from './notifier.js';
+import { createTrayController } from './tray.js';
+
+const POLL_INTERVAL_MS = 60_000;
+const WATCHDOG_INTERVAL_MS = 60_000;
+
+app.setName('KickTracker');
+if (process.platform === 'win32') {
+  app.setAppUserModelId('com.kicktracker.desktop');
+}
+
+function resolveTrayIconPath(): string {
+  const candidates = [
+    path.resolve(__dirname, '../../resources/tray-icon.png'),
+    path.join(process.resourcesPath ?? '', 'tray-icon.png'),
+    path.join(process.resourcesPath ?? '', 'resources', 'tray-icon.png'),
+  ];
+  for (const candidate of candidates) {
+    if (candidate && existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return candidates[0];
+}
+
+function formatDateStamp(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  let isQuitting = false;
+  let dashboardWindow: BrowserWindow | null = null;
+  let pollTimer: ReturnType<typeof setInterval> | null = null;
+  let watchdogTimer: ReturnType<typeof setInterval> | null = null;
+
+  app.on('window-all-closed', () => {
+    // Keep background Kick worker and tray alive until user chooses Quit from the tray.
+    if (isQuitting) {
+      app.quit();
+    }
+  });
+
+  void app.whenReady().then(async () => {
+    const dataDir = app.getPath('userData');
+    const store = createFileStore(dataDir);
+    const initialConfig = await store.loadDesktopConfig();
+
+    const notifier = createDesktopNotifier(dataDir, (title, body) => {
+      if (Notification.isSupported()) {
+        new Notification({ title, body }).show();
+      }
+    });
+
+    const kickPreloadPath = path.resolve(__dirname, '../preload/kickPreload.cjs');
+    const dashboardPreloadPath = path.resolve(__dirname, '../preload/dashboardPreload.cjs');
+    const rendererHtmlPath = path.resolve(__dirname, '../renderer/index.html');
+    const trayIconPath = resolveTrayIconPath();
+
+    let engineRef: ReturnType<typeof createDesktopKeeperEngine> | null = null;
+    let trayRef: ReturnType<typeof createTrayController> | null = null;
+
+    const publishSnapshot = (snapshot: DesktopStateSnapshot): void => {
+      trayRef?.update(snapshot);
+      if (dashboardWindow && !dashboardWindow.isDestroyed()) {
+        dashboardWindow.webContents.send(IPC_CHANNELS.SNAPSHOT_UPDATED, snapshot);
+      }
+    };
+
+    const kickWorker = createKickWorkerManager({
+      preloadPath: kickPreloadPath,
+      initialConfig,
+      notify: async (key, title, message) => {
+        await notifier.notifyOnce(key, title, message);
+      },
+      onUserClosedPreview: () => {
+        if (!engineRef) return;
+        void engineRef
+          .setKickWindowVisible(false)
+          .then((snap) => publishSnapshot(snap))
+          .catch(() => {});
+      },
+      isAppQuitting: () => isQuitting,
+    });
+
+    const engine = createDesktopKeeperEngine({
+      store,
+      actions: kickWorker.actions,
+      notifier,
+    });
+    engineRef = engine;
+
+    const openOrFocusDashboard = (): void => {
+      if (dashboardWindow && !dashboardWindow.isDestroyed()) {
+        if (dashboardWindow.isMinimized()) {
+          dashboardWindow.restore();
+        }
+        dashboardWindow.show();
+        dashboardWindow.focus();
+        return;
+      }
+
+      const win = new BrowserWindow({
+        width: 1180,
+        height: 780,
+        minWidth: 900,
+        minHeight: 620,
+        title: 'Kick Tracker',
+        backgroundColor: '#0B0E0F',
+        icon: trayIconPath,
+        autoHideMenuBar: true,
+        webPreferences: {
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+          preload: dashboardPreloadPath,
+        },
+      });
+      dashboardWindow = win;
+
+      win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      win.webContents.on('will-navigate', (event, targetUrl) => {
+        if (!targetUrl.startsWith('file://')) {
+          event.preventDefault();
+        }
+      });
+
+      win.on('closed', () => {
+        if (dashboardWindow === win) {
+          dashboardWindow = null;
+        }
+      });
+
+      void win.loadFile(rendererHtmlPath);
+    };
+
+    const dispatchAndPublish = async (
+      action: DesktopRendererAction,
+    ): Promise<DesktopActionResult> => {
+      const result = await engine.dispatchAction(action);
+      if (action.type === 'UPDATE_DESKTOP_CONFIG') {
+        await kickWorker.syncDesktopConfig(result.snapshot.desktopConfig);
+      } else if (action.type === 'SET_PREVIEW_UNMUTED') {
+        kickWorker.syncPreviewUnmuted(result.snapshot.status.isPreviewUnmuted);
+      } else if (action.type === 'KEEPER_START' && result.ok) {
+        void runPollTick().catch(() => {});
+      }
+      publishSnapshot(result.snapshot);
+      return result.ok
+        ? { ok: true, snapshot: result.snapshot }
+        : { ok: false, error: result.error ?? 'Action failed' };
+    };
+
+    const tray = createTrayController({
+      iconPath: trayIconPath,
+      onOpenDashboard: openOrFocusDashboard,
+      onDispatchAction: dispatchAndPublish,
+      onQuit: () => {
+        isQuitting = true;
+        app.quit();
+      },
+    });
+    trayRef = tray;
+
+    const runPollTick = async (): Promise<void> => {
+      const state = await store.loadAppState();
+      const liveMap =
+        state.keeperConfig.enabled && state.keeperRuntime.playbackState !== 'auth_blocked'
+          ? await fetchChannelLiveMap(state, engine.getRuntimeStatus().liveChannels)
+          : {};
+      const snapshot = await engine.runPollCycle(liveMap);
+      publishSnapshot(snapshot);
+    };
+
+    app.on('second-instance', () => {
+      openOrFocusDashboard();
+    });
+
+    app.on('before-quit', () => {
+      isQuitting = true;
+      if (pollTimer !== null) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+      if (watchdogTimer !== null) {
+        clearInterval(watchdogTimer);
+        watchdogTimer = null;
+      }
+      kickWorker.destroy();
+      tray.destroy();
+    });
+
+    // Dashboard IPC handlers
+    ipcMain.handle(IPC_CHANNELS.GET_SNAPSHOT, async (): Promise<DesktopStateSnapshot> => {
+      return engine.getSnapshot();
+    });
+
+    ipcMain.handle(
+      IPC_CHANNELS.DISPATCH_ACTION,
+      async (_event, action: DesktopRendererAction): Promise<DesktopActionResult> => {
+        return dispatchAndPublish(action);
+      },
+    );
+
+    ipcMain.handle(IPC_CHANNELS.EXPORT_JSON_DIALOG, async (): Promise<DesktopDialogResult> => {
+      try {
+        const state = await store.loadAppState();
+        const opts: Electron.SaveDialogOptions = {
+          title: 'Export Kick Tracker Backup (JSON)',
+          defaultPath: `kick-tracker-backup-${formatDateStamp()}.json`,
+          filters: [{ name: 'JSON Backup', extensions: ['json'] }],
+        };
+        const saveResult =
+          dashboardWindow && !dashboardWindow.isDestroyed()
+            ? await dialog.showSaveDialog(dashboardWindow, opts)
+            : await dialog.showSaveDialog(opts);
+        if (saveResult.canceled || !saveResult.filePath) {
+          return { ok: true, canceled: true };
+        }
+        await fs.writeFile(saveResult.filePath, exportStateToJson(state), 'utf8');
+        return { ok: true, filePath: saveResult.filePath };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Failed to export JSON backup.',
+        };
+      }
+    });
+
+    ipcMain.handle(
+      IPC_CHANNELS.IMPORT_JSON_DIALOG,
+      async (_event, mode: 'replace' | 'merge'): Promise<DesktopImportDialogResult> => {
+        try {
+          if (mode !== 'replace' && mode !== 'merge') {
+            return { ok: false, error: 'Invalid import mode.' };
+          }
+          const opts: Electron.OpenDialogOptions = {
+            title: 'Import Kick Tracker Backup (JSON)',
+            properties: ['openFile'],
+            filters: [{ name: 'JSON Backup', extensions: ['json'] }],
+          };
+          const openResult =
+            dashboardWindow && !dashboardWindow.isDestroyed()
+              ? await dialog.showOpenDialog(dashboardWindow, opts)
+              : await dialog.showOpenDialog(opts);
+          if (openResult.canceled || openResult.filePaths.length === 0) {
+            return { ok: true, canceled: true };
+          }
+          const filePath = openResult.filePaths[0];
+          const rawJson = await fs.readFile(filePath, 'utf8');
+          const res = await engine.dispatchAction({ type: 'IMPORT_STATE', rawJson, mode });
+          publishSnapshot(res.snapshot);
+          if (!res.ok) {
+            return { ok: false, filePath, error: res.error ?? 'Import failed.' };
+          }
+          return { ok: true, filePath, snapshot: res.snapshot };
+        } catch (err) {
+          return {
+            ok: false,
+            error: err instanceof Error ? err.message : 'Failed to import JSON backup.',
+          };
+        }
+      },
+    );
+
+    ipcMain.handle(
+      IPC_CHANNELS.EXPORT_CSV_DIALOG,
+      async (_event, kind: 'rewards' | 'channels'): Promise<DesktopDialogResult> => {
+        try {
+          if (kind !== 'rewards' && kind !== 'channels') {
+            return { ok: false, error: 'Invalid CSV export kind.' };
+          }
+          const state = await store.loadAppState();
+          const opts: Electron.SaveDialogOptions = {
+            title: `Export Kick Tracker ${kind === 'rewards' ? 'Rewards' : 'Channels'} (CSV)`,
+            defaultPath: `kick-tracker-${kind}-${formatDateStamp()}.csv`,
+            filters: [{ name: 'CSV Files', extensions: ['csv'] }],
+          };
+          const saveResult =
+            dashboardWindow && !dashboardWindow.isDestroyed()
+              ? await dialog.showSaveDialog(dashboardWindow, opts)
+              : await dialog.showSaveDialog(opts);
+          if (saveResult.canceled || !saveResult.filePath) {
+            return { ok: true, canceled: true };
+          }
+          const csv =
+            kind === 'rewards'
+              ? exportRewardsToCsv(state.rewardUnpacks)
+              : exportChannelsToCsv(state.channelStats);
+          await fs.writeFile(saveResult.filePath, csv, 'utf8');
+          return { ok: true, filePath: saveResult.filePath };
+        } catch (err) {
+          return {
+            ok: false,
+            error: err instanceof Error ? err.message : 'Failed to export CSV.',
+          };
+        }
+      },
+    );
+
+    // Kick Worker preload IPC listeners (strictly verified against worker webContents id)
+    const isFromKickWorker = (event: IpcMainEvent): boolean => {
+      const workerId = kickWorker.getWebContentsId();
+      return workerId !== null && event.sender.id === workerId;
+    };
+
+    ipcMain.on(
+      WORKER_IPC_CHANNELS.HEARTBEAT,
+      (event: IpcMainEvent, heartbeat: DesktopPlaybackHeartbeat) => {
+        if (!isFromKickWorker(event)) return;
+        void engine
+          .handleHeartbeat(heartbeat)
+          .then((snap) => publishSnapshot(snap))
+          .catch(() => {});
+      },
+    );
+
+    ipcMain.on(
+      WORKER_IPC_CHANNELS.API_TAP,
+      (event: IpcMainEvent, data: WorkerApiTapPayload) => {
+        if (!isFromKickWorker(event) || !data) return;
+        void engine
+          .handleApiTap(data.endpointPath, data.payload, data.capturedAt)
+          .then((snap) => publishSnapshot(snap))
+          .catch(() => {});
+      },
+    );
+
+    ipcMain.on(
+      WORKER_IPC_CHANNELS.DOM_PROFILE,
+      (event: IpcMainEvent, data: WorkerDomProfilePayload) => {
+        if (!isFromKickWorker(event) || !data) return;
+        void engine
+          .handleDomProfile(data.snapshot, data.capturedAt)
+          .then((snap) => publishSnapshot(snap))
+          .catch(() => {});
+      },
+    );
+
+    ipcMain.on(
+      WORKER_IPC_CHANNELS.DOM_REWARDS,
+      (event: IpcMainEvent, data: WorkerDomRewardsPayload) => {
+        if (!isFromKickWorker(event) || !data) return;
+        void engine
+          .handleDomRewards(data.snapshot, data.capturedAt)
+          .then((snap) => publishSnapshot(snap))
+          .catch(() => {});
+      },
+    );
+
+    ipcMain.on(
+      WORKER_IPC_CHANNELS.AUTO_CLAIM_RESULT,
+      (event: IpcMainEvent, result: DesktopAutoClaimResult) => {
+        if (!isFromKickWorker(event) || !result) return;
+        void engine
+          .handleAutoClaimResult(result)
+          .then((snap) => publishSnapshot(snap))
+          .catch(() => {});
+      },
+    );
+
+    // Reconcile startup state, mute worker, update tray, and start background timers
+    const startupSnapshot = await engine.reconcileStartup();
+    publishSnapshot(startupSnapshot);
+
+    if (!startupSnapshot.desktopConfig.startMinimizedToTray) {
+      openOrFocusDashboard();
+    }
+
+    if (
+      startupSnapshot.appState.keeperConfig.enabled &&
+      startupSnapshot.appState.keeperRuntime.playbackState !== 'auth_blocked'
+    ) {
+      void runPollTick().catch(() => {});
+    }
+
+    pollTimer = setInterval(() => {
+      void runPollTick().catch(() => {});
+    }, POLL_INTERVAL_MS);
+
+    watchdogTimer = setInterval(() => {
+      void engine
+        .checkWatchdog()
+        .then((snap) => publishSnapshot(snap))
+        .catch(() => {});
+    }, WATCHDOG_INTERVAL_MS);
+  });
+}

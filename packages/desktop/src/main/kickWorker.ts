@@ -1,0 +1,494 @@
+import {
+  app,
+  BrowserWindow,
+  session,
+  type BrowserWindowConstructorOptions,
+} from 'electron';
+import {
+  parseKickApiPayload,
+  type AppState,
+  type ChannelLiveInfo,
+} from '@kick-tracker/core';
+import type { DesktopConfig } from '../shared/desktopConfig.js';
+import { WORKER_IPC_CHANNELS } from '../shared/workerIpc.js';
+import type { DesktopKeeperActions, DesktopWorkerCommand } from './desktopKeeper.js';
+import { installResourceFilter } from './resourceFilter.js';
+
+export const KICK_WORKER_PARTITION = 'persist:kick';
+const CHANNEL_FETCH_TIMEOUT_MS = 8_000;
+
+export interface WorkerWebContentsLike {
+  setAudioMuted(muted: boolean): void;
+  send?(channel: string, ...args: unknown[]): void;
+  setFrameRate?(fps: number): void;
+  on?(event: string, listener: (...args: unknown[]) => void): void;
+  isDestroyed?(): boolean;
+}
+
+export interface WorkerWindowLike {
+  webContents: WorkerWebContentsLike;
+  isDestroyed?(): boolean;
+}
+
+const ALLOWED_EXACT_OR_SUBDOMAINS: readonly string[] = [
+  'kick.com',
+  'challenges.cloudflare.com',
+  'hcaptcha.com',
+  'recaptcha.net',
+  'arkoselabs.com',
+];
+
+function hostMatches(hostname: string, domain: string): boolean {
+  return hostname === domain || hostname.endsWith(`.${domain}`);
+}
+
+/**
+ * Determine whether a navigation URL inside the Kick worker window is allowed.
+ * Permits only `about:blank`, `https://*.kick.com`, and known auth/CAPTCHA challenge domains.
+ */
+export function isAllowedKickNavigationUrl(rawUrl: string): boolean {
+  if (rawUrl === 'about:blank') {
+    return true;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol.toLowerCase() !== 'https:') {
+    return false;
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  const pathname = parsed.pathname.toLowerCase();
+
+  if (ALLOWED_EXACT_OR_SUBDOMAINS.some((domain) => hostMatches(hostname, domain))) {
+    return true;
+  }
+  if (
+    (hostMatches(hostname, 'google.com') || hostMatches(hostname, 'gstatic.com')) &&
+    pathname.startsWith('/recaptcha')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Build Electron `BrowserWindowConstructorOptions` for the configured Kick Worker mode.
+ */
+export function buildKickWorkerWindowOptions(
+  config: DesktopConfig,
+  preloadPath: string,
+): BrowserWindowConstructorOptions {
+  const baseWebPreferences: Electron.WebPreferences = {
+    backgroundThrottling: false,
+    partition: KICK_WORKER_PARTITION,
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: false,
+    preload: preloadPath,
+  };
+
+  switch (config.workerMode) {
+    case 'offscreen_1fps':
+      return {
+        show: false,
+        skipTaskbar: true,
+        width: 640,
+        height: 360,
+        webPreferences: {
+          ...baseWebPreferences,
+          offscreen: true,
+        },
+      };
+
+    case 'micro_window':
+      return {
+        show: true,
+        skipTaskbar: true,
+        frame: false,
+        width: 180,
+        height: 110,
+        alwaysOnTop: false,
+        webPreferences: baseWebPreferences,
+      };
+
+    case 'hidden':
+    default:
+      return {
+        show: false,
+        skipTaskbar: true,
+        width: 640,
+        height: 360,
+        webPreferences: baseWebPreferences,
+      };
+  }
+}
+
+/**
+ * Enforce background zero-audio muting and chat suppression CSS state on the Kick worker.
+ * When `isVisible === false`, audio is ALWAYS muted regardless of `allowPreviewUnmute`.
+ */
+export function enforceWorkerAudioAndFilterState(
+  win: WorkerWindowLike,
+  isVisible: boolean,
+  allowPreviewUnmute: boolean,
+  resourceSaverEnabled = true,
+): void {
+  if (win.isDestroyed?.() || win.webContents.isDestroyed?.()) {
+    return;
+  }
+  const shouldMute = isVisible ? !allowPreviewUnmute : true;
+  win.webContents.setAudioMuted(shouldMute);
+  const shouldSuppressChat = !isVisible && resourceSaverEnabled;
+  win.webContents.send?.(WORKER_IPC_CHANNELS.SET_CHAT_CSS_ENABLED, shouldSuppressChat);
+}
+
+function normalizeSlug(slug: string | null | undefined): string | null {
+  if (typeof slug !== 'string') return null;
+  const trimmed = slug.trim().toLowerCase();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+async function fetchSingleChannelLiveInfo(
+  slug: string,
+  fetchFn: typeof fetch,
+  nowIso: string,
+  cached?: ChannelLiveInfo,
+): Promise<ChannelLiveInfo> {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer =
+    controller !== null ? setTimeout(() => controller.abort(), CHANNEL_FETCH_TIMEOUT_MS) : null;
+
+  try {
+    const response = await fetchFn(
+      `https://kick.com/api/v2/channels/${encodeURIComponent(slug)}`,
+      {
+        method: 'GET',
+        credentials: 'omit',
+        headers: { Accept: 'application/json' },
+        ...(controller ? { signal: controller.signal } : {}),
+      },
+    );
+
+    if (!response.ok) {
+      return {
+        slug,
+        isLive: false,
+        hasError: true,
+        ...(cached?.isFollowed !== undefined ? { isFollowed: cached.isFollowed } : {}),
+      };
+    }
+
+    const contentType = response.headers?.get?.('content-type') ?? '';
+    if (contentType && !contentType.toLowerCase().includes('json')) {
+      return {
+        slug,
+        isLive: false,
+        hasError: true,
+        ...(cached?.isFollowed !== undefined ? { isFollowed: cached.isFollowed } : {}),
+      };
+    }
+
+    const payload = (await response.json()) as unknown;
+    const parsed = parseKickApiPayload(`/api/v2/channels/${slug}`, payload, nowIso);
+    const channelInfo = parsed.channels?.find((ch) => ch.slug === slug) ?? parsed.channels?.[0];
+    if (!channelInfo) {
+      return {
+        slug,
+        isLive: false,
+        ...(cached?.isFollowed !== undefined ? { isFollowed: cached.isFollowed } : {}),
+      };
+    }
+
+    return {
+      ...channelInfo,
+      slug,
+      ...(channelInfo.isFollowed === undefined && cached?.isFollowed !== undefined
+        ? { isFollowed: cached.isFollowed }
+        : {}),
+    };
+  } catch {
+    return {
+      slug,
+      isLive: false,
+      hasError: true,
+      ...(cached?.isFollowed !== undefined ? { isFollowed: cached.isFollowed } : {}),
+    };
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+/**
+ * Poll Kick public channel endpoints in batches of 3 for configured priority,
+ * fallback, and active channels while preserving cached followed metadata.
+ */
+export async function fetchChannelLiveMap(
+  state: AppState,
+  cachedLiveChannels: Record<string, ChannelLiveInfo> = {},
+  fetchImpl: typeof fetch | undefined = globalThis.fetch,
+  nowMs = Date.now(),
+): Promise<Record<string, ChannelLiveInfo>> {
+  const liveMap: Record<string, ChannelLiveInfo> = {};
+  for (const [key, info] of Object.entries(cachedLiveChannels)) {
+    const slug = normalizeSlug(info?.slug || key);
+    if (slug && info) {
+      liveMap[slug] = { ...info, slug };
+    }
+  }
+
+  const slugsToFetch = new Set<string>();
+  for (const raw of state.keeperConfig.priorityChannels) {
+    const slug = normalizeSlug(raw);
+    if (slug) slugsToFetch.add(slug);
+  }
+  for (const raw of state.keeperConfig.fallbackChannels) {
+    const slug = normalizeSlug(raw);
+    if (slug) slugsToFetch.add(slug);
+  }
+  const activeSlug = normalizeSlug(state.keeperRuntime.activeChannelSlug);
+  if (activeSlug) slugsToFetch.add(activeSlug);
+
+  if (typeof fetchImpl !== 'function' || slugsToFetch.size === 0) {
+    return liveMap;
+  }
+
+  const nowIso = new Date(nowMs).toISOString();
+  const slugList = Array.from(slugsToFetch);
+  const batchSize = 3;
+
+  for (let i = 0; i < slugList.length; i += batchSize) {
+    const batch = slugList.slice(i, i + batchSize);
+    const results = await Promise.all(
+      batch.map((slug) => fetchSingleChannelLiveInfo(slug, fetchImpl, nowIso, liveMap[slug])),
+    );
+    for (const info of results) {
+      liveMap[info.slug] = info;
+    }
+  }
+
+  return liveMap;
+}
+
+export interface KickWorkerManagerOptions {
+  preloadPath: string;
+  initialConfig: DesktopConfig;
+  notify: (key: string, title: string, message: string) => Promise<void>;
+  onUserClosedPreview?: () => void;
+  isAppQuitting: () => boolean;
+}
+
+export interface KickWorkerManager {
+  actions: DesktopKeeperActions;
+  getWebContentsId(): number | null;
+  syncDesktopConfig(nextConfig: DesktopConfig): Promise<void>;
+  syncPreviewUnmuted(unmuted: boolean): void;
+  destroy(): void;
+}
+
+/**
+ * Create the Electron Kick Worker window controller, wiring `persist:kick`
+ * resource-saver filtering, navigation locking, offscreen 1fps paint handling,
+ * and continuous background zero-audio enforcement.
+ */
+export function createKickWorkerManager(options: KickWorkerManagerOptions): KickWorkerManager {
+  let config: DesktopConfig = options.initialConfig;
+  let isVisible = false;
+  let allowPreviewUnmute = false;
+  let workerWindow: BrowserWindow | null = null;
+  let filterInstalled = false;
+  let currentUrl: string | null = null;
+
+  function ensureFilterInstalled(): void {
+    if (filterInstalled) return;
+    filterInstalled = true;
+    const kickSession = session.fromPartition(KICK_WORKER_PARTITION);
+    installResourceFilter(kickSession, () => ({
+      config,
+      isKickWindowVisible: isVisible,
+    }));
+  }
+
+  function applyEnforcement(): void {
+    if (!workerWindow || workerWindow.isDestroyed()) return;
+    enforceWorkerAudioAndFilterState(
+      workerWindow,
+      isVisible,
+      allowPreviewUnmute,
+      config.resourceSaverEnabled,
+    );
+  }
+
+  function ensureWorkerWindow(): BrowserWindow {
+    if (workerWindow && !workerWindow.isDestroyed()) {
+      return workerWindow;
+    }
+
+    ensureFilterInstalled();
+    const win = new BrowserWindow(buildKickWorkerWindowOptions(config, options.preloadPath));
+    workerWindow = win;
+
+    if (config.workerMode === 'offscreen_1fps') {
+      win.webContents.setFrameRate(1);
+      win.webContents.on('paint', () => {
+        // Intentional no-op listener required to keep offscreen frame capture active at 1fps.
+      });
+    }
+
+    win.webContents.on('will-navigate', (event, url) => {
+      if (!isAllowedKickNavigationUrl(url)) {
+        event.preventDefault();
+      }
+    });
+
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
+    win.webContents.on('did-finish-load', () => {
+      applyEnforcement();
+    });
+
+    win.webContents.on('dom-ready', () => {
+      applyEnforcement();
+    });
+
+    win.on('close', (event) => {
+      if (options.isAppQuitting()) {
+        return;
+      }
+      // Hide instead of destroying on manual window close, immediately re-muting and enabling resource-saver.
+      event.preventDefault();
+      isVisible = false;
+      win.hide();
+      applyEnforcement();
+      options.onUserClosedPreview?.();
+    });
+
+    win.on('closed', () => {
+      if (workerWindow === win) {
+        workerWindow = null;
+      }
+    });
+
+    applyEnforcement();
+    return win;
+  }
+
+  const actions: DesktopKeeperActions = {
+    async navigateWorker(url: string): Promise<void> {
+      if (!isAllowedKickNavigationUrl(url)) {
+        return;
+      }
+      currentUrl = url;
+      const win = ensureWorkerWindow();
+      applyEnforcement();
+      await win.loadURL(url);
+      applyEnforcement();
+    },
+
+    async reloadWorker(): Promise<void> {
+      if (!workerWindow || workerWindow.isDestroyed()) {
+        return;
+      }
+      applyEnforcement();
+      workerWindow.webContents.reload();
+    },
+
+    async setWorkerMuted(muted: boolean): Promise<void> {
+      if (!workerWindow || workerWindow.isDestroyed()) {
+        return;
+      }
+      // Background worker must never emit audio while hidden.
+      const effectiveMuted = isVisible ? muted : true;
+      workerWindow.webContents.setAudioMuted(effectiveMuted);
+    },
+
+    async sendWorkerCommand(command: DesktopWorkerCommand): Promise<void> {
+      if (!workerWindow || workerWindow.isDestroyed()) {
+        return;
+      }
+      workerWindow.webContents.send(WORKER_IPC_CHANNELS.COMMAND, command);
+    },
+
+    notify: options.notify,
+
+    async setKickWindowVisible(visible: boolean): Promise<void> {
+      isVisible = visible;
+      const win = visible ? ensureWorkerWindow() : workerWindow;
+      if (win && !win.isDestroyed()) {
+        if (visible) {
+          win.show();
+          win.focus();
+        } else {
+          win.hide();
+        }
+      }
+      applyEnforcement();
+    },
+
+    async getWorkerMemoryMb(): Promise<number | null> {
+      if (!workerWindow || workerWindow.isDestroyed()) {
+        return null;
+      }
+      const pid = workerWindow.webContents.getOSProcessId();
+      if (!Number.isFinite(pid) || pid <= 0) {
+        return null;
+      }
+      const metrics = app.getAppMetrics();
+      const match = metrics.find((entry) => entry.pid === pid);
+      if (!match) {
+        return null;
+      }
+      return Math.round((match.memory.workingSetSize / 1024) * 10) / 10;
+    },
+  };
+
+  return {
+    actions,
+
+    getWebContentsId(): number | null {
+      if (!workerWindow || workerWindow.isDestroyed()) {
+        return null;
+      }
+      return workerWindow.webContents.id;
+    },
+
+    async syncDesktopConfig(nextConfig: DesktopConfig): Promise<void> {
+      const modeChanged = nextConfig.workerMode !== config.workerMode;
+      config = nextConfig;
+
+      if (modeChanged && workerWindow && !workerWindow.isDestroyed()) {
+        const prev = workerWindow;
+        workerWindow = null;
+        prev.destroy();
+
+        if (currentUrl && isAllowedKickNavigationUrl(currentUrl)) {
+          const recreated = ensureWorkerWindow();
+          if (isVisible) {
+            recreated.show();
+          }
+          await recreated.loadURL(currentUrl);
+          applyEnforcement();
+        }
+        return;
+      }
+
+      applyEnforcement();
+    },
+
+    syncPreviewUnmuted(unmuted: boolean): void {
+      allowPreviewUnmute = unmuted;
+      applyEnforcement();
+    },
+
+    destroy(): void {
+      if (workerWindow && !workerWindow.isDestroyed()) {
+        workerWindow.destroy();
+      }
+      workerWindow = null;
+    },
+  };
+}
