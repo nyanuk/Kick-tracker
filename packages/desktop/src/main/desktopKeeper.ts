@@ -1,0 +1,2017 @@
+import {
+  appendDebugCapture,
+  appendHealthLog,
+  appendXpSample,
+  buildRewardDedupeKey,
+  computeStreakTimers,
+  importStateFromJson,
+  parseDomProfileSnapshot,
+  parseDomRewardsModalSnapshot,
+  parseKickApiPayload,
+  recordWatchHeartbeat,
+  resolveTargetChannel,
+  sanitizeDebugPayload,
+  upsertRewardUnpack,
+  type AppState,
+  type ChannelLiveInfo,
+  type DomProfileSnapshot,
+  type DomRewardsModalSnapshot,
+  type HealthLogEntry,
+  type ProfileProgress,
+  type RewardUnpackRecord,
+  type StreakState,
+  type XpSample,
+} from '@kick-tracker/core';
+import {
+  normalizeDesktopConfig,
+  type DesktopConfig,
+} from '../shared/desktopConfig.js';
+import {
+  createDefaultRuntimeStatus,
+  type DesktopRendererAction,
+  type DesktopRuntimeStatus,
+  type DesktopStateSnapshot,
+} from '../shared/ipc.js';
+import type { DesktopFileStore } from './fileStore.js';
+import type { DesktopNotifier } from './notifier.js';
+
+const HEALTHY_RESET_DURATION_MS = 30_000;
+const SOFT_RECOVER_WAIT_MS = 15_000;
+const RELOAD_BACKOFF_SCHEDULE_MS = [30_000, 60_000, 120_000, 300_000] as const;
+const MAX_CONSECUTIVE_RELOADS = 5;
+const RECOVERY_PAUSE_DURATION_MS = 300_000;
+const DUPLICATE_BOOST_WINDOW_MS = 120_000;
+const MIN_POLL_INTERVAL_SECONDS = 15;
+const MIN_STALL_THRESHOLD_SECONDS = 15;
+const MIN_WATCHDOG_SILENCE_MS = 60_000;
+const PRIORITY_NOTIFY_BUCKET_MS = 15 * 60_000;
+
+export interface DesktopWorkerCommand {
+  type: 'SOFT_PLAY_RECOVER' | 'APPLY_ECO_QUALITY' | 'TRIGGER_AUTO_CLAIM';
+  cycleKey?: string;
+}
+
+export interface DesktopKeeperActions {
+  navigateWorker(url: string): Promise<void>;
+  reloadWorker(): Promise<void>;
+  setWorkerMuted(muted: boolean): Promise<void>;
+  sendWorkerCommand(command: DesktopWorkerCommand): Promise<void>;
+  notify(key: string, title: string, message: string): Promise<void>;
+  setKickWindowVisible?(visible: boolean): Promise<void>;
+  getWorkerMemoryMb?(): Promise<number | null>;
+}
+
+export interface DesktopPlaybackHeartbeat {
+  channelSlug: string | null;
+  videoExists: boolean;
+  paused: boolean;
+  currentTime: number;
+  readyState: number;
+  isLive: boolean;
+  isAuthOrChallengePage: boolean;
+  at: string;
+}
+
+export interface DesktopAutoClaimResult {
+  attempted: boolean;
+  cycleKey: string;
+  abortedReason?: string;
+}
+
+export interface DesktopKeeperEngine {
+  getSnapshot(): Promise<DesktopStateSnapshot>;
+  dispatchAction(
+    action: DesktopRendererAction,
+    nowMs?: number,
+  ): Promise<{ ok: boolean; error?: string; snapshot: DesktopStateSnapshot }>;
+  handleHeartbeat(
+    heartbeat: DesktopPlaybackHeartbeat,
+    nowMs?: number,
+  ): Promise<DesktopStateSnapshot>;
+  handleApiTap(
+    endpointPath: string,
+    payload: unknown,
+    capturedAt: string,
+    nowMs?: number,
+  ): Promise<DesktopStateSnapshot>;
+  handleDomProfile(
+    snapshot: DomProfileSnapshot,
+    capturedAt: string,
+    nowMs?: number,
+  ): Promise<DesktopStateSnapshot>;
+  handleDomRewards(
+    snapshot: DomRewardsModalSnapshot,
+    capturedAt: string,
+    nowMs?: number,
+  ): Promise<DesktopStateSnapshot>;
+  handleAutoClaimResult(
+    result: DesktopAutoClaimResult,
+    nowMs?: number,
+  ): Promise<DesktopStateSnapshot>;
+  runPollCycle(
+    liveMap: Record<string, ChannelLiveInfo>,
+    nowMs?: number,
+  ): Promise<DesktopStateSnapshot>;
+  checkWatchdog(nowMs?: number): Promise<DesktopStateSnapshot>;
+  reconcileStartup(nowMs?: number): Promise<DesktopStateSnapshot>;
+  setKickWindowVisible(visible: boolean, nowMs?: number): Promise<DesktopStateSnapshot>;
+  getRuntimeStatus(): DesktopRuntimeStatus;
+}
+
+export interface DesktopKeeperEngineOptions {
+  store: DesktopFileStore;
+  actions: DesktopKeeperActions;
+  notifier?: DesktopNotifier;
+}
+
+interface WorkerPlaybackTracker {
+  channelSlug: string | null;
+  prevCurrentTime: number | null;
+  lastHeartbeatAtMs: number | null;
+}
+
+interface WorkerWatchdogState {
+  channelSlug: string | null;
+  lastProgressAtMs: number | null;
+  stalledSinceMs: number | null;
+  softRecoverSentAtMs: number | null;
+  lastReloadAtMs: number | null;
+  preReloadCurrentTime: number | null;
+  awaitingFirstPostReloadTick: boolean;
+  healthySinceMs: number | null;
+  recoveryPausedUntilMs: number | null;
+  pauseNotified: boolean;
+}
+
+interface XpStagnationTracker {
+  playingSinceMs: number | null;
+  lastXpMarker: string | null;
+  notified: boolean;
+}
+
+function createSerialQueue(): <T>(task: () => Promise<T>) => Promise<T> {
+  let queue: Promise<unknown> = Promise.resolve();
+  return <T>(task: () => Promise<T>): Promise<T> => {
+    const result = queue.then(task, task);
+    queue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  };
+}
+
+function createEmptyWatchdog(): WorkerWatchdogState {
+  return {
+    channelSlug: null,
+    lastProgressAtMs: null,
+    stalledSinceMs: null,
+    softRecoverSentAtMs: null,
+    lastReloadAtMs: null,
+    preReloadCurrentTime: null,
+    awaitingFirstPostReloadTick: false,
+    healthySinceMs: null,
+    recoveryPausedUntilMs: null,
+    pauseNotified: false,
+  };
+}
+
+function normalizeSlug(slug: string | null | undefined): string | null {
+  if (typeof slug !== 'string') return null;
+  const trimmed = slug.trim().toLowerCase();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function normalizeSlugList(list: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of list) {
+    const slug = normalizeSlug(raw);
+    if (slug && !seen.has(slug)) {
+      seen.add(slug);
+      out.push(slug);
+    }
+  }
+  return out;
+}
+
+function resolveTimestampIso(candidateIso: string | null | undefined, nowMs: number): string {
+  if (typeof candidateIso === 'string' && candidateIso.trim().length > 0) {
+    const parsed = Date.parse(candidateIso);
+    if (Number.isFinite(parsed)) {
+      return new Date(parsed).toISOString();
+    }
+  }
+  return new Date(nowMs).toISOString();
+}
+
+function addHealthEntry(
+  state: AppState,
+  event: HealthLogEntry['event'],
+  channelSlug: string | null,
+  detail: string,
+  nowMs: number,
+): AppState {
+  return appendHealthLog(state, {
+    timestamp: new Date(nowMs).toISOString(),
+    event,
+    channelSlug,
+    detail,
+  });
+}
+
+function getBackoffDelayMs(consecutiveReloads: number): number {
+  if (consecutiveReloads <= 0) return 0;
+  const idx = Math.min(consecutiveReloads - 1, RELOAD_BACKOFF_SCHEDULE_MS.length - 1);
+  return RELOAD_BACKOFF_SCHEDULE_MS[idx];
+}
+
+function isRecentDuplicateReward(
+  rewards: readonly RewardUnpackRecord[],
+  sampleIso: string,
+): boolean {
+  const sampleMs = Date.parse(sampleIso);
+  if (!Number.isFinite(sampleMs)) return false;
+  return rewards.some((r) => {
+    if (!r.isDuplicate) return false;
+    const openedMs = Date.parse(r.openedAt);
+    if (!Number.isFinite(openedMs)) return false;
+    const delta = sampleMs - openedMs;
+    return delta >= 0 && delta <= DUPLICATE_BOOST_WINDOW_MS;
+  });
+}
+
+function appendUniqueXpSample(state: AppState, sample: XpSample): AppState {
+  const last = state.xpSamples[state.xpSamples.length - 1];
+  if (
+    last &&
+    last.timestamp === sample.timestamp &&
+    last.level === sample.level &&
+    last.totalXp === sample.totalXp &&
+    last.progressXp === sample.progressXp &&
+    last.xpToNextLevel === sample.xpToNextLevel &&
+    last.percentToNextLevel === sample.percentToNextLevel &&
+    last.source === sample.source
+  ) {
+    return state;
+  }
+  return appendXpSample(state, sample);
+}
+
+function mergeRewardClaimState(
+  state: AppState,
+  reward: RewardUnpackRecord,
+  nowMs: number,
+): StreakState {
+  const openedMs = Date.parse(reward.openedAt);
+  const effectiveMs = Number.isFinite(openedMs) ? openedMs : nowMs;
+  const rewardCycleKey = computeStreakTimers(
+    state.streakState,
+    state.uiPrefs.notifications.streakWarningHoursBeforeReset,
+    effectiveMs,
+  ).cycleKey;
+
+  if (reward.caseType === 'daily') {
+    const existing = state.streakState.dailyClaimedForCycleKey;
+    if (!existing || rewardCycleKey >= existing) {
+      return {
+        ...state.streakState,
+        dailyClaimedForCycleKey: rewardCycleKey,
+      };
+    }
+  } else if (reward.caseType === 'watch_event') {
+    const existing = state.streakState.watchCaseClaimedForCycleKey;
+    if (!existing || rewardCycleKey >= existing) {
+      return {
+        ...state.streakState,
+        watchCaseClaimedForCycleKey: rewardCycleKey,
+      };
+    }
+  }
+  return state.streakState;
+}
+
+function mergeStreakUpdate(
+  prev: StreakState,
+  incoming: Partial<StreakState>,
+  warningHoursBeforeReset: number,
+  nowMs: number,
+): StreakState {
+  const incomingMs = incoming.updatedAt ? Date.parse(incoming.updatedAt) : NaN;
+  const prevMs = prev.updatedAt ? Date.parse(prev.updatedAt) : NaN;
+  if (Number.isFinite(prevMs) && Number.isFinite(incomingMs) && incomingMs < prevMs) {
+    return prev;
+  }
+
+  const effectiveMs = Number.isFinite(incomingMs) ? incomingMs : nowMs;
+  const timersForCycle = computeStreakTimers(
+    {
+      ...prev,
+      ...incoming,
+      watchCaseProgressMinutes: prev.watchCaseProgressMinutes,
+      watchCaseCycleKey: prev.watchCaseCycleKey,
+      updatedAt: prev.updatedAt,
+    },
+    warningHoursBeforeReset,
+    effectiveMs,
+  );
+
+  const nextWatchCaseProgressMinutes =
+    incoming.watchCaseProgressMinutes !== undefined
+      ? incoming.watchCaseProgressMinutes
+      : timersForCycle.watchCaseMinutesInCycle;
+
+  return {
+    ...prev,
+    ...incoming,
+    watchCaseProgressMinutes: nextWatchCaseProgressMinutes,
+    watchCaseCycleKey: timersForCycle.cycleKey,
+  };
+}
+
+function mergeProfileUpdate(
+  existing: ProfileProgress | null,
+  incoming: ProfileProgress,
+): { nextProfile: ProfileProgress; shouldAppendSample: boolean } {
+  if (
+    incoming.source === 'dom' &&
+    existing &&
+    existing.source === 'api' &&
+    existing.level === incoming.level &&
+    existing.xpToNextLevel !== null
+  ) {
+    const percentChanged =
+      incoming.percentToNextLevel !== null &&
+      (existing.percentToNextLevel === null ||
+        Math.abs(existing.percentToNextLevel - incoming.percentToNextLevel) >= 0.5);
+
+    return {
+      nextProfile: {
+        ...existing,
+        username: existing.username ?? incoming.username ?? null,
+        percentToNextLevel: percentChanged
+          ? incoming.percentToNextLevel
+          : existing.percentToNextLevel,
+        updatedAt: incoming.updatedAt,
+      },
+      shouldAppendSample: percentChanged,
+    };
+  }
+
+  const mergedUsername = incoming.username ?? existing?.username ?? null;
+  return {
+    nextProfile: {
+      ...incoming,
+      username: mergedUsername,
+    },
+    shouldAppendSample: true,
+  };
+}
+
+function clearEphemeralRuntimeState(state: AppState): AppState {
+  const rt = state.keeperRuntime;
+  const nextPlaybackState = rt.playbackState === 'auth_blocked' ? 'auth_blocked' : 'idle';
+  if (
+    rt.keeperTabId === null &&
+    rt.keeperWindowId === null &&
+    rt.activeChannelSlug === null &&
+    rt.activeSource === 'none' &&
+    rt.consecutiveReloads === 0 &&
+    rt.playbackState === nextPlaybackState
+  ) {
+    return state;
+  }
+  return {
+    ...state,
+    keeperRuntime: {
+      ...rt,
+      keeperTabId: null,
+      keeperWindowId: null,
+      activeChannelSlug: null,
+      activeSource: 'none',
+      playbackState: nextPlaybackState,
+      consecutiveReloads: 0,
+    },
+  };
+}
+
+function normalizeOptionalNotes(record: RewardUnpackRecord): void {
+  if (typeof record.notes === 'string') {
+    const trimmed = record.notes.trim();
+    if (trimmed.length > 0) {
+      record.notes = trimmed;
+    } else {
+      delete record.notes;
+    }
+  }
+}
+
+function buildXpMarker(progress: ProfileProgress | null): string | null {
+  if (!progress) return null;
+  return `${progress.level}:${progress.totalXp ?? ''}:${progress.progressXp ?? ''}:${progress.percentToNextLevel ?? ''}`;
+}
+
+function applyDebugAndParsedUpdates(
+  state: AppState,
+  options: {
+    capturedAtIso: string;
+    channel: 'api' | 'dom';
+    endpointOrSelector: string;
+    rawPayload: unknown;
+    streak?: Partial<StreakState>;
+    reward?: RewardUnpackRecord;
+  },
+  nowMs: number,
+): { nextState: AppState; rewardJustMarkedDuplicate: boolean } {
+  let nextState = state;
+
+  if (nextState.uiPrefs.debugCaptureEnabled) {
+    nextState = appendDebugCapture(nextState, {
+      capturedAt: options.capturedAtIso,
+      channel: options.channel,
+      endpointOrSelector: options.endpointOrSelector,
+      sanitizedPreview: sanitizeDebugPayload(options.rawPayload),
+    });
+  }
+
+  if (options.streak) {
+    nextState = {
+      ...nextState,
+      streakState: mergeStreakUpdate(
+        nextState.streakState,
+        options.streak,
+        nextState.uiPrefs.notifications.streakWarningHoursBeforeReset,
+        nowMs,
+      ),
+    };
+  }
+
+  let rewardJustMarkedDuplicate = false;
+  if (options.reward) {
+    const upserted = upsertRewardUnpack(nextState.rewardUnpacks, options.reward);
+    rewardJustMarkedDuplicate = options.reward.isDuplicate;
+    nextState = {
+      ...nextState,
+      rewardUnpacks: upserted.records,
+      streakState: mergeRewardClaimState(nextState, options.reward, nowMs),
+    };
+  }
+
+  return { nextState, rewardJustMarkedDuplicate };
+}
+
+/**
+ * Create the Desktop Keeper engine managing Kick worker navigation, stall backoff,
+ * auth-wall halts, API/DOM merge parity, background zero-audio enforcement, and
+ * 25-minute XP stagnation detection.
+ */
+export function createDesktopKeeperEngine(
+  options: DesktopKeeperEngineOptions,
+): DesktopKeeperEngine {
+  const { store, actions, notifier } = options;
+  const enqueue = createSerialQueue();
+
+  let runtimeStatus: DesktopRuntimeStatus = createDefaultRuntimeStatus();
+  let lastHeartbeatTracker: WorkerPlaybackTracker = {
+    channelSlug: null,
+    prevCurrentTime: null,
+    lastHeartbeatAtMs: null,
+  };
+  let watchdog: WorkerWatchdogState = createEmptyWatchdog();
+  const stagnation: XpStagnationTracker = {
+    playingSinceMs: null,
+    lastXpMarker: null,
+    notified: false,
+  };
+
+  function computeWorkerMuted(): boolean {
+    return !runtimeStatus.isKickWindowVisible || !runtimeStatus.isPreviewUnmuted;
+  }
+
+  function cloneRuntimeStatus(): DesktopRuntimeStatus {
+    return {
+      ...runtimeStatus,
+      liveChannels: { ...runtimeStatus.liveChannels },
+    };
+  }
+
+  function buildSnapshot(appState: AppState, desktopConfig: DesktopConfig): DesktopStateSnapshot {
+    return {
+      appState,
+      desktopConfig,
+      status: cloneRuntimeStatus(),
+    };
+  }
+
+  function clearStagnationState(marker: string | null = null): void {
+    stagnation.playingSinceMs = null;
+    stagnation.lastXpMarker = marker;
+    stagnation.notified = false;
+    runtimeStatus.xpStagnationWarning = false;
+  }
+
+  function resetWatchdogTrackers(): void {
+    lastHeartbeatTracker = {
+      channelSlug: null,
+      prevCurrentTime: null,
+      lastHeartbeatAtMs: null,
+    };
+    watchdog = createEmptyWatchdog();
+  }
+
+  async function refreshWorkerMemoryMb(): Promise<void> {
+    if (!actions.getWorkerMemoryMb) return;
+    try {
+      const mb = await actions.getWorkerMemoryMb();
+      runtimeStatus.workerMemoryMb =
+        typeof mb === 'number' && Number.isFinite(mb) ? mb : null;
+    } catch {
+      // Ignore transient process metrics read errors.
+    }
+  }
+
+  async function persistIfChanged(prev: AppState, next: AppState): Promise<AppState> {
+    if (next === prev) {
+      return prev;
+    }
+    return store.updateAppState(() => next);
+  }
+
+  async function evaluateXpStagnation(
+    state: AppState,
+    desktopConfig: DesktopConfig,
+    nowMs: number,
+  ): Promise<void> {
+    const marker = buildXpMarker(state.profileProgress);
+    const isPlaying =
+      state.keeperConfig.enabled && state.keeperRuntime.playbackState === 'playing';
+
+    if (!isPlaying) {
+      clearStagnationState(marker);
+      return;
+    }
+
+    if (stagnation.lastXpMarker === null && marker !== null) {
+      stagnation.lastXpMarker = marker;
+    } else if (
+      stagnation.lastXpMarker !== null &&
+      marker !== null &&
+      marker !== stagnation.lastXpMarker
+    ) {
+      stagnation.lastXpMarker = marker;
+      stagnation.playingSinceMs = nowMs;
+      stagnation.notified = false;
+      runtimeStatus.xpStagnationWarning = false;
+      return;
+    }
+
+    if (stagnation.playingSinceMs === null || nowMs < stagnation.playingSinceMs) {
+      stagnation.playingSinceMs = nowMs;
+    }
+
+    const thresholdMs = desktopConfig.xpStagnationThresholdMinutes * 60_000;
+    const elapsedMs = nowMs - stagnation.playingSinceMs;
+
+    if (elapsedMs >= thresholdMs) {
+      runtimeStatus.xpStagnationWarning = true;
+      if (!stagnation.notified) {
+        stagnation.notified = true;
+        const channel = state.keeperRuntime.activeChannelSlug ?? 'Kick worker';
+        await actions.notify(
+          `xp-stagnation:${stagnation.playingSinceMs}`,
+          'XP Stagnation Warning',
+          `${channel} has been playing for ${desktopConfig.xpStagnationThresholdMinutes}m with no XP progress. Consider switching streams.`,
+        );
+      }
+    } else {
+      runtimeStatus.xpStagnationWarning = false;
+      stagnation.notified = false;
+    }
+  }
+
+  async function applyStallRecoveryStep(
+    state: AppState,
+    channelSlug: string | null,
+    isPaused: boolean,
+    stallDurationMs: number,
+    currentTime: number,
+    nowMs: number,
+  ): Promise<AppState> {
+    let nextState = state;
+    const nowIso = new Date(nowMs).toISOString();
+
+    nextState = {
+      ...nextState,
+      keeperRuntime: {
+        ...nextState.keeperRuntime,
+        playbackState: isPaused ? 'paused' : 'stalled',
+      },
+    };
+
+    if (watchdog.recoveryPausedUntilMs !== null && nowMs < watchdog.recoveryPausedUntilMs) {
+      return nextState;
+    }
+
+    // Step 1: Soft play recovery first
+    if (watchdog.softRecoverSentAtMs === null) {
+      watchdog.softRecoverSentAtMs = nowMs;
+      const detail = isPaused
+        ? 'Live Keeper player is paused; sent SOFT_PLAY_RECOVER.'
+        : `Live Keeper playback stalled for ${Math.round(stallDurationMs / 1000)}s; sent SOFT_PLAY_RECOVER.`;
+      nextState = addHealthEntry(nextState, 'soft_play_recovery', channelSlug, detail, nowMs);
+      await actions.sendWorkerCommand({ type: 'SOFT_PLAY_RECOVER' });
+      return nextState;
+    }
+
+    // Wait >= 15s after soft recovery before considering worker reload
+    if (nowMs - watchdog.softRecoverSentAtMs < SOFT_RECOVER_WAIT_MS) {
+      return nextState;
+    }
+
+    // Step 3: Cap at 5 consecutive reloads; pause 5m & notify Action Needed once
+    if (nextState.keeperRuntime.consecutiveReloads >= MAX_CONSECUTIVE_RELOADS) {
+      if (watchdog.lastReloadAtMs === null || nowMs > watchdog.lastReloadAtMs) {
+        watchdog.recoveryPausedUntilMs = nowMs + RECOVERY_PAUSE_DURATION_MS;
+        if (!watchdog.pauseNotified) {
+          watchdog.pauseNotified = true;
+          if (nextState.uiPrefs.notifications.actionNeeded) {
+            await actions.notify(
+              `action-needed:reload-cap:${nowMs}`,
+              'Action Needed',
+              'Keeper paused recovery for 5 minutes after 5 consecutive failed stream reloads.',
+            );
+          }
+        }
+      }
+      return nextState;
+    }
+
+    // Step 2: Exponential backoff reload (30s -> 60s -> 120s -> 300s)
+    const requiredBackoffMs = getBackoffDelayMs(nextState.keeperRuntime.consecutiveReloads);
+    const elapsedSinceReload =
+      watchdog.lastReloadAtMs !== null ? nowMs - watchdog.lastReloadAtMs : Infinity;
+
+    if (watchdog.lastReloadAtMs === null || elapsedSinceReload >= requiredBackoffMs) {
+      const nextCount = nextState.keeperRuntime.consecutiveReloads + 1;
+      watchdog.lastReloadAtMs = nowMs;
+      watchdog.preReloadCurrentTime = currentTime;
+      watchdog.awaitingFirstPostReloadTick = true;
+
+      nextState = {
+        ...nextState,
+        keeperRuntime: {
+          ...nextState.keeperRuntime,
+          consecutiveReloads: nextCount,
+          lastHeartbeatAt: nextState.keeperRuntime.lastHeartbeatAt ?? nowIso,
+        },
+      };
+      nextState = addHealthEntry(
+        nextState,
+        'tab_reload_recovery',
+        channelSlug,
+        `Reloading stalled Keeper worker (attempt ${nextCount}/${MAX_CONSECUTIVE_RELOADS}).`,
+        nowMs,
+      );
+      await actions.reloadWorker();
+      await actions.setWorkerMuted(computeWorkerMuted());
+    }
+
+    return nextState;
+  }
+
+  async function processHeartbeat(
+    state: AppState,
+    desktopConfig: DesktopConfig,
+    hb: DesktopPlaybackHeartbeat,
+    nowMs: number,
+  ): Promise<AppState> {
+    const slug = normalizeSlug(hb.channelSlug);
+    const nowIso = new Date(nowMs).toISOString();
+
+    const isClockReversed =
+      lastHeartbeatTracker.lastHeartbeatAtMs !== null &&
+      nowMs < lastHeartbeatTracker.lastHeartbeatAtMs;
+
+    if (state.keeperConfig.enabled) {
+      const shouldResetTracker =
+        (state.keeperRuntime.lastHeartbeatAt === null &&
+          state.keeperRuntime.consecutiveReloads === 0 &&
+          watchdog.softRecoverSentAtMs === null &&
+          watchdog.lastReloadAtMs === null) ||
+        (watchdog.lastProgressAtMs !== null && nowMs < watchdog.lastProgressAtMs);
+
+      if (shouldResetTracker) {
+        watchdog = createEmptyWatchdog();
+      }
+      if (watchdog.channelSlug === null) {
+        watchdog.channelSlug = state.keeperRuntime.activeChannelSlug;
+      }
+    }
+
+    let nextState = state;
+    const prevCurrentTime =
+      !isClockReversed && lastHeartbeatTracker.channelSlug === slug
+        ? lastHeartbeatTracker.prevCurrentTime
+        : null;
+
+    // 1. Credit active watch time cleanly (capped at 30s/tick by recordWatchHeartbeat).
+    if (slug !== null && !hb.isAuthOrChallengePage) {
+      const prevCtForCredit =
+        state.keeperConfig.enabled && watchdog.awaitingFirstPostReloadTick
+          ? null
+          : prevCurrentTime;
+      const elapsedSec =
+        !isClockReversed &&
+        lastHeartbeatTracker.channelSlug === slug &&
+        lastHeartbeatTracker.lastHeartbeatAtMs !== null
+          ? Math.max(0, (nowMs - lastHeartbeatTracker.lastHeartbeatAtMs) / 1000)
+          : 0;
+
+      const cycleKey = computeStreakTimers(
+        nextState.streakState,
+        nextState.uiPrefs.notifications.streakWarningHoursBeforeReset,
+        nowMs,
+      ).cycleKey;
+
+      const credit = recordWatchHeartbeat(
+        nextState.channelStats,
+        nextState.watchSessions,
+        nextState.streakState,
+        nextState.keeperConfig.priorityChannels,
+        {
+          channelSlug: slug,
+          videoExists: hb.videoExists,
+          paused: hb.paused,
+          currentTime: hb.currentTime,
+          prevCurrentTime: prevCtForCredit,
+          elapsedSinceLastHeartbeatSec: elapsedSec,
+          keeperManaged: nextState.keeperConfig.enabled,
+          nowIso,
+          cycleKey,
+        },
+      );
+
+      let nextChannelStats = credit.channelStats;
+      if (hb.isLive && nextChannelStats[slug]) {
+        nextChannelStats = {
+          ...nextChannelStats,
+          [slug]: {
+            ...nextChannelStats[slug],
+            lastSeenLiveAt: nowIso,
+          },
+        };
+      }
+
+      nextState = {
+        ...nextState,
+        channelStats: nextChannelStats,
+        watchSessions: credit.watchSessions,
+        streakState: credit.streakState,
+      };
+
+      lastHeartbeatTracker = {
+        channelSlug: slug,
+        prevCurrentTime: hb.currentTime,
+        lastHeartbeatAtMs: nowMs,
+      };
+    } else {
+      lastHeartbeatTracker = {
+        channelSlug: slug,
+        prevCurrentTime: null,
+        lastHeartbeatAtMs: nowMs,
+      };
+    }
+
+    if (!nextState.keeperConfig.enabled) {
+      await evaluateXpStagnation(nextState, desktopConfig, nowMs);
+      return nextState;
+    }
+
+    // 2. Keeper-enabled auth guard, stall recovery, healthy reset & stagnation checks
+    const prevPlaybackState = nextState.keeperRuntime.playbackState;
+    nextState = {
+      ...nextState,
+      keeperRuntime: {
+        ...nextState.keeperRuntime,
+        lastHeartbeatAt: nowIso,
+        activeChannelSlug: nextState.keeperRuntime.activeChannelSlug ?? slug,
+      },
+    };
+
+    if (hb.isAuthOrChallengePage) {
+      watchdog.lastProgressAtMs = null;
+      watchdog.stalledSinceMs = null;
+      watchdog.softRecoverSentAtMs = null;
+      watchdog.healthySinceMs = null;
+      watchdog.recoveryPausedUntilMs = null;
+      watchdog.pauseNotified = false;
+      watchdog.awaitingFirstPostReloadTick = false;
+      clearStagnationState(null);
+
+      nextState = {
+        ...nextState,
+        keeperConfig: {
+          ...nextState.keeperConfig,
+          autoClaimEnabled: false,
+        },
+        keeperRuntime: {
+          ...nextState.keeperRuntime,
+          playbackState: 'auth_blocked',
+        },
+      };
+
+      if (prevPlaybackState !== 'auth_blocked') {
+        nextState = addHealthEntry(
+          nextState,
+          'auth_blocked',
+          slug ?? nextState.keeperRuntime.activeChannelSlug,
+          'Auth wall or Cloudflare/verification challenge detected on Keeper worker; reloads/switching halted and auto-claim disabled.',
+          nowMs,
+        );
+        if (nextState.uiPrefs.notifications.actionNeeded) {
+          await actions.notify(
+            `action-needed:auth-blocked:${nowMs}`,
+            'Action Needed',
+            'Kick login or security verification detected on Keeper worker. Open Kick Window to complete it manually.',
+          );
+        }
+      }
+
+      return nextState;
+    }
+
+    // Do not exit auth_blocked until Kick's actual player mounts
+    if (prevPlaybackState === 'auth_blocked' && !hb.videoExists) {
+      await evaluateXpStagnation(nextState, desktopConfig, nowMs);
+      return nextState;
+    }
+
+    if (slug !== null && watchdog.channelSlug !== null && watchdog.channelSlug !== slug) {
+      watchdog = createEmptyWatchdog();
+      clearStagnationState(buildXpMarker(nextState.profileProgress));
+    }
+    watchdog.channelSlug = slug ?? watchdog.channelSlug;
+
+    // Lift 5-minute pause once elapsed
+    if (watchdog.recoveryPausedUntilMs !== null && nowMs >= watchdog.recoveryPausedUntilMs) {
+      watchdog.recoveryPausedUntilMs = null;
+      watchdog.softRecoverSentAtMs = null;
+      watchdog.lastReloadAtMs = null;
+      watchdog.stalledSinceMs = null;
+      watchdog.pauseNotified = false;
+      nextState = {
+        ...nextState,
+        keeperRuntime: {
+          ...nextState.keeperRuntime,
+          consecutiveReloads: 0,
+        },
+      };
+    }
+
+    if (!hb.isLive) {
+      watchdog.lastProgressAtMs = null;
+      watchdog.stalledSinceMs = null;
+      watchdog.softRecoverSentAtMs = null;
+      watchdog.healthySinceMs = null;
+      watchdog.awaitingFirstPostReloadTick = false;
+      nextState = {
+        ...nextState,
+        keeperRuntime: {
+          ...nextState.keeperRuntime,
+          playbackState: 'offline',
+        },
+      };
+      if (prevPlaybackState !== 'offline') {
+        nextState = addHealthEntry(
+          nextState,
+          'offline_waiting',
+          slug ?? nextState.keeperRuntime.activeChannelSlug,
+          'Active Keeper stream is offline.',
+          nowMs,
+        );
+      }
+      await evaluateXpStagnation(nextState, desktopConfig, nowMs);
+      return nextState;
+    }
+
+    // Handle first tick immediately after reload
+    if (watchdog.awaitingFirstPostReloadTick) {
+      watchdog.awaitingFirstPostReloadTick = false;
+      if (
+        !hb.paused &&
+        hb.videoExists &&
+        hb.currentTime > 0 &&
+        hb.currentTime !== watchdog.preReloadCurrentTime
+      ) {
+        watchdog.lastProgressAtMs = nowMs;
+        watchdog.preReloadCurrentTime = null;
+        nextState = {
+          ...nextState,
+          keeperRuntime: {
+            ...nextState.keeperRuntime,
+            playbackState: 'playing',
+          },
+        };
+        await evaluateXpStagnation(nextState, desktopConfig, nowMs);
+        return nextState;
+      }
+    }
+
+    // Initial live baseline or returning from auth_blocked / offline
+    const returningFromInactive =
+      prevPlaybackState === 'auth_blocked' || prevPlaybackState === 'offline';
+    if (
+      (prevCurrentTime === null || returningFromInactive) &&
+      watchdog.lastProgressAtMs === null &&
+      hb.videoExists &&
+      !hb.paused &&
+      (watchdog.lastReloadAtMs === null || returningFromInactive)
+    ) {
+      watchdog.lastProgressAtMs = nowMs;
+      nextState = {
+        ...nextState,
+        keeperRuntime: {
+          ...nextState.keeperRuntime,
+          playbackState: 'playing',
+        },
+      };
+      await evaluateXpStagnation(nextState, desktopConfig, nowMs);
+      return nextState;
+    }
+
+    const isAdvancing =
+      hb.videoExists &&
+      !hb.paused &&
+      prevCurrentTime !== null &&
+      hb.currentTime > prevCurrentTime;
+
+    if (isAdvancing) {
+      watchdog.lastProgressAtMs = nowMs;
+      watchdog.stalledSinceMs = null;
+      watchdog.softRecoverSentAtMs = null;
+      watchdog.preReloadCurrentTime = null;
+      watchdog.recoveryPausedUntilMs = null;
+      watchdog.pauseNotified = false;
+
+      if (watchdog.healthySinceMs === null) {
+        watchdog.healthySinceMs = nowMs;
+      }
+
+      const shouldResetReloads = nowMs - watchdog.healthySinceMs >= HEALTHY_RESET_DURATION_MS;
+      if (shouldResetReloads) {
+        watchdog.lastReloadAtMs = null;
+      }
+
+      nextState = {
+        ...nextState,
+        keeperRuntime: {
+          ...nextState.keeperRuntime,
+          playbackState: 'playing',
+          consecutiveReloads: shouldResetReloads
+            ? 0
+            : nextState.keeperRuntime.consecutiveReloads,
+        },
+      };
+
+      await evaluateXpStagnation(nextState, desktopConfig, nowMs);
+      return nextState;
+    }
+
+    // Stalled or paused on live stream
+    watchdog.healthySinceMs = null;
+    if (watchdog.stalledSinceMs === null) {
+      watchdog.stalledSinceMs = watchdog.lastProgressAtMs ?? nowMs;
+    }
+    const stallAnchorMs = watchdog.lastProgressAtMs ?? watchdog.stalledSinceMs;
+    const stallDurationMs = Math.max(0, nowMs - stallAnchorMs);
+    const stallThresholdMs =
+      Math.max(MIN_STALL_THRESHOLD_SECONDS, nextState.keeperConfig.stallThresholdSeconds) * 1000;
+
+    if (hb.paused || !hb.videoExists || stallDurationMs >= stallThresholdMs) {
+      nextState = await applyStallRecoveryStep(
+        nextState,
+        slug ?? nextState.keeperRuntime.activeChannelSlug,
+        hb.paused,
+        stallDurationMs,
+        hb.currentTime,
+        nowMs,
+      );
+    }
+
+    await evaluateXpStagnation(nextState, desktopConfig, nowMs);
+    return nextState;
+  }
+
+  async function runPoll(
+    state: AppState,
+    desktopConfig: DesktopConfig,
+    liveMap: Record<string, ChannelLiveInfo>,
+    nowMs: number,
+  ): Promise<AppState> {
+    const normalizedLiveChannels: Record<string, ChannelLiveInfo> = {};
+    for (const [key, info] of Object.entries(liveMap)) {
+      if (!info) continue;
+      const slug = normalizeSlug(info.slug || key);
+      if (slug) {
+        normalizedLiveChannels[slug] = { ...info, slug };
+      }
+    }
+    runtimeStatus.liveChannels = {
+      ...runtimeStatus.liveChannels,
+      ...normalizedLiveChannels,
+    };
+
+    if (!state.keeperConfig.enabled || state.keeperRuntime.playbackState === 'auth_blocked') {
+      return state;
+    }
+
+    const nowIso = new Date(nowMs).toISOString();
+    let nextState = state;
+
+    const resolution = resolveTargetChannel(
+      nextState.keeperConfig,
+      normalizedLiveChannels,
+      nextState.keeperRuntime.activeChannelSlug,
+      nextState.keeperRuntime.activeSource,
+    );
+
+    const normalizedPriority0 = normalizeSlug(nextState.keeperConfig.priorityChannels[0]);
+    const prevPlaybackState = nextState.keeperRuntime.playbackState;
+
+    if (resolution.shouldNavigate && resolution.targetSlug) {
+      const targetUrl = `https://kick.com/${resolution.targetSlug}`;
+      await actions.navigateWorker(targetUrl);
+      await actions.setWorkerMuted(computeWorkerMuted());
+      if (nextState.keeperConfig.ecoMode160p) {
+        await actions.sendWorkerCommand({ type: 'APPLY_ECO_QUALITY' });
+      }
+
+      resetWatchdogTrackers();
+      watchdog.channelSlug = resolution.targetSlug;
+
+      nextState = {
+        ...nextState,
+        keeperRuntime: {
+          ...nextState.keeperRuntime,
+          activeChannelSlug: resolution.targetSlug,
+          activeSource: resolution.source,
+          playbackState: 'idle',
+          consecutiveReloads: 0,
+          lastSwitchAt: nowIso,
+        },
+      };
+
+      const event: HealthLogEntry['event'] =
+        resolution.source === 'priority' ? 'switched_priority' : 'switched_fallback';
+      const detail =
+        resolution.reason === 'priority_snapback'
+          ? `Snapped back to priority channel ${resolution.targetSlug}.`
+          : resolution.source === 'priority'
+            ? `Switched to priority channel ${resolution.targetSlug}.`
+            : `Switched to fallback channel ${resolution.targetSlug} (${nextState.keeperConfig.fallbackMode}).`;
+
+      nextState = addHealthEntry(nextState, event, resolution.targetSlug, detail, nowMs);
+
+      const cameFromOfflineOrLower =
+        resolution.reason === 'priority_snapback' || prevPlaybackState === 'offline';
+      if (
+        cameFromOfflineOrLower &&
+        normalizedPriority0 !== null &&
+        resolution.targetSlug === normalizedPriority0 &&
+        nextState.uiPrefs.notifications.priorityLive
+      ) {
+        const episodeBucket = Math.floor(nowMs / PRIORITY_NOTIFY_BUCKET_MS);
+        await actions.notify(
+          `priority-live:${resolution.targetSlug}:${episodeBucket}`,
+          'Priority #1 Live',
+          `${resolution.targetSlug} is live — Keeper switched automatically.`,
+        );
+      }
+
+      await evaluateXpStagnation(nextState, desktopConfig, nowMs);
+      return nextState;
+    }
+
+    if (resolution.reason === 'all_offline') {
+      nextState = {
+        ...nextState,
+        keeperRuntime: {
+          ...nextState.keeperRuntime,
+          activeSource: 'none',
+          playbackState: 'offline',
+        },
+      };
+      if (prevPlaybackState !== 'offline') {
+        nextState = addHealthEntry(
+          nextState,
+          'offline_waiting',
+          resolution.targetSlug,
+          'All configured priority and fallback channels are offline.',
+          nowMs,
+        );
+      }
+      await actions.setWorkerMuted(computeWorkerMuted());
+      await evaluateXpStagnation(nextState, desktopConfig, nowMs);
+      return nextState;
+    }
+
+    if (
+      resolution.reason === 'stay_current' &&
+      resolution.targetSlug &&
+      prevPlaybackState === 'offline'
+    ) {
+      await actions.reloadWorker();
+      await actions.setWorkerMuted(computeWorkerMuted());
+      if (nextState.keeperConfig.ecoMode160p) {
+        await actions.sendWorkerCommand({ type: 'APPLY_ECO_QUALITY' });
+      }
+      resetWatchdogTrackers();
+      watchdog.channelSlug = resolution.targetSlug;
+
+      nextState = {
+        ...nextState,
+        keeperRuntime: {
+          ...nextState.keeperRuntime,
+          activeChannelSlug: resolution.targetSlug,
+          activeSource: resolution.source,
+          playbackState: 'idle',
+          consecutiveReloads: 0,
+          lastSwitchAt: nowIso,
+        },
+      };
+      nextState = addHealthEntry(
+        nextState,
+        resolution.source === 'priority' ? 'switched_priority' : 'switched_fallback',
+        resolution.targetSlug,
+        `${resolution.targetSlug} came live; reloaded Keeper worker.`,
+        nowMs,
+      );
+      if (
+        normalizedPriority0 !== null &&
+        resolution.targetSlug === normalizedPriority0 &&
+        nextState.uiPrefs.notifications.priorityLive
+      ) {
+        const episodeBucket = Math.floor(nowMs / PRIORITY_NOTIFY_BUCKET_MS);
+        await actions.notify(
+          `priority-live:${resolution.targetSlug}:${episodeBucket}`,
+          'Priority #1 Live',
+          `${resolution.targetSlug} is live — Keeper resumed stream.`,
+        );
+      }
+      await evaluateXpStagnation(nextState, desktopConfig, nowMs);
+      return nextState;
+    }
+
+    if (resolution.targetSlug && nextState.keeperRuntime.activeSource !== resolution.source) {
+      nextState = {
+        ...nextState,
+        keeperRuntime: {
+          ...nextState.keeperRuntime,
+          activeChannelSlug: resolution.targetSlug,
+          activeSource: resolution.source,
+        },
+      };
+    }
+
+    if (!runtimeStatus.isKickWindowVisible) {
+      await actions.setWorkerMuted(true);
+    }
+    return nextState;
+  }
+
+  return {
+    getSnapshot(): Promise<DesktopStateSnapshot> {
+      return enqueue(async () => {
+        const [appState, desktopConfig] = await Promise.all([
+          store.loadAppState(),
+          store.loadDesktopConfig(),
+        ]);
+        await refreshWorkerMemoryMb();
+        return buildSnapshot(appState, desktopConfig);
+      });
+    },
+
+    dispatchAction(
+      action: DesktopRendererAction,
+      nowMs = Date.now(),
+    ): Promise<{ ok: boolean; error?: string; snapshot: DesktopStateSnapshot }> {
+      return enqueue(async () => {
+        const [state, desktopConfig] = await Promise.all([
+          store.loadAppState(),
+          store.loadDesktopConfig(),
+        ]);
+        const nowIso = new Date(nowMs).toISOString();
+
+        switch (action.type) {
+          case 'GET_SNAPSHOT': {
+            await refreshWorkerMemoryMb();
+            return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
+          }
+
+          case 'KEEPER_START': {
+            const wasEnabled = state.keeperConfig.enabled;
+            let nextState: AppState = {
+              ...state,
+              keeperConfig: {
+                ...state.keeperConfig,
+                enabled: true,
+              },
+            };
+
+            const priorities = normalizeSlugList(nextState.keeperConfig.priorityChannels);
+            const fallbacks = normalizeSlugList(nextState.keeperConfig.fallbackChannels);
+            const initialSlug =
+              priorities[0] ??
+              (nextState.keeperConfig.fallbackMode === 'backup_list' ? fallbacks[0] : undefined) ??
+              null;
+            const initialSource: AppState['keeperRuntime']['activeSource'] = priorities[0]
+              ? 'priority'
+              : initialSlug
+                ? 'fallback'
+                : 'none';
+
+            if (
+              nextState.keeperRuntime.playbackState !== 'auth_blocked' &&
+              (!wasEnabled || nextState.keeperRuntime.activeChannelSlug === null)
+            ) {
+              const initialUrl = initialSlug
+                ? `https://kick.com/${initialSlug}`
+                : 'https://kick.com/';
+              await actions.navigateWorker(initialUrl);
+              await actions.setWorkerMuted(computeWorkerMuted());
+              if (nextState.keeperConfig.ecoMode160p && initialSlug) {
+                await actions.sendWorkerCommand({ type: 'APPLY_ECO_QUALITY' });
+              }
+              resetWatchdogTrackers();
+              watchdog.channelSlug = initialSlug;
+
+              nextState = {
+                ...nextState,
+                keeperRuntime: {
+                  ...nextState.keeperRuntime,
+                  keeperTabId: null,
+                  keeperWindowId: null,
+                  activeChannelSlug: initialSlug,
+                  activeSource: initialSource,
+                  playbackState: 'idle',
+                  consecutiveReloads: 0,
+                  lastSwitchAt: nowIso,
+                },
+              };
+            } else {
+              await actions.setWorkerMuted(computeWorkerMuted());
+            }
+
+            if (!wasEnabled) {
+              nextState = addHealthEntry(
+                nextState,
+                'started',
+                nextState.keeperRuntime.activeChannelSlug,
+                `Keeper started in ${desktopConfig.workerMode} mode.`,
+                nowMs,
+              );
+            }
+
+            const saved = await persistIfChanged(state, nextState);
+            await evaluateXpStagnation(saved, desktopConfig, nowMs);
+            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
+          }
+
+          case 'KEEPER_STOP': {
+            resetWatchdogTrackers();
+            clearStagnationState(buildXpMarker(state.profileProgress));
+            await actions.setWorkerMuted(true);
+
+            let nextState: AppState = {
+              ...state,
+              keeperConfig: {
+                ...state.keeperConfig,
+                enabled: false,
+              },
+              keeperRuntime: {
+                ...state.keeperRuntime,
+                keeperTabId: null,
+                keeperWindowId: null,
+                activeChannelSlug: null,
+                activeSource: 'none',
+                playbackState: 'idle',
+                consecutiveReloads: 0,
+              },
+            };
+            nextState = addHealthEntry(
+              nextState,
+              'stopped',
+              null,
+              'Keeper stopped by user.',
+              nowMs,
+            );
+            const saved = await persistIfChanged(state, nextState);
+            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
+          }
+
+          case 'KEEPER_UPDATE_CONFIG': {
+            const patch = action.patch;
+            const nextPriorities =
+              patch.priorityChannels !== undefined
+                ? normalizeSlugList(patch.priorityChannels)
+                : state.keeperConfig.priorityChannels;
+            const nextFallbacks =
+              patch.fallbackChannels !== undefined
+                ? normalizeSlugList(patch.fallbackChannels)
+                : state.keeperConfig.fallbackChannels;
+            const pollIntervalSeconds =
+              patch.pollIntervalSeconds !== undefined && Number.isFinite(patch.pollIntervalSeconds)
+                ? Math.max(MIN_POLL_INTERVAL_SECONDS, Math.floor(patch.pollIntervalSeconds))
+                : state.keeperConfig.pollIntervalSeconds;
+            const stallThresholdSeconds =
+              patch.stallThresholdSeconds !== undefined &&
+              Number.isFinite(patch.stallThresholdSeconds)
+                ? Math.max(MIN_STALL_THRESHOLD_SECONDS, Math.floor(patch.stallThresholdSeconds))
+                : state.keeperConfig.stallThresholdSeconds;
+
+            const nextConfig = {
+              ...state.keeperConfig,
+              ...patch,
+              priorityChannels: nextPriorities,
+              fallbackChannels: nextFallbacks,
+              pollIntervalSeconds,
+              stallThresholdSeconds,
+            };
+
+            let nextChannelStats = state.channelStats;
+            if (patch.priorityChannels !== undefined) {
+              nextChannelStats = {};
+              for (const [slug, stats] of Object.entries(state.channelStats)) {
+                nextChannelStats[slug] = {
+                  ...stats,
+                  isPriority: nextPriorities.includes(slug),
+                };
+              }
+            }
+
+            const nextState: AppState = {
+              ...state,
+              channelStats: nextChannelStats,
+              keeperConfig: nextConfig,
+            };
+
+            await actions.setWorkerMuted(computeWorkerMuted());
+            if (
+              patch.ecoMode160p === true &&
+              nextConfig.enabled &&
+              nextState.keeperRuntime.playbackState !== 'auth_blocked'
+            ) {
+              await actions.sendWorkerCommand({ type: 'APPLY_ECO_QUALITY' });
+            }
+
+            const saved = await persistIfChanged(state, nextState);
+            await evaluateXpStagnation(saved, desktopConfig, nowMs);
+            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
+          }
+
+          case 'LOG_MANUAL_REWARD': {
+            const trimmedItem = action.record.itemName.trim();
+            if (!trimmedItem) {
+              return {
+                ok: false,
+                error: 'Item name is required.',
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            const openedAt = resolveTimestampIso(action.record.openedAt, nowMs);
+            const dedupeKey = buildRewardDedupeKey(action.record.caseType, trimmedItem, openedAt);
+            const fullRecord: RewardUnpackRecord = {
+              ...action.record,
+              caseName: action.record.caseName.trim() || 'Reward Case',
+              itemName: trimmedItem,
+              bonusWatchMinutes:
+                Number.isFinite(action.record.bonusWatchMinutes) &&
+                action.record.bonusWatchMinutes > 0
+                  ? Math.round(action.record.bonusWatchMinutes)
+                  : 0,
+              openedAt,
+              id: `manual:${dedupeKey}:${nowMs}`,
+              dedupeKey,
+              source: 'manual',
+            };
+            normalizeOptionalNotes(fullRecord);
+            const upserted = upsertRewardUnpack(state.rewardUnpacks, fullRecord);
+            const nextState: AppState = {
+              ...state,
+              rewardUnpacks: upserted.records,
+              streakState: mergeRewardClaimState(state, fullRecord, nowMs),
+            };
+            const saved = await persistIfChanged(state, nextState);
+            await notifier?.dispatchCycleNotifications(saved, nowMs);
+            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
+          }
+
+          case 'UPDATE_REWARD': {
+            const idx = state.rewardUnpacks.findIndex((r) => r.id === action.id);
+            if (idx === -1) {
+              return {
+                ok: false,
+                error: `Reward record "${action.id}" not found`,
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            if (action.patch.itemName !== undefined && action.patch.itemName.trim().length === 0) {
+              return {
+                ok: false,
+                error: 'Item name is required.',
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            const existing = state.rewardUnpacks[idx];
+            const merged: RewardUnpackRecord = {
+              ...existing,
+              ...action.patch,
+              id: existing.id,
+            };
+            merged.itemName = merged.itemName.trim();
+            merged.caseName = merged.caseName.trim() || existing.caseName;
+            merged.bonusWatchMinutes =
+              Number.isFinite(merged.bonusWatchMinutes) && merged.bonusWatchMinutes > 0
+                ? Math.round(merged.bonusWatchMinutes)
+                : 0;
+            normalizeOptionalNotes(merged);
+            merged.dedupeKey = buildRewardDedupeKey(
+              merged.caseType,
+              merged.itemName,
+              merged.openedAt,
+            );
+
+            const nextRewards = state.rewardUnpacks.slice();
+            nextRewards[idx] = merged;
+            const nextState: AppState = {
+              ...state,
+              rewardUnpacks: nextRewards,
+            };
+            const saved = await persistIfChanged(state, nextState);
+            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
+          }
+
+          case 'DELETE_REWARD': {
+            const nextRewards = state.rewardUnpacks.filter((r) => r.id !== action.id);
+            if (nextRewards.length === state.rewardUnpacks.length) {
+              return {
+                ok: false,
+                error: `Reward record "${action.id}" not found`,
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            const nextState: AppState = {
+              ...state,
+              rewardUnpacks: nextRewards,
+            };
+            const saved = await persistIfChanged(state, nextState);
+            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
+          }
+
+          case 'UPDATE_UI_PREFS': {
+            const patch = action.patch;
+            const dailyWatchGoalHours =
+              patch.dailyWatchGoalHours !== undefined && Number.isFinite(patch.dailyWatchGoalHours)
+                ? Math.min(24, Math.max(1, patch.dailyWatchGoalHours))
+                : state.uiPrefs.dailyWatchGoalHours;
+
+            const mergedNotifications = patch.notifications
+              ? {
+                  ...state.uiPrefs.notifications,
+                  ...patch.notifications,
+                  streakWarningHoursBeforeReset:
+                    patch.notifications.streakWarningHoursBeforeReset !== undefined &&
+                    Number.isFinite(patch.notifications.streakWarningHoursBeforeReset)
+                      ? Math.min(
+                          24,
+                          Math.max(0, patch.notifications.streakWarningHoursBeforeReset),
+                        )
+                      : state.uiPrefs.notifications.streakWarningHoursBeforeReset,
+                }
+              : state.uiPrefs.notifications;
+
+            const nextState: AppState = {
+              ...state,
+              uiPrefs: {
+                ...state.uiPrefs,
+                ...patch,
+                dailyWatchGoalHours,
+                hudPosition: patch.hudPosition
+                  ? { ...state.uiPrefs.hudPosition, ...patch.hudPosition }
+                  : state.uiPrefs.hudPosition,
+                notifications: mergedNotifications,
+              },
+            };
+            const saved = await persistIfChanged(state, nextState);
+            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
+          }
+
+          case 'UPDATE_STREAK_PREFS': {
+            if (!Number.isFinite(action.resetHourLocal)) {
+              return {
+                ok: false,
+                error: 'resetHourLocal must be a finite number between 0 and 23.',
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            const clampedHour = Math.max(0, Math.min(23, Math.floor(action.resetHourLocal)));
+            const nextState: AppState = {
+              ...state,
+              streakState: {
+                ...state.streakState,
+                resetHourLocal: clampedHour,
+              },
+            };
+            const saved = await persistIfChanged(state, nextState);
+            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
+          }
+
+          case 'IMPORT_STATE': {
+            const imported = importStateFromJson(action.rawJson, state, action.mode);
+            if (!imported.ok) {
+              return {
+                ok: false,
+                error: imported.error,
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            const saved = await store.updateAppState(() => imported.state);
+            if (action.mode === 'replace') {
+              resetWatchdogTrackers();
+              clearStagnationState(buildXpMarker(saved.profileProgress));
+            } else {
+              await evaluateXpStagnation(saved, desktopConfig, nowMs);
+            }
+            await actions.setWorkerMuted(computeWorkerMuted());
+            await notifier?.dispatchCycleNotifications(saved, nowMs);
+            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
+          }
+
+          case 'UPDATE_DESKTOP_CONFIG': {
+            const nextDesktopConfig = await store.saveDesktopConfig(
+              normalizeDesktopConfig({
+                ...desktopConfig,
+                ...action.patch,
+              }),
+            );
+            await evaluateXpStagnation(state, nextDesktopConfig, nowMs);
+            return { ok: true, snapshot: buildSnapshot(state, nextDesktopConfig) };
+          }
+
+          case 'TOGGLE_KICK_WINDOW': {
+            const nextVisible = action.visible ?? !runtimeStatus.isKickWindowVisible;
+            runtimeStatus.isKickWindowVisible = nextVisible;
+            await actions.setKickWindowVisible?.(nextVisible);
+            await actions.setWorkerMuted(computeWorkerMuted());
+            return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
+          }
+
+          case 'SET_PREVIEW_UNMUTED': {
+            runtimeStatus.isPreviewUnmuted = action.unmuted;
+            await actions.setWorkerMuted(computeWorkerMuted());
+            return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
+          }
+        }
+      });
+    },
+
+    handleHeartbeat(
+      heartbeat: DesktopPlaybackHeartbeat,
+      nowMs = Date.now(),
+    ): Promise<DesktopStateSnapshot> {
+      return enqueue(async () => {
+        const [state, desktopConfig] = await Promise.all([
+          store.loadAppState(),
+          store.loadDesktopConfig(),
+        ]);
+        const nextState = await processHeartbeat(state, desktopConfig, heartbeat, nowMs);
+        const saved = await persistIfChanged(state, nextState);
+        await notifier?.dispatchCycleNotifications(saved, nowMs);
+        return buildSnapshot(saved, desktopConfig);
+      });
+    },
+
+    handleApiTap(
+      endpointPath: string,
+      payload: unknown,
+      capturedAt: string,
+      nowMs = Date.now(),
+    ): Promise<DesktopStateSnapshot> {
+      return enqueue(async () => {
+        const [state, desktopConfig] = await Promise.all([
+          store.loadAppState(),
+          store.loadDesktopConfig(),
+        ]);
+        const capturedAtIso = resolveTimestampIso(capturedAt, nowMs);
+        const parsed = parseKickApiPayload(endpointPath, payload, capturedAtIso);
+        const merged = applyDebugAndParsedUpdates(
+          state,
+          {
+            capturedAtIso,
+            channel: 'api',
+            endpointOrSelector: endpointPath,
+            rawPayload: payload,
+            streak: parsed.streak,
+            reward: parsed.reward,
+          },
+          nowMs,
+        );
+        let nextState = merged.nextState;
+        const rewardJustMarkedDuplicate = merged.rewardJustMarkedDuplicate;
+
+        if (parsed.progress) {
+          const { nextProfile } = mergeProfileUpdate(nextState.profileProgress, parsed.progress);
+          const isDuplicateBoost =
+            rewardJustMarkedDuplicate ||
+            isRecentDuplicateReward(nextState.rewardUnpacks, capturedAtIso);
+
+          nextState = {
+            ...nextState,
+            profileProgress: nextProfile,
+          };
+          nextState = appendUniqueXpSample(nextState, {
+            timestamp: capturedAtIso,
+            level: nextProfile.level,
+            totalXp: nextProfile.totalXp,
+            progressXp: nextProfile.progressXp,
+            xpToNextLevel: nextProfile.xpToNextLevel,
+            percentToNextLevel: nextProfile.percentToNextLevel,
+            source: 'api',
+            isDuplicateBoost,
+          });
+        }
+
+        if (parsed.channels && parsed.channels.length > 0) {
+          const normalizedPriorities = normalizeSlugList(nextState.keeperConfig.priorityChannels);
+          const nextChannelStats = { ...nextState.channelStats };
+          const isSingleChannelPayload = parsed.channels.length === 1;
+          const livePatch: Record<string, ChannelLiveInfo> = {};
+
+          for (const ch of parsed.channels) {
+            livePatch[ch.slug] = ch;
+            if (!ch.isLive) continue;
+            const existing = nextChannelStats[ch.slug];
+            if (existing) {
+              nextChannelStats[ch.slug] = {
+                ...existing,
+                displayName: ch.displayName || existing.displayName,
+                lastSeenLiveAt: capturedAtIso,
+              };
+            } else if (isSingleChannelPayload || normalizedPriorities.includes(ch.slug)) {
+              nextChannelStats[ch.slug] = {
+                slug: ch.slug,
+                displayName: ch.displayName || ch.slug,
+                totalWatchSeconds: 0,
+                sessionsCount: 0,
+                lastWatchedAt: null,
+                lastSeenLiveAt: capturedAtIso,
+                isPriority: normalizedPriorities.includes(ch.slug),
+              };
+            }
+          }
+
+          runtimeStatus.liveChannels = {
+            ...runtimeStatus.liveChannels,
+            ...livePatch,
+          };
+
+          nextState = {
+            ...nextState,
+            channelStats: nextChannelStats,
+          };
+        }
+
+        const saved = await persistIfChanged(state, nextState);
+        await evaluateXpStagnation(saved, desktopConfig, nowMs);
+        await notifier?.dispatchCycleNotifications(saved, nowMs);
+        return buildSnapshot(saved, desktopConfig);
+      });
+    },
+
+    handleDomProfile(
+      snapshot: DomProfileSnapshot,
+      capturedAt: string,
+      nowMs = Date.now(),
+    ): Promise<DesktopStateSnapshot> {
+      return enqueue(async () => {
+        const [state, desktopConfig] = await Promise.all([
+          store.loadAppState(),
+          store.loadDesktopConfig(),
+        ]);
+        const capturedAtIso = resolveTimestampIso(capturedAt, nowMs);
+        const parsed = parseDomProfileSnapshot(snapshot, capturedAtIso);
+        let nextState = applyDebugAndParsedUpdates(
+          state,
+          {
+            capturedAtIso,
+            channel: 'dom',
+            endpointOrSelector: 'profile_menu',
+            rawPayload: snapshot,
+            streak: parsed.streak,
+          },
+          nowMs,
+        ).nextState;
+
+        if (parsed.progress) {
+          const { nextProfile, shouldAppendSample } = mergeProfileUpdate(
+            nextState.profileProgress,
+            parsed.progress,
+          );
+          nextState = {
+            ...nextState,
+            profileProgress: nextProfile,
+          };
+          if (shouldAppendSample) {
+            nextState = appendUniqueXpSample(nextState, {
+              timestamp: capturedAtIso,
+              level: parsed.progress.level,
+              totalXp: parsed.progress.totalXp,
+              progressXp: parsed.progress.progressXp,
+              xpToNextLevel: parsed.progress.xpToNextLevel,
+              percentToNextLevel: parsed.progress.percentToNextLevel,
+              source: 'dom',
+              isDuplicateBoost: isRecentDuplicateReward(nextState.rewardUnpacks, capturedAtIso),
+            });
+          }
+        }
+
+        const saved = await persistIfChanged(state, nextState);
+        await evaluateXpStagnation(saved, desktopConfig, nowMs);
+        await notifier?.dispatchCycleNotifications(saved, nowMs);
+        return buildSnapshot(saved, desktopConfig);
+      });
+    },
+
+    handleDomRewards(
+      snapshot: DomRewardsModalSnapshot,
+      capturedAt: string,
+      nowMs = Date.now(),
+    ): Promise<DesktopStateSnapshot> {
+      return enqueue(async () => {
+        const [state, desktopConfig] = await Promise.all([
+          store.loadAppState(),
+          store.loadDesktopConfig(),
+        ]);
+        const capturedAtIso = resolveTimestampIso(capturedAt, nowMs);
+        const parsed = parseDomRewardsModalSnapshot(snapshot, capturedAtIso);
+        let nextState = applyDebugAndParsedUpdates(
+          state,
+          {
+            capturedAtIso,
+            channel: 'dom',
+            endpointOrSelector: 'rewards_modal',
+            rawPayload: snapshot,
+            streak: parsed.streak,
+            reward: parsed.reward,
+          },
+          nowMs,
+        ).nextState;
+
+        if (
+          snapshot.claimButtonAvailable === true &&
+          nextState.keeperConfig.autoClaimEnabled === true &&
+          nextState.keeperConfig.enabled === true &&
+          nextState.keeperRuntime.playbackState !== 'auth_blocked'
+        ) {
+          const currentCycleKey = computeStreakTimers(
+            nextState.streakState,
+            nextState.uiPrefs.notifications.streakWarningHoursBeforeReset,
+            nowMs,
+          ).cycleKey;
+
+          if (nextState.keeperRuntime.lastAutoClaimAttemptCycleKey !== currentCycleKey) {
+            nextState = {
+              ...nextState,
+              keeperRuntime: {
+                ...nextState.keeperRuntime,
+                lastAutoClaimAttemptCycleKey: currentCycleKey,
+              },
+            };
+            nextState = addHealthEntry(
+              nextState,
+              'auto_claim_attempted',
+              nextState.keeperRuntime.activeChannelSlug,
+              `Dispatched opt-in auto-claim for cycle ${currentCycleKey}.`,
+              nowMs,
+            );
+            await actions.sendWorkerCommand({
+              type: 'TRIGGER_AUTO_CLAIM',
+              cycleKey: currentCycleKey,
+            });
+          }
+        }
+
+        const saved = await persistIfChanged(state, nextState);
+        await notifier?.dispatchCycleNotifications(saved, nowMs);
+        return buildSnapshot(saved, desktopConfig);
+      });
+    },
+
+    handleAutoClaimResult(
+      result: DesktopAutoClaimResult,
+      nowMs = Date.now(),
+    ): Promise<DesktopStateSnapshot> {
+      return enqueue(async () => {
+        const [state, desktopConfig] = await Promise.all([
+          store.loadAppState(),
+          store.loadDesktopConfig(),
+        ]);
+        let nextState = state;
+
+        if (result.attempted) {
+          nextState = {
+            ...nextState,
+            keeperRuntime: {
+              ...nextState.keeperRuntime,
+              lastAutoClaimAttemptCycleKey: result.cycleKey,
+            },
+          };
+          nextState = addHealthEntry(
+            nextState,
+            'auto_claim_attempted',
+            nextState.keeperRuntime.activeChannelSlug,
+            `Auto-claim interaction completed for cycle ${result.cycleKey}.`,
+            nowMs,
+          );
+        } else {
+          const reason = result.abortedReason ?? 'unknown';
+          const isUnsafeAbort =
+            reason === 'auth_or_challenge_detected' ||
+            reason === 'unexpected_verification_or_captcha';
+
+          if (reason === 'auth_or_challenge_detected') {
+            watchdog.lastProgressAtMs = null;
+            watchdog.stalledSinceMs = null;
+            watchdog.softRecoverSentAtMs = null;
+            watchdog.healthySinceMs = null;
+            watchdog.recoveryPausedUntilMs = null;
+            watchdog.pauseNotified = false;
+            watchdog.awaitingFirstPostReloadTick = false;
+            clearStagnationState(null);
+          }
+
+          nextState = {
+            ...nextState,
+            keeperConfig: isUnsafeAbort
+              ? { ...nextState.keeperConfig, autoClaimEnabled: false }
+              : nextState.keeperConfig,
+            keeperRuntime:
+              reason === 'auth_or_challenge_detected'
+                ? { ...nextState.keeperRuntime, playbackState: 'auth_blocked' }
+                : nextState.keeperRuntime,
+          };
+          nextState = addHealthEntry(
+            nextState,
+            'auto_claim_aborted',
+            nextState.keeperRuntime.activeChannelSlug,
+            `Auto-claim aborted (${reason}) for cycle ${result.cycleKey}.`,
+            nowMs,
+          );
+
+          if (isUnsafeAbort && nextState.uiPrefs.notifications.actionNeeded) {
+            await actions.notify(
+              `action-needed:autoclaim-abort:${result.cycleKey}`,
+              'Action Needed',
+              `Auto-claim paused and disabled due to ${reason}.`,
+            );
+          }
+        }
+
+        const saved = await persistIfChanged(state, nextState);
+        return buildSnapshot(saved, desktopConfig);
+      });
+    },
+
+    runPollCycle(
+      liveMap: Record<string, ChannelLiveInfo>,
+      nowMs = Date.now(),
+    ): Promise<DesktopStateSnapshot> {
+      return enqueue(async () => {
+        const [state, desktopConfig] = await Promise.all([
+          store.loadAppState(),
+          store.loadDesktopConfig(),
+        ]);
+        const nextState = await runPoll(state, desktopConfig, liveMap, nowMs);
+        const saved = await persistIfChanged(state, nextState);
+        await notifier?.dispatchCycleNotifications(saved, nowMs);
+        return buildSnapshot(saved, desktopConfig);
+      });
+    },
+
+    checkWatchdog(nowMs = Date.now()): Promise<DesktopStateSnapshot> {
+      return enqueue(async () => {
+        const [state, desktopConfig] = await Promise.all([
+          store.loadAppState(),
+          store.loadDesktopConfig(),
+        ]);
+        await refreshWorkerMemoryMb();
+
+        if (!state.keeperConfig.enabled) {
+          return buildSnapshot(state, desktopConfig);
+        }
+        if (
+          state.keeperRuntime.playbackState === 'auth_blocked' ||
+          state.keeperRuntime.playbackState === 'offline'
+        ) {
+          return buildSnapshot(state, desktopConfig);
+        }
+
+        const thresholdMs = Math.max(
+          state.keeperConfig.stallThresholdSeconds * 1000,
+          MIN_WATCHDOG_SILENCE_MS,
+        );
+        const lastHbMs = state.keeperRuntime.lastHeartbeatAt
+          ? Date.parse(state.keeperRuntime.lastHeartbeatAt)
+          : NaN;
+
+        let silenceMs = 0;
+        if (Number.isFinite(lastHbMs)) {
+          silenceMs = nowMs - lastHbMs;
+        } else {
+          const lastSwitchMs = state.keeperRuntime.lastSwitchAt
+            ? Date.parse(state.keeperRuntime.lastSwitchAt)
+            : NaN;
+          if (!Number.isFinite(lastSwitchMs)) {
+            return buildSnapshot(state, desktopConfig);
+          }
+          silenceMs = nowMs - lastSwitchMs;
+        }
+
+        if (silenceMs < thresholdMs) {
+          await evaluateXpStagnation(state, desktopConfig, nowMs);
+          return buildSnapshot(state, desktopConfig);
+        }
+
+        let nextState = state;
+        if (watchdog.recoveryPausedUntilMs !== null && nowMs >= watchdog.recoveryPausedUntilMs) {
+          watchdog.recoveryPausedUntilMs = null;
+          watchdog.softRecoverSentAtMs = null;
+          watchdog.lastReloadAtMs = null;
+          watchdog.pauseNotified = false;
+          nextState = {
+            ...nextState,
+            keeperRuntime: {
+              ...nextState.keeperRuntime,
+              consecutiveReloads: 0,
+            },
+          };
+        }
+
+        const lastKnownCt = lastHeartbeatTracker.prevCurrentTime ?? 0;
+        nextState = await applyStallRecoveryStep(
+          nextState,
+          nextState.keeperRuntime.activeChannelSlug,
+          false,
+          silenceMs,
+          lastKnownCt,
+          nowMs,
+        );
+
+        const saved = await persistIfChanged(state, nextState);
+        await evaluateXpStagnation(saved, desktopConfig, nowMs);
+        return buildSnapshot(saved, desktopConfig);
+      });
+    },
+
+    reconcileStartup(nowMs = Date.now()): Promise<DesktopStateSnapshot> {
+      return enqueue(async () => {
+        const [state, desktopConfig] = await Promise.all([
+          store.loadAppState(),
+          store.loadDesktopConfig(),
+        ]);
+        resetWatchdogTrackers();
+        runtimeStatus = createDefaultRuntimeStatus();
+        clearStagnationState(buildXpMarker(state.profileProgress));
+
+        await actions.setWorkerMuted(true);
+        await refreshWorkerMemoryMb();
+
+        const nextState = clearEphemeralRuntimeState(state);
+        const saved = await persistIfChanged(state, nextState);
+        await notifier?.dispatchCycleNotifications(saved, nowMs);
+        return buildSnapshot(saved, desktopConfig);
+      });
+    },
+
+    setKickWindowVisible(
+      visible: boolean,
+      nowMs = Date.now(),
+    ): Promise<DesktopStateSnapshot> {
+      return enqueue(async () => {
+        const [state, desktopConfig] = await Promise.all([
+          store.loadAppState(),
+          store.loadDesktopConfig(),
+        ]);
+        runtimeStatus.isKickWindowVisible = visible;
+        await actions.setKickWindowVisible?.(visible);
+        await actions.setWorkerMuted(computeWorkerMuted());
+        await evaluateXpStagnation(state, desktopConfig, nowMs);
+        return buildSnapshot(state, desktopConfig);
+      });
+    },
+
+    getRuntimeStatus(): DesktopRuntimeStatus {
+      return cloneRuntimeStatus();
+    },
+  };
+}

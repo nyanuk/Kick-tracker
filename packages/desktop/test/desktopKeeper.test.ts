@@ -1,0 +1,1132 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  computeStreakTimers,
+  createDefaultAppState,
+  exportStateToJson,
+  type AppState,
+  type ChannelLiveInfo,
+  type RewardUnpackRecord,
+} from '@kick-tracker/core';
+import { createFileStore } from '../src/main/fileStore.js';
+import { createDesktopNotifier } from '../src/main/notifier.js';
+import {
+  createDesktopKeeperEngine,
+  type DesktopKeeperActions,
+  type DesktopKeeperEngine,
+} from '../src/main/desktopKeeper.js';
+
+interface MockWorkerCommand {
+  type: 'SOFT_PLAY_RECOVER' | 'APPLY_ECO_QUALITY' | 'TRIGGER_AUTO_CLAIM';
+  cycleKey?: string;
+}
+
+interface MockActionsHarness {
+  actions: DesktopKeeperActions;
+  navigatedUrls: string[];
+  reloadCount: number;
+  muteHistory: boolean[];
+  sentCommands: MockWorkerCommand[];
+  notifications: Array<{ key: string; title: string; message: string }>;
+  visibilityHistory: boolean[];
+  setMemoryMb: (mb: number | null) => void;
+}
+
+const tempDirs: string[] = [];
+
+async function makeTempDir(): Promise<string> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kick-desktop-keeper-'));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  await Promise.all(
+    tempDirs.splice(0, tempDirs.length).map((dir) => fs.rm(dir, { recursive: true, force: true })),
+  );
+});
+
+function createMockActions(initialMemoryMb: number | null = 96): MockActionsHarness {
+  const navigatedUrls: string[] = [];
+  const muteHistory: boolean[] = [];
+  const sentCommands: MockWorkerCommand[] = [];
+  const notifications: Array<{ key: string; title: string; message: string }> = [];
+  const visibilityHistory: boolean[] = [];
+  let reloadCount = 0;
+  let memoryMb = initialMemoryMb;
+
+  const actions: DesktopKeeperActions = {
+    navigateWorker: vi.fn(async (url: string) => {
+      navigatedUrls.push(url);
+    }),
+    reloadWorker: vi.fn(async () => {
+      reloadCount += 1;
+    }),
+    setWorkerMuted: vi.fn(async (muted: boolean) => {
+      muteHistory.push(muted);
+    }),
+    sendWorkerCommand: vi.fn(async (command: MockWorkerCommand) => {
+      sentCommands.push(command);
+    }),
+    notify: vi.fn(async (key: string, title: string, message: string) => {
+      notifications.push({ key, title, message });
+    }),
+    setKickWindowVisible: vi.fn(async (visible: boolean) => {
+      visibilityHistory.push(visible);
+    }),
+    getWorkerMemoryMb: vi.fn(async () => memoryMb),
+  };
+
+  return {
+    actions,
+    navigatedUrls,
+    get reloadCount() {
+      return reloadCount;
+    },
+    muteHistory,
+    sentCommands,
+    notifications,
+    visibilityHistory,
+    setMemoryMb(mb: number | null) {
+      memoryMb = mb;
+    },
+  };
+}
+
+function makeHeartbeat(
+  overrides: Partial<Parameters<DesktopKeeperEngine['handleHeartbeat']>[0]>,
+  nowMs: number,
+): Parameters<DesktopKeeperEngine['handleHeartbeat']>[0] {
+  return {
+    channelSlug: 'xqc',
+    videoExists: true,
+    paused: false,
+    currentTime: 100,
+    readyState: 4,
+    isLive: true,
+    isAuthOrChallengePage: false,
+    at: new Date(nowMs).toISOString(),
+    ...overrides,
+  };
+}
+
+describe('desktopNotifier', () => {
+  it('deduplicates notifications across restarts via atomic notifications.json and enforces 200-entry cap & 14-day TTL', async () => {
+    const dir = await makeTempDir();
+    const sentA: Array<{ title: string; body: string }> = [];
+    const notifierA = createDesktopNotifier(dir, (title, body) => {
+      sentA.push({ title, body });
+    });
+
+    const t0 = Date.parse('2026-11-28T10:00:00.000Z');
+    const first = await notifierA.notifyOnce('key-1', 'Title 1', 'Body 1', t0);
+    const dupSameInstance = await notifierA.notifyOnce('key-1', 'Title 1', 'Body 1', t0 + 1000);
+    expect(first).toBe(true);
+    expect(dupSameInstance).toBe(false);
+    expect(sentA).toHaveLength(1);
+
+    // Fresh instance simulates app restart reading notifications.json
+    const sentB: Array<{ title: string; body: string }> = [];
+    const notifierB = createDesktopNotifier(dir, (title, body) => {
+      sentB.push({ title, body });
+    });
+    const dupAcrossRestart = await notifierB.notifyOnce('key-1', 'Title 1', 'Body 1', t0 + 5000);
+    expect(dupAcrossRestart).toBe(false);
+    expect(sentB).toHaveLength(0);
+
+    // Populate > 200 entries and verify cap at 200 & zero leftover .tmp files
+    for (let i = 0; i < 210; i++) {
+      await notifierB.notifyOnce(`cap-key-${i}`, `T${i}`, `B${i}`, t0 + 10_000 + i * 10);
+    }
+    const rawLedger = JSON.parse(
+      await fs.readFile(path.join(dir, 'notifications.json'), 'utf8'),
+    ) as Record<string, number>;
+    expect(Object.keys(rawLedger).length).toBeLessThanOrEqual(200);
+    expect('key-1' in rawLedger).toBe(false); // Oldest entry evicted by 200 cap
+    expect('cap-key-209' in rawLedger).toBe(true);
+
+    const files = await fs.readdir(dir);
+    expect(files.some((f) => f.endsWith('.tmp'))).toBe(false);
+
+    // 14-day TTL eviction allows key-1 again after > 14 days
+    const afterTtlMs = t0 + 15 * 24 * 60 * 60 * 1000;
+    const resentAfterTtl = await notifierB.notifyOnce('cap-key-209', 'T209', 'B209', afterTtlMs);
+    expect(resentAfterTtl).toBe(true);
+    const ledgerAfterTtl = JSON.parse(
+      await fs.readFile(path.join(dir, 'notifications.json'), 'utf8'),
+    ) as Record<string, number>;
+    expect(Object.keys(ledgerAfterTtl)).toEqual(['cap-key-209']);
+  });
+
+  it('dispatches Streak Saver and 3-Hour Case Ready once per cycle', async () => {
+    const dir = await makeTempDir();
+    const sent: Array<{ title: string; body: string }> = [];
+    const notifier = createDesktopNotifier(dir, (title, body) => {
+      sent.push({ title, body });
+    });
+
+    const state = createDefaultAppState('2026-11-28T20:00:00.000Z');
+    state.streakState.currentStreakDays = 90;
+    state.streakState.dailyResetAtIso = '2026-11-29T01:00:00.000Z';
+    state.streakState.watchCaseName = 'Sunset Reward Case';
+    state.streakState.watchCaseProgressMinutes = 180;
+    state.streakState.watchCaseTargetMinutes = 180;
+    state.streakState.updatedAt = '2026-11-28T23:30:00.000Z';
+    state.uiPrefs.notifications.streakWarningHoursBeforeReset = 2;
+
+    const nowMs = Date.parse('2026-11-28T23:30:00.000Z');
+    await notifier.dispatchCycleNotifications(state, nowMs);
+    await notifier.dispatchCycleNotifications(state, nowMs + 60_000);
+
+    expect(sent).toHaveLength(2);
+    expect(sent.map((s) => s.title).sort()).toEqual(['3-Hour Case Ready', 'Streak Saver']);
+  });
+});
+
+describe('desktopKeeperEngine', () => {
+  it('enforces Priority #1 snap-back, offline fallback, and strict background setWorkerMuted(true) even after preview unmute', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const mock = createMockActions();
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+
+    const t0 = Date.parse('2026-11-28T16:00:00.000Z');
+    await engine.dispatchAction(
+      {
+        type: 'KEEPER_UPDATE_CONFIG',
+        patch: {
+          priorityChannels: ['xqc', 'summit1g'],
+          fallbackMode: 'backup_list',
+          fallbackChannels: ['trainwreckstv'],
+          ecoMode160p: true,
+        },
+      },
+      t0,
+    );
+
+    const startRes = await engine.dispatchAction({ type: 'KEEPER_START' }, t0 + 1000);
+    expect(startRes.ok).toBe(true);
+    expect(startRes.snapshot.appState.keeperConfig.autoClaimEnabled).toBe(false);
+    expect(mock.navigatedUrls[0]).toBe('https://kick.com/xqc');
+    expect(mock.muteHistory[mock.muteHistory.length - 1]).toBe(true);
+    expect(mock.sentCommands).toContainEqual({ type: 'APPLY_ECO_QUALITY' });
+
+    // Priority channels offline -> switches to fallback backup_list
+    const fallbackLiveMap: Record<string, ChannelLiveInfo> = {
+      xqc: { slug: 'xqc', isLive: false },
+      summit1g: { slug: 'summit1g', isLive: false },
+      trainwreckstv: { slug: 'trainwreckstv', isLive: true, viewerCount: 12000 },
+    };
+    const fallbackSnap = await engine.runPollCycle(fallbackLiveMap, t0 + 60_000);
+    expect(fallbackSnap.appState.keeperRuntime.activeChannelSlug).toBe('trainwreckstv');
+    expect(fallbackSnap.appState.keeperRuntime.activeSource).toBe('fallback');
+    expect(mock.navigatedUrls).toContain('https://kick.com/trainwreckstv');
+
+    // User opens preview window and unmutes while visible -> setWorkerMuted(false)
+    await engine.setKickWindowVisible(true, t0 + 70_000);
+    const unmutedRes = await engine.dispatchAction(
+      { type: 'SET_PREVIEW_UNMUTED', unmuted: true },
+      t0 + 71_000,
+    );
+    expect(unmutedRes.snapshot.status.isKickWindowVisible).toBe(true);
+    expect(unmutedRes.snapshot.status.isPreviewUnmuted).toBe(true);
+    expect(mock.muteHistory[mock.muteHistory.length - 1]).toBe(false);
+
+    // Hiding Kick window MUST re-enforce setWorkerMuted(true) even though isPreviewUnmuted was true
+    const hiddenSnap = await engine.setKickWindowVisible(false, t0 + 75_000);
+    expect(hiddenSnap.status.isKickWindowVisible).toBe(false);
+    expect(mock.muteHistory[mock.muteHistory.length - 1]).toBe(true);
+
+    // Attempting SET_PREVIEW_UNMUTED(true) while hidden still keeps worker muted
+    await engine.dispatchAction({ type: 'SET_PREVIEW_UNMUTED', unmuted: true }, t0 + 76_000);
+    expect(mock.muteHistory[mock.muteHistory.length - 1]).toBe(true);
+
+    // Priority #1 comes online -> snaps back to xqc, emits Priority #1 Live notification, keeps worker muted
+    const snapbackSnap = await engine.runPollCycle(
+      {
+        xqc: { slug: 'xqc', isLive: true, viewerCount: 52000 },
+        trainwreckstv: { slug: 'trainwreckstv', isLive: true, viewerCount: 12000 },
+      },
+      t0 + 120_000,
+    );
+    expect(snapbackSnap.appState.keeperRuntime.activeChannelSlug).toBe('xqc');
+    expect(snapbackSnap.appState.keeperRuntime.activeSource).toBe('priority');
+    expect(snapbackSnap.appState.keeperRuntime.healthLog.some((e) => e.event === 'switched_priority')).toBe(
+      true,
+    );
+    expect(mock.notifications.some((n) => n.title === 'Priority #1 Live')).toBe(true);
+    expect(mock.muteHistory[mock.muteHistory.length - 1]).toBe(true);
+
+    // All offline sets playbackState='offline'
+    const offlineSnap = await engine.runPollCycle(
+      {
+        xqc: { slug: 'xqc', isLive: false },
+        summit1g: { slug: 'summit1g', isLive: false },
+        trainwreckstv: { slug: 'trainwreckstv', isLive: false },
+      },
+      t0 + 180_000,
+    );
+    expect(offlineSnap.appState.keeperRuntime.playbackState).toBe('offline');
+    expect(offlineSnap.appState.keeperRuntime.activeSource).toBe('none');
+  });
+
+  it('handles 45s stall -> SOFT_PLAY_RECOVER -> 15s later reloadWorker with backoff (30s->60s->120s->300s, max 5) and resets consecutiveReloads after 30s healthy playback', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    await store.updateAppState((prev) => ({
+      ...prev,
+      keeperConfig: {
+        ...prev.keeperConfig,
+        enabled: true,
+        priorityChannels: ['xqc'],
+      },
+      keeperRuntime: {
+        ...prev.keeperRuntime,
+        activeChannelSlug: 'xqc',
+        activeSource: 'priority',
+      },
+    }));
+
+    const mock = createMockActions();
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+    const t0 = Date.parse('2026-11-28T16:00:00.000Z');
+
+    // t=0s: initial live heartbeat establishes baseline
+    await engine.handleHeartbeat(makeHeartbeat({ currentTime: 100 }, t0), t0);
+    expect(mock.sentCommands).toHaveLength(0);
+    expect(mock.reloadCount).toBe(0);
+
+    // t=30s: < 45s threshold -> no recovery
+    await engine.handleHeartbeat(makeHeartbeat({ currentTime: 100 }, t0 + 30_000), t0 + 30_000);
+    expect(mock.sentCommands).toHaveLength(0);
+
+    // t=45s: stall >= 45s -> SOFT_PLAY_RECOVER first
+    const stalledSnap = await engine.handleHeartbeat(
+      makeHeartbeat({ currentTime: 100 }, t0 + 45_000),
+      t0 + 45_000,
+    );
+    expect(stalledSnap.appState.keeperRuntime.playbackState).toBe('stalled');
+    expect(mock.sentCommands).toEqual([{ type: 'SOFT_PLAY_RECOVER' }]);
+    expect(mock.reloadCount).toBe(0);
+
+    // t=60s (15s after soft recover): reload #1
+    let snap = await engine.handleHeartbeat(
+      makeHeartbeat({ currentTime: 100 }, t0 + 60_000),
+      t0 + 60_000,
+    );
+    expect(mock.reloadCount).toBe(1);
+    expect(snap.appState.keeperRuntime.consecutiveReloads).toBe(1);
+
+    // t=75s (15s < 30s backoff): no reload
+    await engine.handleHeartbeat(makeHeartbeat({ currentTime: 100 }, t0 + 75_000), t0 + 75_000);
+    expect(mock.reloadCount).toBe(1);
+
+    // t=90s (30s backoff): reload #2
+    snap = await engine.handleHeartbeat(
+      makeHeartbeat({ currentTime: 100 }, t0 + 90_000),
+      t0 + 90_000,
+    );
+    expect(mock.reloadCount).toBe(2);
+    expect(snap.appState.keeperRuntime.consecutiveReloads).toBe(2);
+
+    // t=135s (45s < 60s backoff): no reload
+    await engine.handleHeartbeat(makeHeartbeat({ currentTime: 100 }, t0 + 135_000), t0 + 135_000);
+    expect(mock.reloadCount).toBe(2);
+
+    // t=150s (60s backoff): reload #3
+    snap = await engine.handleHeartbeat(
+      makeHeartbeat({ currentTime: 100 }, t0 + 150_000),
+      t0 + 150_000,
+    );
+    expect(mock.reloadCount).toBe(3);
+    expect(snap.appState.keeperRuntime.consecutiveReloads).toBe(3);
+
+    // t=269s (119s < 120s backoff): no reload
+    await engine.handleHeartbeat(makeHeartbeat({ currentTime: 100 }, t0 + 269_000), t0 + 269_000);
+    expect(mock.reloadCount).toBe(3);
+
+    // t=270s (120s backoff): reload #4
+    snap = await engine.handleHeartbeat(
+      makeHeartbeat({ currentTime: 100 }, t0 + 270_000),
+      t0 + 270_000,
+    );
+    expect(mock.reloadCount).toBe(4);
+    expect(snap.appState.keeperRuntime.consecutiveReloads).toBe(4);
+
+    // t=569s (299s < 300s backoff): no reload
+    await engine.handleHeartbeat(makeHeartbeat({ currentTime: 100 }, t0 + 569_000), t0 + 569_000);
+    expect(mock.reloadCount).toBe(4);
+
+    // t=570s (300s backoff): reload #5 (cap)
+    snap = await engine.handleHeartbeat(
+      makeHeartbeat({ currentTime: 100 }, t0 + 570_000),
+      t0 + 570_000,
+    );
+    expect(mock.reloadCount).toBe(5);
+    expect(snap.appState.keeperRuntime.consecutiveReloads).toBe(5);
+
+    // Subsequent stalled heartbeats pause 5m and emit 1 deduplicated Action Needed notification
+    await engine.handleHeartbeat(makeHeartbeat({ currentTime: 100 }, t0 + 585_000), t0 + 585_000);
+    await engine.handleHeartbeat(makeHeartbeat({ currentTime: 100 }, t0 + 700_000), t0 + 700_000);
+    expect(mock.reloadCount).toBe(5);
+    expect(mock.notifications.filter((n) => n.title === 'Action Needed')).toHaveLength(1);
+
+    // Separate recovery check: 30s of advancing playback resets consecutiveReloads = 0
+    const dir2 = await makeTempDir();
+    const store2 = createFileStore(dir2);
+    await store2.updateAppState((prev) => ({
+      ...prev,
+      keeperConfig: { ...prev.keeperConfig, enabled: true },
+      keeperRuntime: {
+        ...prev.keeperRuntime,
+        activeChannelSlug: 'xqc',
+        playbackState: 'stalled',
+        consecutiveReloads: 3,
+      },
+    }));
+    const mock2 = createMockActions();
+    const engine2 = createDesktopKeeperEngine({ store: store2, actions: mock2.actions });
+    const r0 = Date.parse('2026-11-28T17:00:00.000Z');
+
+    await engine2.handleHeartbeat(makeHeartbeat({ currentTime: 10 }, r0), r0);
+    let rec = await engine2.handleHeartbeat(
+      makeHeartbeat({ currentTime: 25 }, r0 + 15_000),
+      r0 + 15_000,
+    );
+    expect(rec.appState.keeperRuntime.consecutiveReloads).toBe(3);
+
+    rec = await engine2.handleHeartbeat(
+      makeHeartbeat({ currentTime: 40 }, r0 + 30_000),
+      r0 + 30_000,
+    );
+    expect(rec.appState.keeperRuntime.consecutiveReloads).toBe(3);
+
+    rec = await engine2.handleHeartbeat(
+      makeHeartbeat({ currentTime: 55 }, r0 + 45_000),
+      r0 + 45_000,
+    );
+    expect(rec.appState.keeperRuntime.consecutiveReloads).toBe(0);
+    expect(rec.appState.keeperRuntime.playbackState).toBe('playing');
+  });
+
+  it('triggers watchdog SOFT_PLAY_RECOVER on silent worker and preserves recovery state into first heartbeat', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    await store.updateAppState((prev) => ({
+      ...prev,
+      keeperConfig: { ...prev.keeperConfig, enabled: true },
+      keeperRuntime: {
+        ...prev.keeperRuntime,
+        activeChannelSlug: 'xqc',
+        lastSwitchAt: '2026-11-28T16:00:00.000Z',
+      },
+    }));
+
+    const mock = createMockActions();
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+    const t1 = Date.parse('2026-11-28T16:01:05.000Z'); // 65s silent since switch
+
+    await engine.checkWatchdog(t1);
+    expect(mock.sentCommands).toEqual([{ type: 'SOFT_PLAY_RECOVER' }]);
+    expect(mock.reloadCount).toBe(0);
+
+    const afterFirstHb = await engine.handleHeartbeat(
+      makeHeartbeat({ paused: true, currentTime: 0, isLive: true }, t1 + 15_000),
+      t1 + 15_000,
+    );
+    expect(mock.sentCommands).toHaveLength(1);
+    expect(mock.reloadCount).toBe(1);
+    expect(afterFirstHb.appState.keeperRuntime.consecutiveReloads).toBe(1);
+  });
+
+  it('halts immediately on auth_blocked, disables autoClaimEnabled, emits one deduplicated Action Needed notification, and resumes without false stall', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    await store.updateAppState((prev) => ({
+      ...prev,
+      keeperConfig: {
+        ...prev.keeperConfig,
+        enabled: true,
+        autoClaimEnabled: true,
+        priorityChannels: ['xqc', 'summit1g'],
+      },
+      keeperRuntime: {
+        ...prev.keeperRuntime,
+        activeChannelSlug: 'summit1g',
+        activeSource: 'priority',
+        playbackState: 'playing',
+      },
+    }));
+
+    const mock = createMockActions();
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+    const t0 = Date.parse('2026-11-28T16:00:00.000Z');
+
+    // Healthy live tick first to populate lastProgressAtMs
+    await engine.handleHeartbeat(
+      makeHeartbeat({ channelSlug: 'summit1g', currentTime: 100 }, t0),
+      t0,
+    );
+
+    // Auth / Cloudflare challenge detected
+    const authSnap = await engine.handleHeartbeat(
+      makeHeartbeat(
+        {
+          channelSlug: 'summit1g',
+          videoExists: false,
+          paused: true,
+          currentTime: 0,
+          isLive: false,
+          isAuthOrChallengePage: true,
+        },
+        t0 + 15_000,
+      ),
+      t0 + 15_000,
+    );
+
+    expect(authSnap.appState.keeperRuntime.playbackState).toBe('auth_blocked');
+    expect(authSnap.appState.keeperConfig.autoClaimEnabled).toBe(false);
+    expect(authSnap.appState.keeperRuntime.healthLog.some((e) => e.event === 'auth_blocked')).toBe(
+      true,
+    );
+    expect(mock.reloadCount).toBe(0);
+    expect(mock.navigatedUrls).toHaveLength(0);
+    expect(mock.sentCommands).toHaveLength(0);
+    expect(mock.notifications.filter((n) => n.title === 'Action Needed')).toHaveLength(1);
+
+    // Repeated auth heartbeats + poll cycle + watchdog must do NOTHING and not spam notifications
+    await engine.handleHeartbeat(
+      makeHeartbeat(
+        {
+          channelSlug: 'summit1g',
+          videoExists: false,
+          paused: true,
+          currentTime: 0,
+          isLive: false,
+          isAuthOrChallengePage: true,
+        },
+        t0 + 30_000,
+      ),
+      t0 + 30_000,
+    );
+    await engine.runPollCycle({ xqc: { slug: 'xqc', isLive: true } }, t0 + 60_000);
+    await engine.checkWatchdog(t0 + 120_000);
+    // Also still stays auth_blocked while videoExists === false
+    const noPlayerYet = await engine.handleHeartbeat(
+      makeHeartbeat(
+        {
+          channelSlug: 'summit1g',
+          videoExists: false,
+          paused: true,
+          currentTime: 0,
+          isLive: true,
+          isAuthOrChallengePage: false,
+        },
+        t0 + 135_000,
+      ),
+      t0 + 135_000,
+    );
+    expect(noPlayerYet.appState.keeperRuntime.playbackState).toBe('auth_blocked');
+    expect(mock.reloadCount).toBe(0);
+    expect(mock.navigatedUrls).toHaveLength(0);
+    expect(mock.sentCommands).toHaveLength(0);
+    expect(mock.notifications.filter((n) => n.title === 'Action Needed')).toHaveLength(1);
+
+    // Resumes cleanly once player mounts 2 minutes later (new currentTime=12) without false stall
+    const resumedSnap = await engine.handleHeartbeat(
+      makeHeartbeat(
+        {
+          channelSlug: 'summit1g',
+          videoExists: true,
+          paused: false,
+          currentTime: 12,
+          isLive: true,
+          isAuthOrChallengePage: false,
+        },
+        t0 + 255_000,
+      ),
+      t0 + 255_000,
+    );
+    expect(resumedSnap.appState.keeperRuntime.playbackState).toBe('playing');
+    expect(mock.sentCommands).toHaveLength(0);
+    expect(mock.reloadCount).toBe(0);
+  });
+
+  it('merges simultaneous API + DOM reward unpacks into 1 record, resets prior-cycle watchCaseProgressMinutes on rollover, preserves exact API XP, and merges extension JSON backups cleanly', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const savedDesktopConfig = await store.saveDesktopConfig({
+      workerMode: 'offscreen_1fps',
+      resourceSaverEnabled: false,
+      startMinimizedToTray: true,
+      xpStagnationThresholdMinutes: 30,
+    });
+    const mock = createMockActions();
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+
+    const t0 = Date.parse('2026-11-28T16:00:10.000Z');
+    const t1 = t0 + 30_000;
+
+    // 1. Simultaneous API + DOM reward unpacks -> 1 record
+    await engine.handleApiTap(
+      '/api/v2/rewards/open',
+      {
+        case_type: 'daily',
+        case_name: 'Daily Reward',
+        item_name: 'FEELSCOMFYMAN',
+        item_category: 'emote',
+        rarity: 'rare',
+        is_duplicate: true,
+        bonus_watch_minutes: 25,
+      },
+      new Date(t0).toISOString(),
+      t0,
+    );
+    const afterDomReward = await engine.handleDomRewards(
+      {
+        caseTitle: 'Daily Reward',
+        outcomeHeading: 'You Already Have This Reward!',
+        bonusWatchText: '+25m watch time to Level 64',
+        itemTypeText: 'EMOTE',
+        itemNameText: 'FEELSCOMFYMAN',
+        activeRarityDotIndex: 2,
+        resetFooterText: 'Daily Reward resets at Nov 29, 01:00 AM',
+      },
+      new Date(t1).toISOString(),
+      t1,
+    );
+
+    expect(afterDomReward.appState.rewardUnpacks).toHaveLength(1);
+    expect(afterDomReward.appState.rewardUnpacks[0]).toMatchObject({
+      caseType: 'daily',
+      itemName: 'FEELSCOMFYMAN',
+      rarity: 'rare',
+      isDuplicate: true,
+      bonusWatchMinutes: 25,
+      source: 'auto_api',
+    });
+
+    // 2. Exact API XP preservation when partial DOM % arrives on same level
+    await engine.handleApiTap(
+      '/api/v2/user/progress',
+      {
+        username: 'nanuk007',
+        level: 63,
+        progress_xp: 3600,
+        xp_to_next_level: 1200,
+        total_xp: 50000,
+      },
+      new Date(t1 + 5000).toISOString(),
+      t1 + 5000,
+    );
+    const afterDomProfile = await engine.handleDomProfile(
+      {
+        username: 'nanuk007',
+        progressLine: '78% towards Lvl 64',
+        streakText: 'x90',
+        freezeText: '1',
+      },
+      new Date(t1 + 60_000).toISOString(),
+      t1 + 60_000,
+    );
+
+    expect(afterDomProfile.appState.profileProgress).toMatchObject({
+      source: 'api',
+      username: 'nanuk007',
+      level: 63,
+      progressXp: 3600,
+      xpToNextLevel: 1200,
+      totalXp: 50000,
+      percentToNextLevel: 78,
+    });
+    const domSamples = afterDomProfile.appState.xpSamples.filter((s) => s.source === 'dom');
+    expect(domSamples.length).toBeGreaterThanOrEqual(1);
+    for (const sample of domSamples) {
+      expect(sample.totalXp).toBeNull();
+      expect(sample.progressXp).toBeNull();
+    }
+
+    // 3. Post-reset watchCaseCycleKey rollover resets yesterday's 180m on Day 2 DOM/API update
+    const dirRollover = await makeTempDir();
+    const storeRollover = createFileStore(dirRollover);
+    await storeRollover.updateAppState((prev) => ({
+      ...prev,
+      streakState: {
+        ...prev.streakState,
+        dailyResetAtIso: '2026-11-28T01:00:00.000Z',
+        watchCaseProgressMinutes: 180,
+        watchCaseTargetMinutes: 180,
+        watchCaseCycleKey: '2026-11-27',
+        updatedAt: '2026-11-27T23:00:00.000Z',
+      },
+    }));
+    const engineRollover = createDesktopKeeperEngine({
+      store: storeRollover,
+      actions: createMockActions().actions,
+    });
+    const tDay2 = Date.parse('2026-11-28T10:00:00.000Z');
+    const afterRollover = await engineRollover.handleDomProfile(
+      {
+        username: 'nanuk007',
+        progressLine: '75% towards Lvl 64',
+        streakText: 'x91',
+        freezeText: '1',
+      },
+      new Date(tDay2).toISOString(),
+      tDay2,
+    );
+    expect(afterRollover.appState.streakState.watchCaseProgressMinutes).toBe(0);
+    expect(afterRollover.appState.streakState.watchCaseCycleKey).toBe('2026-11-28');
+    expect(computeStreakTimers(afterRollover.appState.streakState, 2, tDay2).watchCaseMinutesInCycle).toBe(
+      0,
+    );
+
+    // 4. IMPORT_STATE (merge) preserves deduplication, non-doubled channel totals, watchCaseCycleKey, and desktopConfig.json
+    const existingReward: RewardUnpackRecord = {
+      id: 'desktop-rew-1',
+      dedupeKey: 'daily:feelscomfyman:4910688',
+      openedAt: '2026-11-28T16:00:10.000Z',
+      caseType: 'daily',
+      caseName: 'Daily Reward',
+      itemName: 'FEELSCOMFYMAN',
+      itemCategory: 'emote',
+      rarity: 'rare',
+      isDuplicate: true,
+      bonusWatchMinutes: 25,
+      source: 'auto_api',
+    };
+    await store.updateAppState((prev) => ({
+      ...prev,
+      rewardUnpacks: [existingReward],
+      channelStats: {
+        xqc: {
+          slug: 'xqc',
+          displayName: 'xQc',
+          totalWatchSeconds: 3600,
+          sessionsCount: 2,
+          lastWatchedAt: '2026-11-28T15:00:00.000Z',
+          lastSeenLiveAt: '2026-11-28T15:00:00.000Z',
+          isPriority: true,
+        },
+      },
+    }));
+
+    const extExport: AppState = createDefaultAppState('2026-11-28T17:00:00.000Z');
+    extExport.streakState.watchCaseCycleKey = '2026-11-28';
+    extExport.streakState.watchCaseProgressMinutes = 45;
+    extExport.streakState.updatedAt = '2026-11-28T17:00:00.000Z';
+    extExport.rewardUnpacks = [
+      { ...existingReward, id: 'ext-rew-copy' },
+      {
+        id: 'ext-rew-2',
+        dedupeKey: 'watch_event:rarebadge:4910700',
+        openedAt: '2026-11-28T16:40:00.000Z',
+        caseType: 'watch_event',
+        caseName: 'Sunset Case',
+        itemName: 'RAREBADGE',
+        itemCategory: 'badge',
+        rarity: 'epic',
+        isDuplicate: false,
+        bonusWatchMinutes: 0,
+        source: 'auto_dom',
+      },
+    ];
+    extExport.channelStats = {
+      xqc: {
+        slug: 'xqc',
+        displayName: 'xQc',
+        totalWatchSeconds: 3600,
+        sessionsCount: 2,
+        lastWatchedAt: '2026-11-28T16:30:00.000Z',
+        lastSeenLiveAt: '2026-11-28T16:30:00.000Z',
+        isPriority: true,
+      },
+    };
+    const rawBackup = exportStateToJson(extExport);
+
+    const merge1 = await engine.dispatchAction({
+      type: 'IMPORT_STATE',
+      rawJson: rawBackup,
+      mode: 'merge',
+    });
+    const merge2 = await engine.dispatchAction({
+      type: 'IMPORT_STATE',
+      rawJson: rawBackup,
+      mode: 'merge',
+    });
+
+    expect(merge1.ok).toBe(true);
+    expect(merge2.ok).toBe(true);
+    expect(merge2.snapshot.appState.rewardUnpacks).toHaveLength(2);
+    expect(merge2.snapshot.appState.channelStats.xqc.totalWatchSeconds).toBe(3600);
+    expect(merge2.snapshot.appState.channelStats.xqc.sessionsCount).toBe(2);
+    expect(merge2.snapshot.appState.streakState.watchCaseCycleKey).toBe('2026-11-28');
+    expect(merge2.snapshot.appState.streakState.watchCaseProgressMinutes).toBe(45);
+    expect(merge2.snapshot.desktopConfig).toEqual(savedDesktopConfig);
+    expect(await store.loadDesktopConfig()).toEqual(savedDesktopConfig);
+  });
+
+  it('Review Focus: triggers xpStagnationWarning: true and 1 deduplicated XP Stagnation Warning notification after >= 25m playing with unchanged XP, and clears immediately on XP advance', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const nativeSent: Array<{ title: string; body: string }> = [];
+    const notifier = createDesktopNotifier(dir, (title, body) => {
+      nativeSent.push({ title, body });
+    });
+
+    const mock = createMockActions();
+    // Wire actions.notify through notifier so persistence + deduplication is verified end-to-end
+    mock.actions.notify = vi.fn(async (key, title, message) => {
+      await notifier.notifyOnce(key, title, message, Date.now());
+    });
+
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions, notifier });
+    const t0 = Date.parse('2026-11-28T16:00:00.000Z');
+
+    await engine.dispatchAction(
+      {
+        type: 'KEEPER_UPDATE_CONFIG',
+        patch: { priorityChannels: ['xqc'] },
+      },
+      t0,
+    );
+    await engine.dispatchAction({ type: 'KEEPER_START' }, t0);
+
+    // Initial XP snapshot observed
+    await engine.handleApiTap(
+      '/api/v2/user/progress',
+      {
+        username: 'nanuk007',
+        level: 63,
+        progress_xp: 3600,
+        xp_to_next_level: 1200,
+        total_xp: 50000,
+      },
+      new Date(t0).toISOString(),
+      t0,
+    );
+
+    // Continuous advancing video playback for 24 minutes 45 seconds (< 25m) -> no warning yet
+    let ct = 10;
+    for (let elapsed = 0; elapsed <= 24 * 60_000 + 45_000; elapsed += 60_000) {
+      const snap = await engine.handleHeartbeat(
+        makeHeartbeat({ currentTime: ct }, t0 + elapsed),
+        t0 + elapsed,
+      );
+      expect(snap.appState.keeperRuntime.playbackState).toBe('playing');
+      expect(snap.status.xpStagnationWarning).toBe(false);
+      ct += 60;
+    }
+    expect(nativeSent.filter((n) => n.title === 'XP Stagnation Warning')).toHaveLength(0);
+
+    // Identical DOM snapshot at 20m does NOT reset the stagnation timer
+    await engine.handleDomProfile(
+      { username: 'nanuk007', progressLine: '75% towards Lvl 64' },
+      new Date(t0 + 20 * 60_000).toISOString(),
+      t0 + 20 * 60_000,
+    );
+
+    // At exactly 25m -> triggers xpStagnationWarning: true + 1 deduplicated notification
+    const at25m = await engine.handleHeartbeat(
+      makeHeartbeat({ currentTime: ct }, t0 + 25 * 60_000),
+      t0 + 25 * 60_000,
+    );
+    expect(at25m.status.xpStagnationWarning).toBe(true);
+    expect(nativeSent.filter((n) => n.title === 'XP Stagnation Warning')).toHaveLength(1);
+
+    // Continued playing at 26m and 30m keeps warning true without spamming additional notifications
+    ct += 60;
+    const at26m = await engine.handleHeartbeat(
+      makeHeartbeat({ currentTime: ct }, t0 + 26 * 60_000),
+      t0 + 26 * 60_000,
+    );
+    expect(at26m.status.xpStagnationWarning).toBe(true);
+    ct += 240;
+    const at30m = await engine.handleHeartbeat(
+      makeHeartbeat({ currentTime: ct }, t0 + 30 * 60_000),
+      t0 + 30 * 60_000,
+    );
+    expect(at30m.status.xpStagnationWarning).toBe(true);
+    expect(nativeSent.filter((n) => n.title === 'XP Stagnation Warning')).toHaveLength(1);
+
+    // Advancing XP immediately clears xpStagnationWarning = false
+    const afterAdvance = await engine.handleApiTap(
+      '/api/v2/user/progress',
+      {
+        username: 'nanuk007',
+        level: 63,
+        progress_xp: 3750,
+        xp_to_next_level: 1050,
+        total_xp: 50150,
+      },
+      new Date(t0 + 31 * 60_000).toISOString(),
+      t0 + 31 * 60_000,
+    );
+    expect(afterAdvance.status.xpStagnationWarning).toBe(false);
+    expect(engine.getRuntimeStatus().xpStagnationWarning).toBe(false);
+  });
+
+  it('triggers xpStagnationWarning after full threshold even if no XP marker arrived while playing, and clears when stopping or leaving playing', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const mock = createMockActions();
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+
+    const t0 = Date.parse('2026-11-28T18:00:00.000Z');
+    await engine.dispatchAction(
+      { type: 'UPDATE_DESKTOP_CONFIG', patch: { xpStagnationThresholdMinutes: 10 } },
+      t0,
+    );
+    await engine.dispatchAction(
+      { type: 'KEEPER_UPDATE_CONFIG', patch: { priorityChannels: ['xqc'] } },
+      t0,
+    );
+    await engine.dispatchAction({ type: 'KEEPER_START' }, t0);
+
+    await engine.handleHeartbeat(makeHeartbeat({ currentTime: 10 }, t0), t0);
+    const at10m = await engine.handleHeartbeat(
+      makeHeartbeat({ currentTime: 610 }, t0 + 10 * 60_000),
+      t0 + 10 * 60_000,
+    );
+    expect(at10m.status.xpStagnationWarning).toBe(true);
+    expect(mock.notifications.filter((n) => n.title === 'XP Stagnation Warning')).toHaveLength(1);
+
+    // Leaving 'playing' (stream goes offline or user stops Keeper) clears warning immediately
+    const offline = await engine.handleHeartbeat(
+      makeHeartbeat({ isLive: false, paused: true, videoExists: false, currentTime: 0 }, t0 + 11 * 60_000),
+      t0 + 11 * 60_000,
+    );
+    expect(offline.status.xpStagnationWarning).toBe(false);
+  });
+
+  it('reconciles startup by clearing ephemeral fields while preserving auth_blocked and muting hidden worker', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    await store.updateAppState((prev) => ({
+      ...prev,
+      keeperConfig: { ...prev.keeperConfig, enabled: true },
+      keeperRuntime: {
+        ...prev.keeperRuntime,
+        keeperTabId: 42,
+        keeperWindowId: 99,
+        activeChannelSlug: 'xqc',
+        activeSource: 'priority',
+        playbackState: 'playing',
+        consecutiveReloads: 4,
+      },
+    }));
+
+    const mock = createMockActions(128);
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+    const startupSnap = await engine.reconcileStartup();
+
+    expect(startupSnap.appState.keeperRuntime.keeperTabId).toBeNull();
+    expect(startupSnap.appState.keeperRuntime.keeperWindowId).toBeNull();
+    expect(startupSnap.appState.keeperRuntime.activeChannelSlug).toBeNull();
+    expect(startupSnap.appState.keeperRuntime.activeSource).toBe('none');
+    expect(startupSnap.appState.keeperRuntime.playbackState).toBe('idle');
+    expect(startupSnap.appState.keeperRuntime.consecutiveReloads).toBe(0);
+    expect(startupSnap.status.isKickWindowVisible).toBe(false);
+    expect(startupSnap.status.xpStagnationWarning).toBe(false);
+    expect(startupSnap.status.workerMemoryMb).toBe(128);
+    expect(mock.muteHistory).toContain(true);
+
+    // Preserves auth_blocked on startup
+    const dirAuth = await makeTempDir();
+    const storeAuth = createFileStore(dirAuth);
+    await storeAuth.updateAppState((prev) => ({
+      ...prev,
+      keeperRuntime: {
+        ...prev.keeperRuntime,
+        keeperTabId: 7,
+        playbackState: 'auth_blocked',
+      },
+    }));
+    const authEngine = createDesktopKeeperEngine({
+      store: storeAuth,
+      actions: createMockActions().actions,
+    });
+    const authStartup = await authEngine.reconcileStartup();
+    expect(authStartup.appState.keeperRuntime.playbackState).toBe('auth_blocked');
+    expect(authStartup.appState.keeperRuntime.keeperTabId).toBeNull();
+  });
+
+  it('enforces opt-in auto-claim gating, handles unsafe abort, sanitizes debug captures, and supports reward CRUD, UI/streak prefs, and TOGGLE_KICK_WINDOW', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const mock = createMockActions();
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+    const t0 = Date.parse('2026-11-28T16:00:00.000Z');
+
+    // Default autoClaimEnabled is false -> claimButtonAvailable does NOT trigger auto-claim
+    await engine.dispatchAction({ type: 'KEEPER_START' }, t0);
+    await engine.dispatchAction(
+      { type: 'UPDATE_UI_PREFS', patch: { debugCaptureEnabled: true, dailyWatchGoalHours: 40 } },
+      t0,
+    );
+    await engine.handleDomRewards(
+      { caseTitle: 'Daily Reward', claimButtonAvailable: true },
+      new Date(t0 + 1000).toISOString(),
+      t0 + 1000,
+    );
+    expect(mock.sentCommands.some((c) => c.type === 'TRIGGER_AUTO_CLAIM')).toBe(false);
+
+    // Debug capture sanitizes secrets
+    const tapSnap = await engine.handleApiTap(
+      '/api/v2/user/progress',
+      {
+        authorization: 'Bearer secret-token-value',
+        user: { username: 'nanuk007', email: 'secret@example.com', level: 63, progress_xp: 100, xp_to_next_level: 900 },
+      },
+      new Date(t0 + 2000).toISOString(),
+      t0 + 2000,
+    );
+    expect(tapSnap.appState.uiPrefs.dailyWatchGoalHours).toBe(24);
+    const debugJson = JSON.stringify(tapSnap.appState.debugCaptures);
+    expect(debugJson).not.toContain('secret-token-value');
+    expect(debugJson).not.toContain('secret@example.com');
+
+    // Enable autoClaimEnabled explicitly -> dispatches TRIGGER_AUTO_CLAIM once per cycle
+    await engine.dispatchAction(
+      { type: 'KEEPER_UPDATE_CONFIG', patch: { autoClaimEnabled: true } },
+      t0 + 3000,
+    );
+    const afterClaim = await engine.handleDomRewards(
+      { caseTitle: 'Daily Reward', claimButtonAvailable: true },
+      new Date(t0 + 4000).toISOString(),
+      t0 + 4000,
+    );
+    expect(mock.sentCommands.filter((c) => c.type === 'TRIGGER_AUTO_CLAIM')).toHaveLength(1);
+    const cycleKey = afterClaim.appState.keeperRuntime.lastAutoClaimAttemptCycleKey!;
+    expect(cycleKey).toBeTruthy();
+
+    // Unsafe abort disables autoClaimEnabled and emits Action Needed
+    const aborted = await engine.handleAutoClaimResult(
+      { attempted: false, cycleKey, abortedReason: 'unexpected_verification_or_captcha' },
+      t0 + 5000,
+    );
+    expect(aborted.appState.keeperConfig.autoClaimEnabled).toBe(false);
+    expect(mock.notifications.some((n) => n.title === 'Action Needed')).toBe(true);
+
+    // Manual reward CRUD + validation + notes clearing
+    const badManual = await engine.dispatchAction({
+      type: 'LOG_MANUAL_REWARD',
+      record: {
+        openedAt: new Date(t0).toISOString(),
+        caseType: 'daily',
+        caseName: 'Daily Reward',
+        itemName: '   ',
+        itemCategory: 'emote',
+        rarity: 'common',
+        isDuplicate: false,
+        bonusWatchMinutes: 0,
+      },
+    });
+    expect(badManual.ok).toBe(false);
+
+    const addedManual = await engine.dispatchAction({
+      type: 'LOG_MANUAL_REWARD',
+      record: {
+        openedAt: new Date(t0).toISOString(),
+        caseType: 'daily',
+        caseName: 'Daily Reward',
+        itemName: 'KICK_EMOTE',
+        itemCategory: 'emote',
+        rarity: 'epic',
+        isDuplicate: false,
+        bonusWatchMinutes: 0,
+        notes: 'Initial note',
+      },
+    });
+    expect(addedManual.ok).toBe(true);
+    const rewardId = addedManual.snapshot.appState.rewardUnpacks[0].id;
+
+    const clearedNote = await engine.dispatchAction({
+      type: 'UPDATE_REWARD',
+      id: rewardId,
+      patch: { notes: '   ', rarity: 'legendary' },
+    });
+    expect(clearedNote.ok).toBe(true);
+    expect(clearedNote.snapshot.appState.rewardUnpacks[0].rarity).toBe('legendary');
+    expect('notes' in clearedNote.snapshot.appState.rewardUnpacks[0]).toBe(false);
+
+    const deleted = await engine.dispatchAction({ type: 'DELETE_REWARD', id: rewardId });
+    expect(deleted.ok).toBe(true);
+    expect(deleted.snapshot.appState.rewardUnpacks).toHaveLength(0);
+
+    // TOGGLE_KICK_WINDOW & UPDATE_STREAK_PREFS & KEEPER_STOP
+    const toggledOn = await engine.dispatchAction({ type: 'TOGGLE_KICK_WINDOW' });
+    expect(toggledOn.snapshot.status.isKickWindowVisible).toBe(true);
+    expect(mock.visibilityHistory).toContain(true);
+
+    const streakBad = await engine.dispatchAction({
+      type: 'UPDATE_STREAK_PREFS',
+      resetHourLocal: Number.NaN,
+    });
+    expect(streakBad.ok).toBe(false);
+
+    const streakOk = await engine.dispatchAction({
+      type: 'UPDATE_STREAK_PREFS',
+      resetHourLocal: 29,
+    });
+    expect(streakOk.ok).toBe(true);
+    expect(streakOk.snapshot.appState.streakState.resetHourLocal).toBe(23);
+
+    const stopped = await engine.dispatchAction({ type: 'KEEPER_STOP' });
+    expect(stopped.snapshot.appState.keeperConfig.enabled).toBe(false);
+    expect(mock.muteHistory[mock.muteHistory.length - 1]).toBe(true);
+  });
+
+  it('recovers gracefully from corrupt notifications.json and clears xpStagnationWarning when DOM % advances', async () => {
+    const dir = await makeTempDir();
+    await fs.writeFile(path.join(dir, 'notifications.json'), '{broken json!', 'utf8');
+    const sent: Array<{ title: string; body: string }> = [];
+    const notifier = createDesktopNotifier(dir, (title, body) => {
+      sent.push({ title, body });
+    });
+
+    const ok = await notifier.notifyOnce('recover-key', 'Recovered', 'Works cleanly', 10_000);
+    expect(ok).toBe(true);
+    expect(sent).toHaveLength(1);
+    const files = await fs.readdir(dir);
+    expect(files.some((f) => /^notifications\.json\.corrupt\.\d+$/.test(f))).toBe(true);
+
+    // DOM % advance clears xpStagnationWarning while preserving API XP fields
+    const dir2 = await makeTempDir();
+    const store = createFileStore(dir2);
+    const mock = createMockActions();
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+    const t0 = Date.parse('2026-11-28T19:00:00.000Z');
+
+    await engine.dispatchAction({ type: 'KEEPER_UPDATE_CONFIG', patch: { priorityChannels: ['xqc'] } }, t0);
+    await engine.dispatchAction({ type: 'KEEPER_START' }, t0);
+    await engine.handleApiTap(
+      '/api/v2/user/progress',
+      { username: 'nanuk007', level: 63, progress_xp: 3600, xp_to_next_level: 1200, total_xp: 50000 },
+      new Date(t0).toISOString(),
+      t0,
+    );
+    await engine.handleHeartbeat(makeHeartbeat({ currentTime: 10 }, t0), t0);
+    const stagnant = await engine.handleHeartbeat(
+      makeHeartbeat({ currentTime: 1510 }, t0 + 25 * 60_000),
+      t0 + 25 * 60_000,
+    );
+    expect(stagnant.status.xpStagnationWarning).toBe(true);
+
+    const clearedByDom = await engine.handleDomProfile(
+      { username: 'nanuk007', progressLine: '77% towards Lvl 64' },
+      new Date(t0 + 26 * 60_000).toISOString(),
+      t0 + 26 * 60_000,
+    );
+    expect(clearedByDom.status.xpStagnationWarning).toBe(false);
+    expect(clearedByDom.appState.profileProgress).toMatchObject({
+      source: 'api',
+      progressXp: 3600,
+      xpToNextLevel: 1200,
+      totalXp: 50000,
+      percentToNextLevel: 77,
+    });
+  });
+});
