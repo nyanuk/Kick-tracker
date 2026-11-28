@@ -71,3 +71,16 @@ export {
   computeStreakTimers,
   type StreakTimerSnapshot,
 } from './rewards/streakTimer.js';
+
+export {
+  resolveTargetChannel,
+  type ChannelLiveInfo,
+  type TargetResolution,
+} from './channels/priorityResolver.js';
+
+export {
+  MAX_HEARTBEAT_CREDIT_SECONDS,
+  recordWatchHeartbeat,
+  type HeartbeatCreditInput,
+  type WatchHeartbeatResult,
+} from './channels/channelLedger.js';
