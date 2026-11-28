@@ -84,3 +84,21 @@ export {
   type HeartbeatCreditInput,
   type WatchHeartbeatResult,
 } from './channels/channelLedger.js';
+
+export {
+  buildRewardDedupeKey,
+  upsertRewardUnpack,
+} from './parsers/dedupe.js';
+
+export {
+  sanitizeDebugPayload,
+  parseKickApiPayload,
+  type ParsedApiPayload,
+} from './parsers/apiPayloadParser.js';
+
+export {
+  parseDomProfileSnapshot,
+  parseDomRewardsModalSnapshot,
+  type DomProfileSnapshot,
+  type DomRewardsModalSnapshot,
+} from './parsers/domSnapshotParser.js';
