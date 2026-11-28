@@ -9,6 +9,7 @@ import {
 import type { ExtensionRuntimeMessage, TabCommandMessage } from '../src/shared/messages.js';
 import type { StorageAreaLike } from '../src/shared/storageClient.js';
 import {
+  WATCHDOG_STORAGE_KEY,
   applyRuntimeMessage,
   dispatchCycleNotifications,
   handlePlaybackHeartbeat,
@@ -24,8 +25,12 @@ import {
 } from '../src/background/notifier.js';
 import {
   createChromeKeeperActions,
+  executePollAlarmCycle,
   fetchChannelLiveMap,
+  reconcileKeeperStartup,
+  reconcileMissingKeeperTab,
 } from '../src/background/serviceWorker.js';
+import { STORAGE_KEY, createStorageClient } from '../src/shared/storageClient.js';
 
 interface MockActionsHandle {
   actions: KeeperActions;
@@ -1417,6 +1422,120 @@ describe('keeperEngine & notifier & serviceWorker', () => {
       expect(s.totalXp).toBeNull();
       expect(s.progressXp).toBeNull();
       expect(s.xpToNextLevel).toBeNull();
+    }
+  });
+
+  it('Important 4: reconciles stale keeperTabId/keeperWindowId and watchdog store on startup and missing-tab poll cycles', async () => {
+    const staleState = createDefaultAppState('2026-11-28T16:00:00.000Z');
+    staleState.keeperConfig.enabled = true;
+    staleState.keeperConfig.priorityChannels = ['xqc'];
+    staleState.keeperRuntime.keeperTabId = 42;
+    staleState.keeperRuntime.keeperWindowId = 99;
+    staleState.keeperRuntime.activeChannelSlug = 'xqc';
+    staleState.keeperRuntime.activeSource = 'priority';
+    staleState.keeperRuntime.playbackState = 'playing';
+    staleState.keeperRuntime.consecutiveReloads = 3;
+
+    const { area, store } = createMockStorageArea({
+      [STORAGE_KEY]: staleState,
+      [WATCHDOG_STORAGE_KEY]: {
+        tabs: { '42': { channelSlug: 'xqc', prevCurrentTime: 120, lastHeartbeatAtMs: 1000 } },
+        keeper: {
+          keeperTabId: 42,
+          channelSlug: 'xqc',
+          lastProgressAtMs: 1000,
+          stalledSinceMs: null,
+          softRecoverSentAtMs: null,
+          lastReloadAtMs: null,
+          preReloadCurrentTime: null,
+          awaitingFirstPostReloadTick: false,
+          healthySinceMs: null,
+          recoveryPausedUntilMs: null,
+          pauseNotified: false,
+        },
+      },
+    });
+
+    const originalChrome = (globalThis as { chrome?: unknown }).chrome;
+    (globalThis as { chrome?: unknown }).chrome = { storage: { local: area } };
+
+    try {
+      const storage = createStorageClient(area);
+      const afterStartup = await reconcileKeeperStartup(storage);
+
+      expect(afterStartup.keeperRuntime.keeperTabId).toBeNull();
+      expect(afterStartup.keeperRuntime.keeperWindowId).toBeNull();
+      expect(afterStartup.keeperRuntime.activeChannelSlug).toBeNull();
+      expect(afterStartup.keeperRuntime.activeSource).toBe('none');
+      expect(afterStartup.keeperRuntime.playbackState).toBe('idle');
+      expect(afterStartup.keeperRuntime.consecutiveReloads).toBe(0);
+
+      const persistedWatchdog = store[WATCHDOG_STORAGE_KEY] as {
+        tabs: Record<string, unknown>;
+        keeper: { keeperTabId: number | null };
+      };
+      expect(persistedWatchdog.keeper.keeperTabId).toBeNull();
+      expect(persistedWatchdog.tabs).toEqual({});
+
+      // Preserves playbackState: 'auth_blocked' on startup while still clearing stale tab/window IDs
+      const authBlockedState = createDefaultAppState('2026-11-28T16:00:00.000Z');
+      authBlockedState.keeperRuntime.keeperTabId = 77;
+      authBlockedState.keeperRuntime.keeperWindowId = 88;
+      authBlockedState.keeperRuntime.playbackState = 'auth_blocked';
+      const { area: authArea } = createMockStorageArea({ [STORAGE_KEY]: authBlockedState });
+      (globalThis as { chrome?: unknown }).chrome = { storage: { local: authArea } };
+      const authStorage = createStorageClient(authArea);
+      const afterAuthStartup = await reconcileKeeperStartup(authStorage);
+      expect(afterAuthStartup.keeperRuntime.keeperTabId).toBeNull();
+      expect(afterAuthStartup.keeperRuntime.keeperWindowId).toBeNull();
+      expect(afterAuthStartup.keeperRuntime.playbackState).toBe('auth_blocked');
+
+      // Missing-tab verification in poll cycle: if chrome.tabs.get throws for stale tabId 42,
+      // Keeper clears stale IDs and creates a fresh surface instead of calling updateTabUrl(42, ...)
+      const { area: pollArea } = createMockStorageArea({ [STORAGE_KEY]: staleState });
+      (globalThis as { chrome?: unknown }).chrome = { storage: { local: pollArea } };
+      const pollStorage = createStorageClient(pollArea);
+      const mock = createMockActions(555, 666);
+
+      const mockFetch = vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            slug: 'xqc',
+            livestream: { is_live: true, viewer_count: 50000 },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      ) as unknown as typeof fetch;
+
+      const missingGetTab = vi.fn(async () => {
+        throw new Error('No tab with id: 42');
+      });
+
+      const polled = await executePollAlarmCycle({
+        storage: pollStorage,
+        actions: mock.actions,
+        enqueue: (task) => task(),
+        getTab: missingGetTab,
+        fetchImpl: mockFetch,
+        nowMs: Date.parse('2026-11-28T17:00:00.000Z'),
+      });
+
+      expect(missingGetTab).toHaveBeenCalledWith(42);
+      expect(mock.updatedUrls).toHaveLength(0);
+      expect(mock.createdSurfaces).toHaveLength(1);
+      expect(mock.createdSurfaces[0]).toMatchObject({
+        mode: 'compact_window',
+        url: 'https://kick.com/xqc',
+      });
+      expect(polled.keeperRuntime.keeperTabId).toBe(555);
+      expect(polled.keeperRuntime.keeperWindowId).toBe(666);
+
+      // Existing tab is NOT cleared
+      const kept = await reconcileMissingKeeperTab(polled, async () => ({ id: 555 }));
+      expect(kept.keeperRuntime.keeperTabId).toBe(555);
+      expect(kept.keeperRuntime.keeperWindowId).toBe(666);
+    } finally {
+      (globalThis as { chrome?: unknown }).chrome = originalChrome;
     }
   });
 });

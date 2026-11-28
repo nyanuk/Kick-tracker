@@ -208,6 +208,48 @@ export function resetKeeperWatchdogState(): void {
 }
 
 /**
+ * Clear persisted and in-memory watchdog state across browser startup or reset.
+ */
+export async function clearPersistedWatchdogStore(): Promise<void> {
+  memoryWatchdogStore = createEmptyWatchdogStore();
+  const area = resolveWatchdogStorageArea();
+  if (!area) {
+    return;
+  }
+  await area.set({ [WATCHDOG_STORAGE_KEY]: createEmptyWatchdogStore() });
+}
+
+/**
+ * Clear ephemeral browser tab/window references and active playback state across browser restarts.
+ */
+export function clearEphemeralRuntimeState(state: AppState): AppState {
+  const rt = state.keeperRuntime;
+  const nextPlaybackState = rt.playbackState === 'auth_blocked' ? 'auth_blocked' : 'idle';
+  if (
+    rt.keeperTabId === null &&
+    rt.keeperWindowId === null &&
+    rt.activeChannelSlug === null &&
+    rt.activeSource === 'none' &&
+    rt.consecutiveReloads === 0 &&
+    rt.playbackState === nextPlaybackState
+  ) {
+    return state;
+  }
+  return {
+    ...state,
+    keeperRuntime: {
+      ...rt,
+      keeperTabId: null,
+      keeperWindowId: null,
+      activeChannelSlug: null,
+      activeSource: 'none',
+      playbackState: nextPlaybackState,
+      consecutiveReloads: 0,
+    },
+  };
+}
+
+/**
  * Remove closed tab metadata from persisted watchdog state when a browser tab closes.
  */
 export async function pruneClosedTabWatchdog(tabId: number): Promise<void> {
@@ -867,8 +909,10 @@ export async function runKeeperPollCycle(
 
   const normalizedPriority0 = normalizeSlug(nextState.keeperConfig.priorityChannels[0]);
   const prevPlaybackState = nextState.keeperRuntime.playbackState;
+  const needsSurfaceCreation =
+    resolution.targetSlug !== null && nextState.keeperRuntime.keeperTabId === null;
 
-  if (resolution.shouldNavigate && resolution.targetSlug) {
+  if ((resolution.shouldNavigate || needsSurfaceCreation) && resolution.targetSlug) {
     const targetUrl = `https://kick.com/${resolution.targetSlug}`;
     let tabId = nextState.keeperRuntime.keeperTabId;
     let windowId = nextState.keeperRuntime.keeperWindowId;

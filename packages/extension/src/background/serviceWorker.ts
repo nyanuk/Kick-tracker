@@ -5,9 +5,11 @@ import {
   type ChannelLiveInfo,
 } from '@kick-tracker/core';
 import type { ExtensionRuntimeMessage, ExtensionRuntimeResponse } from '../shared/messages.js';
-import { storageClient, type StorageAreaLike } from '../shared/storageClient.js';
+import { storageClient, type StorageAreaLike, type StorageClient } from '../shared/storageClient.js';
 import {
   applyRuntimeMessage,
+  clearEphemeralRuntimeState,
+  clearPersistedWatchdogStore,
   dispatchCycleNotifications,
   pruneClosedTabWatchdog,
   runKeeperPollCycle,
@@ -361,6 +363,99 @@ function isExtensionRuntimeMessage(value: unknown): value is ExtensionRuntimeMes
   return typeof type === 'string' && type.length > 0;
 }
 
+/**
+ * Reconcile persisted AppState and watchdog tracking on browser startup by
+ * clearing stale tab/window references and resetting non-auth playback state.
+ */
+export async function reconcileKeeperStartup(storage: StorageClient = storageClient): Promise<AppState> {
+  await clearPersistedWatchdogStore();
+  return storage.updateState((prev) => clearEphemeralRuntimeState(prev));
+}
+
+/**
+ * Verify that an existing `keeperTabId` still exists in Chrome; if missing or
+ * unreadable, clear ephemeral tab/window references so Keeper opens a fresh surface.
+ */
+export async function reconcileMissingKeeperTab(
+  state: AppState,
+  getTab: ((tabId: number) => Promise<unknown>) | undefined =
+    typeof globalThis.chrome?.tabs?.get === 'function'
+      ? (tabId) => chrome.tabs.get(tabId)
+      : undefined,
+): Promise<AppState> {
+  const tabId = state.keeperRuntime.keeperTabId;
+  if (tabId === null || !getTab) {
+    return state;
+  }
+
+  try {
+    const tab = await getTab(tabId);
+    if (tab !== undefined && tab !== null) {
+      return state;
+    }
+  } catch {
+    // Tab is missing or closed; fall through to clear stale runtime references.
+  }
+
+  await pruneClosedTabWatchdog(tabId);
+  return clearEphemeralRuntimeState(state);
+}
+
+/**
+ * Execute one background Keeper poll cycle with live status fetch, missing-tab
+ * reconciliation, channel resolution, and cycle notifications.
+ */
+export async function executePollAlarmCycle(deps: {
+  storage: StorageClient;
+  actions: KeeperActions;
+  enqueue: <T>(task: () => Promise<T>) => Promise<T>;
+  getTab?: (tabId: number) => Promise<unknown>;
+  fetchImpl?: typeof fetch;
+  nowMs?: number;
+}): Promise<AppState> {
+  const nowMs = deps.nowMs ?? Date.now();
+  const initialState = await deps.storage.loadState();
+  let liveMap: Record<string, ChannelLiveInfo> = {};
+
+  if (
+    initialState.keeperConfig.enabled &&
+    initialState.keeperRuntime.playbackState !== 'auth_blocked'
+  ) {
+    const cached = await readCachedLiveMap(nowMs);
+    liveMap = await fetchChannelLiveMap(
+      initialState,
+      cached,
+      deps.fetchImpl ?? globalThis.fetch,
+      nowMs,
+    );
+    await mergeIntoCachedLiveMap(liveMap, nowMs);
+  }
+
+  const finalState = await deps.enqueue(async () => {
+    const loaded = await deps.storage.loadState();
+    const reconciled = await reconcileMissingKeeperTab(loaded, deps.getTab);
+    if (!reconciled.keeperConfig.enabled) {
+      if (reconciled !== loaded) {
+        await deps.storage.updateState(() => reconciled);
+      }
+      return reconciled;
+    }
+    const next = await runKeeperPollCycle(
+      reconciled,
+      liveMap,
+      deps.nowMs ?? Date.now(),
+      deps.actions,
+    );
+    if (next !== loaded) {
+      await deps.storage.updateState(() => next);
+    }
+    return next;
+  });
+
+  await dispatchCycleNotifications(finalState, deps.nowMs ?? Date.now());
+  return finalState;
+}
+
 let serviceWorkerInitialized = false;
 
 /**
@@ -409,32 +504,11 @@ export function initServiceWorker(): void {
   }
 
   async function runPollAlarmCycle(): Promise<void> {
-    const nowMs = Date.now();
-    const initialState = await storageClient.loadState();
-    let liveMap: Record<string, ChannelLiveInfo> = {};
-
-    if (
-      initialState.keeperConfig.enabled &&
-      initialState.keeperRuntime.playbackState !== 'auth_blocked'
-    ) {
-      const cached = await readCachedLiveMap(nowMs);
-      liveMap = await fetchChannelLiveMap(initialState, cached, globalThis.fetch, nowMs);
-      await mergeIntoCachedLiveMap(liveMap, nowMs);
-    }
-
-    const finalState = await enqueueBackgroundTask(async () => {
-      const latest = await storageClient.loadState();
-      if (!latest.keeperConfig.enabled) {
-        return latest;
-      }
-      const next = await runKeeperPollCycle(latest, liveMap, Date.now(), actions);
-      if (next !== latest) {
-        await storageClient.updateState(() => next);
-      }
-      return next;
+    await executePollAlarmCycle({
+      storage: storageClient,
+      actions,
+      enqueue: enqueueBackgroundTask,
     });
-
-    await dispatchCycleNotifications(finalState, Date.now());
   }
 
   chrome.runtime.onInstalled?.addListener(() => {
@@ -443,6 +517,7 @@ export function initServiceWorker(): void {
 
   chrome.runtime.onStartup?.addListener(() => {
     void ensureAlarms().catch(() => {});
+    void enqueueBackgroundTask(() => reconcileKeeperStartup(storageClient)).catch(() => {});
   });
 
   chrome.alarms?.onAlarm?.addListener((alarm) => {
@@ -450,9 +525,10 @@ export function initServiceWorker(): void {
       void runPollAlarmCycle().catch(() => {});
     } else if (alarm.name === ALARM_WATCHDOG_CHECK) {
       void enqueueBackgroundTask(async () => {
-        const latest = await storageClient.loadState();
-        const next = await runWatchdogCheck(latest, Date.now(), actions);
-        if (next !== latest) {
+        const loaded = await storageClient.loadState();
+        const reconciled = await reconcileMissingKeeperTab(loaded);
+        const next = await runWatchdogCheck(reconciled, Date.now(), actions);
+        if (next !== loaded) {
           await storageClient.updateState(() => next);
         }
       }).catch(() => {});
