@@ -8,6 +8,7 @@ import {
   ipcMain,
   Notification,
   type IpcMainEvent,
+  type IpcMainInvokeEvent,
 } from 'electron';
 import {
   exportChannelsToCsv,
@@ -229,46 +230,66 @@ if (!gotSingleInstanceLock) {
       tray.destroy();
     });
 
-    // Dashboard IPC handlers
-    ipcMain.handle(IPC_CHANNELS.GET_SNAPSHOT, async (): Promise<DesktopStateSnapshot> => {
-      return engine.getSnapshot();
-    });
+    // Dashboard IPC handlers (strictly verified against dashboard webContents id)
+    const assertFromDashboard = (event: IpcMainInvokeEvent): void => {
+      if (
+        !dashboardWindow ||
+        dashboardWindow.isDestroyed() ||
+        event.sender.id !== dashboardWindow.webContents.id
+      ) {
+        throw new Error('Unauthorized IPC sender');
+      }
+    };
+
+    ipcMain.handle(
+      IPC_CHANNELS.GET_SNAPSHOT,
+      async (event): Promise<DesktopStateSnapshot> => {
+        assertFromDashboard(event);
+        return engine.getSnapshot();
+      },
+    );
 
     ipcMain.handle(
       IPC_CHANNELS.DISPATCH_ACTION,
-      async (_event, action: DesktopRendererAction): Promise<DesktopActionResult> => {
+      async (event, action: DesktopRendererAction): Promise<DesktopActionResult> => {
+        assertFromDashboard(event);
         return dispatchAndPublish(action);
       },
     );
 
-    ipcMain.handle(IPC_CHANNELS.EXPORT_JSON_DIALOG, async (): Promise<DesktopDialogResult> => {
-      try {
-        const state = await store.loadAppState();
-        const opts: Electron.SaveDialogOptions = {
-          title: 'Export Kick Tracker Backup (JSON)',
-          defaultPath: `kick-tracker-backup-${formatDateStamp()}.json`,
-          filters: [{ name: 'JSON Backup', extensions: ['json'] }],
-        };
-        const saveResult =
-          dashboardWindow && !dashboardWindow.isDestroyed()
-            ? await dialog.showSaveDialog(dashboardWindow, opts)
-            : await dialog.showSaveDialog(opts);
-        if (saveResult.canceled || !saveResult.filePath) {
-          return { ok: true, canceled: true };
+    ipcMain.handle(
+      IPC_CHANNELS.EXPORT_JSON_DIALOG,
+      async (event): Promise<DesktopDialogResult> => {
+        assertFromDashboard(event);
+        try {
+          const state = await store.loadAppState();
+          const opts: Electron.SaveDialogOptions = {
+            title: 'Export Kick Tracker Backup (JSON)',
+            defaultPath: `kick-tracker-backup-${formatDateStamp()}.json`,
+            filters: [{ name: 'JSON Backup', extensions: ['json'] }],
+          };
+          const saveResult =
+            dashboardWindow && !dashboardWindow.isDestroyed()
+              ? await dialog.showSaveDialog(dashboardWindow, opts)
+              : await dialog.showSaveDialog(opts);
+          if (saveResult.canceled || !saveResult.filePath) {
+            return { ok: true, canceled: true };
+          }
+          await fs.writeFile(saveResult.filePath, exportStateToJson(state), 'utf8');
+          return { ok: true, filePath: saveResult.filePath };
+        } catch (err) {
+          return {
+            ok: false,
+            error: err instanceof Error ? err.message : 'Failed to export JSON backup.',
+          };
         }
-        await fs.writeFile(saveResult.filePath, exportStateToJson(state), 'utf8');
-        return { ok: true, filePath: saveResult.filePath };
-      } catch (err) {
-        return {
-          ok: false,
-          error: err instanceof Error ? err.message : 'Failed to export JSON backup.',
-        };
-      }
-    });
+      },
+    );
 
     ipcMain.handle(
       IPC_CHANNELS.IMPORT_JSON_DIALOG,
-      async (_event, mode: 'replace' | 'merge'): Promise<DesktopImportDialogResult> => {
+      async (event, mode: 'replace' | 'merge'): Promise<DesktopImportDialogResult> => {
+        assertFromDashboard(event);
         try {
           if (mode !== 'replace' && mode !== 'merge') {
             return { ok: false, error: 'Invalid import mode.' };
@@ -304,7 +325,8 @@ if (!gotSingleInstanceLock) {
 
     ipcMain.handle(
       IPC_CHANNELS.EXPORT_CSV_DIALOG,
-      async (_event, kind: 'rewards' | 'channels'): Promise<DesktopDialogResult> => {
+      async (event, kind: 'rewards' | 'channels'): Promise<DesktopDialogResult> => {
+        assertFromDashboard(event);
         try {
           if (kind !== 'rewards' && kind !== 'channels') {
             return { ok: false, error: 'Invalid CSV export kind.' };

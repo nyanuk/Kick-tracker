@@ -12,22 +12,47 @@ import {
 import type { DesktopConfig } from '../shared/desktopConfig.js';
 import { WORKER_IPC_CHANNELS } from '../shared/workerIpc.js';
 import type { DesktopKeeperActions, DesktopWorkerCommand } from './desktopKeeper.js';
-import { installResourceFilter } from './resourceFilter.js';
+import { installResourceFilter, type ResourceFilterSession } from './resourceFilter.js';
 
 export const KICK_WORKER_PARTITION = 'persist:kick';
+const DEFAULT_KICK_URL = 'https://kick.com/';
 const CHANNEL_FETCH_TIMEOUT_MS = 8_000;
 
 export interface WorkerWebContentsLike {
   setAudioMuted(muted: boolean): void;
   send?(channel: string, ...args: unknown[]): void;
   setFrameRate?(fps: number): void;
-  on?(event: string, listener: (...args: unknown[]) => void): void;
+  on?(event: string, listener: (...args: any[]) => void): void;
   isDestroyed?(): boolean;
 }
 
 export interface WorkerWindowLike {
   webContents: WorkerWebContentsLike;
   isDestroyed?(): boolean;
+}
+
+export interface WorkerManagedWebContents {
+  id: number;
+  setAudioMuted(muted: boolean): void;
+  send(channel: string, ...args: unknown[]): void;
+  setFrameRate(fps: number): void;
+  reload(): void;
+  getURL(): string;
+  getOSProcessId(): number;
+  isDestroyed(): boolean;
+  setWindowOpenHandler(handler: (details: { url: string }) => { action: 'deny' | 'allow' }): void;
+  on(event: string, listener: (...args: any[]) => void): unknown;
+}
+
+export interface WorkerManagedWindow {
+  webContents: WorkerManagedWebContents;
+  isDestroyed(): boolean;
+  show(): void;
+  focus(): void;
+  hide(): void;
+  destroy(): void;
+  loadURL(url: string): Promise<void>;
+  on(event: string, listener: (...args: any[]) => void): unknown;
 }
 
 const ALLOWED_EXACT_OR_SUBDOMAINS: readonly string[] = [
@@ -274,12 +299,20 @@ export async function fetchChannelLiveMap(
   return liveMap;
 }
 
+function isBlankOrEmptyUrl(url: string | null | undefined): boolean {
+  if (typeof url !== 'string') return true;
+  const trimmed = url.trim();
+  return trimmed.length === 0 || trimmed === 'about:blank';
+}
+
 export interface KickWorkerManagerOptions {
   preloadPath: string;
   initialConfig: DesktopConfig;
   notify: (key: string, title: string, message: string) => Promise<void>;
   onUserClosedPreview?: () => void;
   isAppQuitting: () => boolean;
+  createWindow?: (options: BrowserWindowConstructorOptions) => WorkerManagedWindow;
+  getSession?: () => ResourceFilterSession;
 }
 
 export interface KickWorkerManager {
@@ -299,14 +332,20 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
   let config: DesktopConfig = options.initialConfig;
   let isVisible = false;
   let allowPreviewUnmute = false;
-  let workerWindow: BrowserWindow | null = null;
+  let workerWindow: WorkerManagedWindow | null = null;
   let filterInstalled = false;
   let currentUrl: string | null = null;
+
+  const createWindowImpl =
+    options.createWindow ??
+    ((opts: BrowserWindowConstructorOptions): WorkerManagedWindow => new BrowserWindow(opts));
+  const getSessionImpl =
+    options.getSession ?? ((): ResourceFilterSession => session.fromPartition(KICK_WORKER_PARTITION));
 
   function ensureFilterInstalled(): void {
     if (filterInstalled) return;
     filterInstalled = true;
-    const kickSession = session.fromPartition(KICK_WORKER_PARTITION);
+    const kickSession = getSessionImpl();
     installResourceFilter(kickSession, () => ({
       config,
       isKickWindowVisible: isVisible,
@@ -323,13 +362,13 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     );
   }
 
-  function ensureWorkerWindow(): BrowserWindow {
+  function ensureWorkerWindow(): WorkerManagedWindow {
     if (workerWindow && !workerWindow.isDestroyed()) {
       return workerWindow;
     }
 
     ensureFilterInstalled();
-    const win = new BrowserWindow(buildKickWorkerWindowOptions(config, options.preloadPath));
+    const win = createWindowImpl(buildKickWorkerWindowOptions(config, options.preloadPath));
     workerWindow = win;
 
     if (config.workerMode === 'offscreen_1fps') {
@@ -339,7 +378,7 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
       });
     }
 
-    win.webContents.on('will-navigate', (event, url) => {
+    win.webContents.on('will-navigate', (event: Electron.Event, url: string) => {
       if (!isAllowedKickNavigationUrl(url)) {
         event.preventDefault();
       }
@@ -355,7 +394,7 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
       applyEnforcement();
     });
 
-    win.on('close', (event) => {
+    win.on('close', (event: Electron.Event) => {
       if (options.isAppQuitting()) {
         return;
       }
@@ -422,6 +461,16 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
         if (visible) {
           win.show();
           win.focus();
+          const loadedUrl = win.webContents.getURL();
+          if (isBlankOrEmptyUrl(currentUrl) || isBlankOrEmptyUrl(loadedUrl)) {
+            const targetUrl =
+              currentUrl && !isBlankOrEmptyUrl(currentUrl) && isAllowedKickNavigationUrl(currentUrl)
+                ? currentUrl
+                : DEFAULT_KICK_URL;
+            currentUrl = targetUrl;
+            applyEnforcement();
+            await win.loadURL(targetUrl);
+          }
         } else {
           win.hide();
         }
@@ -462,15 +511,28 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
 
       if (modeChanged && workerWindow && !workerWindow.isDestroyed()) {
         const prev = workerWindow;
+        const prevLoadedUrl = prev.webContents.getURL();
+        if (!isBlankOrEmptyUrl(prevLoadedUrl) && isAllowedKickNavigationUrl(prevLoadedUrl)) {
+          currentUrl = prevLoadedUrl;
+        }
         workerWindow = null;
         prev.destroy();
 
-        if (currentUrl && isAllowedKickNavigationUrl(currentUrl)) {
+        const hasValidUrl =
+          currentUrl !== null &&
+          !isBlankOrEmptyUrl(currentUrl) &&
+          isAllowedKickNavigationUrl(currentUrl);
+
+        if (hasValidUrl || isVisible) {
+          const targetUrl = hasValidUrl ? currentUrl! : DEFAULT_KICK_URL;
+          currentUrl = targetUrl;
           const recreated = ensureWorkerWindow();
           if (isVisible) {
             recreated.show();
+            recreated.focus();
           }
-          await recreated.loadURL(currentUrl);
+          applyEnforcement();
+          await recreated.loadURL(targetUrl);
           applyEnforcement();
         }
         return;

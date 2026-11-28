@@ -5,10 +5,13 @@ import { WORKER_IPC_CHANNELS } from '../src/shared/workerIpc.js';
 import { shouldBlockWorkerRequest } from '../src/main/resourceFilter.js';
 import {
   buildKickWorkerWindowOptions,
+  createKickWorkerManager,
   enforceWorkerAudioAndFilterState,
   isAllowedKickNavigationUrl,
+  type WorkerManagedWindow,
   type WorkerWindowLike,
 } from '../src/main/kickWorker.js';
+import type { ResourceFilterSession } from '../src/main/resourceFilter.js';
 import { buildTrayTooltip } from '../src/main/tray.js';
 
 function createMockWorkerWindow(): {
@@ -251,5 +254,133 @@ describe('buildTrayTooltip', () => {
       },
     };
     expect(buildTrayTooltip(authBlockedState)).toBe('Kick Tracker • Auth Needed');
+  });
+});
+
+describe('createKickWorkerManager', () => {
+  function createFakeWindowHarness() {
+    const createdWindows: Array<{
+      win: WorkerManagedWindow;
+      loadedUrls: string[];
+      muteCalls: boolean[];
+      showCount: number;
+      hideCount: number;
+      destroyCount: number;
+      setUrl: (url: string) => void;
+    }> = [];
+
+    const createWindow = () => {
+      let currentLoadedUrl = 'about:blank';
+      let destroyed = false;
+      const loadedUrls: string[] = [];
+      const muteCalls: boolean[] = [];
+
+      const entry = {
+        loadedUrls,
+        muteCalls,
+        showCount: 0,
+        hideCount: 0,
+        destroyCount: 0,
+        setUrl(url: string) {
+          currentLoadedUrl = url;
+        },
+        win: null as unknown as WorkerManagedWindow,
+      };
+
+      const win: WorkerManagedWindow = {
+        isDestroyed: () => destroyed,
+        show: () => {
+          entry.showCount += 1;
+        },
+        focus: () => {},
+        hide: () => {
+          entry.hideCount += 1;
+        },
+        destroy: () => {
+          destroyed = true;
+          entry.destroyCount += 1;
+        },
+        loadURL: async (url: string) => {
+          currentLoadedUrl = url;
+          loadedUrls.push(url);
+        },
+        on: () => win,
+        webContents: {
+          id: createdWindows.length + 10,
+          isDestroyed: () => destroyed,
+          getURL: () => currentLoadedUrl,
+          getOSProcessId: () => 1234,
+          reload: () => {},
+          setAudioMuted: (muted: boolean) => {
+            muteCalls.push(muted);
+          },
+          send: () => {},
+          setFrameRate: () => {},
+          setWindowOpenHandler: () => {},
+          on: () => win.webContents,
+        },
+      };
+
+      entry.win = win;
+      createdWindows.push(entry);
+      return win;
+    };
+
+    const fakeSession: ResourceFilterSession = {
+      webRequest: {
+        onBeforeRequest: () => {},
+      },
+    };
+
+    return { createdWindows, createWindow, getSession: () => fakeSession };
+  }
+
+  it('loads https://kick.com/ when setKickWindowVisible(true) is called before any URL is loaded', async () => {
+    const harness = createFakeWindowHarness();
+    const manager = createKickWorkerManager({
+      preloadPath: 'kickPreload.cjs',
+      initialConfig: createDefaultDesktopConfig(),
+      notify: async () => {},
+      isAppQuitting: () => false,
+      createWindow: harness.createWindow,
+      getSession: harness.getSession,
+    });
+
+    await manager.actions.setKickWindowVisible?.(true);
+
+    expect(harness.createdWindows).toHaveLength(1);
+    expect(harness.createdWindows[0].showCount).toBe(1);
+    expect(harness.createdWindows[0].loadedUrls).toEqual(['https://kick.com/']);
+
+    // Re-hiding and re-showing after Kick.com is already loaded does not needlessly reload
+    await manager.actions.setKickWindowVisible?.(false);
+    await manager.actions.setKickWindowVisible?.(true);
+    expect(harness.createdWindows[0].loadedUrls).toEqual(['https://kick.com/']);
+  });
+
+  it('preserves active webContents URL and visibility across workerMode switches', async () => {
+    const harness = createFakeWindowHarness();
+    const manager = createKickWorkerManager({
+      preloadPath: 'kickPreload.cjs',
+      initialConfig: createDefaultDesktopConfig(),
+      notify: async () => {},
+      isAppQuitting: () => false,
+      createWindow: harness.createWindow,
+      getSession: harness.getSession,
+    });
+
+    await manager.actions.setKickWindowVisible?.(true);
+    // Simulate user navigating to login/channel manually inside the preview window
+    harness.createdWindows[0].setUrl('https://kick.com/login');
+
+    await manager.syncDesktopConfig({
+      ...createDefaultDesktopConfig(),
+      workerMode: 'offscreen_1fps',
+    });
+
+    expect(harness.createdWindows).toHaveLength(2);
+    expect(harness.createdWindows[0].destroyCount).toBe(1);
+    expect(harness.createdWindows[1].showCount).toBe(1);
+    expect(harness.createdWindows[1].loadedUrls).toEqual(['https://kick.com/login']);
   });
 });
