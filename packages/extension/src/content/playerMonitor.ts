@@ -7,18 +7,23 @@ const AUTO_CLAIM_MAX_DELAY_MS = 45_000;
 const ECO_QUALITY_RETRY_DELAY_MS = 1500;
 const ECO_QUALITY_MAX_RETRIES = 2;
 
-const NON_CHANNEL_ROOT_SEGMENTS = new Set([
+export const NON_CHANNEL_ROOT_SEGMENTS = new Set([
   'browse',
   'categories',
   'category',
   'dashboard',
+  'creator-dashboard',
   'login',
   'register',
   'signup',
   'sign-up',
+  'signin',
+  'sign-in',
   'auth',
   'oauth',
   'sso',
+  'challenge',
+  'verify',
   'settings',
   'account',
   'profile',
@@ -42,6 +47,15 @@ const NON_CHANNEL_ROOT_SEGMENTS = new Set([
   'creators',
   'partner',
   'verification',
+  'rewards',
+  'drops',
+  'collectibles',
+  'achievements',
+  'badges',
+  'store',
+  'shop',
+  'leaderboard',
+  'events',
   'api',
   'assets',
   'cdn-cgi',
@@ -50,6 +64,7 @@ const NON_CHANNEL_ROOT_SEGMENTS = new Set([
   'video',
   'videos',
   'watch',
+  'stream',
   'notifications',
   'messages',
   'logout',
@@ -67,18 +82,34 @@ const LOGIN_WALL_TEXT_RE =
 const UNEXPECTED_VERIFICATION_DIALOG_RE =
   /\b(?:captcha|verify you are human|security (?:check|verification)|verification required|confirm you(?:'| a)re human|bot check|something went wrong|error occurred|failed to claim|account suspended)\b/i;
 
-function sleep(ms: number): Promise<void> {
-  if (ms <= 0) return Promise.resolve();
-  return new Promise((resolve) => setTimeout(resolve, ms));
+const LIVE_BADGE_TESTID_RE = /^(?:live|stream[-_]?live(?:[-_]?(?:badge|indicator|pill|status|tag))?|live[-_]?(?:badge|indicator|pill|status|tag))$/i;
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    };
+    const onAbort = () => {
+      clearTimeout(timer);
+      finish();
+    };
+    const timer = setTimeout(finish, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 function getCurrentUrl(doc: Document): string {
   return doc.location?.href ?? (typeof window !== 'undefined' ? window.location.href : 'https://kick.com/');
 }
 
-function queryAll(doc: Document, selector: string): Element[] {
+function queryAll(root: Pick<Document, 'querySelectorAll'> | Element, selector: string): Element[] {
   try {
-    return Array.from(doc.querySelectorAll?.(selector) ?? []);
+    return Array.from(root.querySelectorAll?.(selector) ?? []);
   } catch {
     return [];
   }
@@ -111,6 +142,65 @@ function hasTurnstileOrChallengeDom(doc: Document): boolean {
     }
   }
   return false;
+}
+
+function isInsideChatContainer(el: Element): boolean {
+  let current: Element | null = el;
+  for (let depth = 0; depth < 8 && current; depth++) {
+    const testId = (current.getAttribute('data-testid') ?? '').toLowerCase();
+    const id = (current.getAttribute('id') ?? '').toLowerCase();
+    const cls = (current.getAttribute('class') ?? '').toLowerCase();
+    if (
+      testId.includes('chat') ||
+      id.includes('chatroom') ||
+      cls.includes('chatroom')
+    ) {
+      return true;
+    }
+    current = current.parentElement;
+  }
+  return false;
+}
+
+function isInsideHeaderOrNav(el: Element): boolean {
+  let current: Element | null = el;
+  for (let depth = 0; depth < 8 && current; depth++) {
+    const tag = current.tagName.toLowerCase();
+    const role = (current.getAttribute('role') ?? '').toLowerCase();
+    const testId = (current.getAttribute('data-testid') ?? '').toLowerCase();
+    if (
+      tag === 'header' ||
+      tag === 'nav' ||
+      role === 'navigation' ||
+      testId.includes('header') ||
+      testId.includes('navbar') ||
+      testId.includes('sidebar')
+    ) {
+      return true;
+    }
+    current = current.parentElement;
+  }
+  return false;
+}
+
+function getChallengeCheckBodyText(doc: Document, videoExists: boolean): string {
+  // When a video element is mounted, avoid scanning live chat messages for
+  // challenge keywords like "cloudflare" or "just a moment"; inspect only dialogs.
+  if (videoExists) {
+    return queryAll(doc, '[role="dialog"], [aria-modal="true"]')
+      .map((dialog) => dialog.textContent ?? '')
+      .join(' ');
+  }
+  return doc.body?.textContent ?? '';
+}
+
+function isDocAuthOrChallenge(doc: Document, url: string, videoExists: boolean): boolean {
+  return detectAuthOrChallengePage(
+    url,
+    doc.title ?? '',
+    getChallengeCheckBodyText(doc, videoExists),
+    hasTurnstileOrChallengeDom(doc),
+  );
 }
 
 /**
@@ -169,6 +259,26 @@ export function detectAuthOrChallengePage(
   return false;
 }
 
+function findPlayerLiveIndicator(doc: Document): Element | null {
+  const direct = doc.querySelector?.(
+    '[data-is-live="true"], [data-testid="live-indicator"], [data-testid="live-badge"], [data-testid="stream-live-badge"], .live-indicator, .live-badge, [class*="live-indicator"], [class*="live-badge"], [aria-label="LIVE"], [aria-label="Live"]',
+  );
+  if (direct && !isInsideChatContainer(direct)) {
+    return direct;
+  }
+
+  for (const el of queryAll(doc, '[data-testid*="live"]')) {
+    if (isInsideChatContainer(el)) continue;
+    const testId = (el.getAttribute('data-testid') ?? '').trim();
+    if (!testId || /chat/i.test(testId)) continue;
+    if (LIVE_BADGE_TESTID_RE.test(testId)) {
+      return el;
+    }
+  }
+
+  return null;
+}
+
 /**
  * Read current video playback metrics, channel slug, live flag, and auth/challenge
  * status from the page DOM.
@@ -178,15 +288,6 @@ export function readVideoHeartbeat(
   url: string,
 ): Omit<PlaybackHeartbeat, 'at'> {
   const channelSlug = extractChannelSlugFromUrl(url);
-  const title = doc.title ?? '';
-  const bodyText = doc.body?.textContent ?? '';
-  const isAuthOrChallengePage = detectAuthOrChallengePage(
-    url,
-    title,
-    bodyText,
-    hasTurnstileOrChallengeDom(doc),
-  );
-
   const video = doc.querySelector?.('video') as HTMLVideoElement | null;
   const videoExists = Boolean(video);
   const paused = video ? Boolean(video.paused) : true;
@@ -199,14 +300,15 @@ export function readVideoHeartbeat(
       ? video.readyState
       : 0;
 
+  const isAuthOrChallengePage = isDocAuthOrChallenge(doc, url, videoExists);
+  const isVodOrClipUrl = /\/(?:videos?|clips?)\b/i.test(url);
+
   let isLive = false;
-  if (channelSlug !== null && !isAuthOrChallengePage) {
+  if (channelSlug !== null && !isAuthOrChallengePage && !isVodOrClipUrl) {
     const offlineEl = doc.querySelector?.(
       '[data-testid*="offline"], [data-is-live="false"]',
     );
-    const liveEl = doc.querySelector?.(
-      '[data-testid*="live"], [data-is-live="true"], .live-indicator, .live-badge, [class*="live-indicator"], [class*="live-badge"], [aria-label="LIVE"], [aria-label="Live"]',
-    );
+    const liveEl = findPlayerLiveIndicator(doc);
     if (offlineEl) {
       isLive = false;
     } else if (liveEl && !/\boffline\b/i.test(liveEl.textContent ?? '')) {
@@ -215,8 +317,7 @@ export function readVideoHeartbeat(
       videoExists &&
       !paused &&
       readyState >= 2 &&
-      !/\/(?:videos?|clips?)\b/i.test(url) &&
-      !/\b(?:is currently offline|stream is offline)\b/i.test(bodyText)
+      !/\b(?:is currently offline|stream is offline)\b/i.test(doc.body?.textContent ?? '')
     ) {
       isLive = true;
     }
@@ -231,6 +332,40 @@ export function readVideoHeartbeat(
     isLive,
     isAuthOrChallengePage,
   };
+}
+
+function findPlayerContainer(doc: Document): Element | null {
+  const video = doc.querySelector?.('video');
+  if (!video) return null;
+
+  const docBody = doc.body ?? doc.documentElement;
+  let current: Element | null = video.parentElement;
+  let fallbackContainer: Element | null = null;
+
+  for (let depth = 0; depth < 6 && current && current !== docBody; depth++) {
+    if (isInsideHeaderOrNav(current)) break;
+    const hint = [
+      current.getAttribute('data-testid') ?? '',
+      current.getAttribute('id') ?? '',
+      current.getAttribute('class') ?? '',
+    ]
+      .join(' ')
+      .toLowerCase();
+
+    if (
+      hint.includes('player') ||
+      hint.includes('video-wrapper') ||
+      hint.includes('vjs') ||
+      hint.includes('plyr') ||
+      hint.includes('shaka')
+    ) {
+      return current;
+    }
+    fallbackContainer = current;
+    current = current.parentElement;
+  }
+
+  return fallbackContainer;
 }
 
 function findLowestQualityOption(doc: Document): Element | null {
@@ -249,26 +384,56 @@ function findLowestQualityOption(doc: Document): Element | null {
   return candidates[0]?.el ?? null;
 }
 
+function scoreQualityButton(el: Element, insidePlayerContainer: boolean): number {
+  if (isElementDisabled(el) || isInsideHeaderOrNav(el)) {
+    return 0;
+  }
+  const ariaLabel = el.getAttribute('aria-label') ?? '';
+  const testId = el.getAttribute('data-testid') ?? '';
+  const text = el.textContent ?? '';
+  const combined = `${ariaLabel} ${testId} ${text}`.trim();
+
+  if (/\b(?:video\s+quality|quality)\b/i.test(combined)) {
+    return insidePlayerContainer ? 4 : 3;
+  }
+
+  if (/\bsettings\b/i.test(combined)) {
+    if (insidePlayerContainer) return 2;
+    if (/\b(?:player|video)\b/i.test(`${ariaLabel} ${testId}`)) return 1;
+  }
+
+  return 0;
+}
+
 function findQualityTriggerButton(doc: Document): Element | null {
+  const playerContainer = findPlayerContainer(doc);
+  let bestEl: Element | null = null;
+  let bestScore = 0;
+
+  if (playerContainer) {
+    for (const el of queryAll(playerContainer, 'button, [role="button"]')) {
+      const score = scoreQualityButton(el, true);
+      if (score > bestScore) {
+        bestScore = score;
+        bestEl = el;
+      }
+    }
+    if (bestEl) return bestEl;
+  }
+
   for (const el of queryAll(doc, 'button, [role="button"]')) {
-    if (isElementDisabled(el)) continue;
-    const combined = [
-      el.getAttribute('aria-label') ?? '',
-      el.getAttribute('data-testid') ?? '',
-      el.textContent ?? '',
-    ]
-      .join(' ')
-      .trim();
-    if (/\b(?:video\s+quality|quality|settings)\b/i.test(combined)) {
-      return el;
+    const score = scoreQualityButton(el, false);
+    if (score > bestScore) {
+      bestScore = score;
+      bestEl = el;
     }
   }
-  return null;
+  return bestEl;
 }
 
 function findQualitySubmenuRow(doc: Document): Element | null {
   for (const el of queryAll(doc, 'button, [role="menuitem"], [role="button"], li')) {
-    if (isElementDisabled(el)) continue;
+    if (isElementDisabled(el) || isInsideHeaderOrNav(el)) continue;
     const label = (el.textContent ?? '').trim();
     if (/^quality\b/i.test(label)) {
       return el;
@@ -286,7 +451,13 @@ export async function applyEcoLowestQuality(
   retryDelayMs = ECO_QUALITY_RETRY_DELAY_MS,
 ): Promise<boolean> {
   try {
+    const url = getCurrentUrl(doc);
     for (let attempt = 0; attempt <= ECO_QUALITY_MAX_RETRIES; attempt++) {
+      const videoExists = Boolean(doc.querySelector?.('video'));
+      if (isDocAuthOrChallenge(doc, url, videoExists)) {
+        return false;
+      }
+
       let lowest = findLowestQualityOption(doc);
 
       if (!lowest) {
@@ -328,9 +499,8 @@ export async function applyEcoLowestQuality(
 
 function detectAutoClaimAbortReason(doc: Document): string | null {
   const url = getCurrentUrl(doc);
-  const title = doc.title ?? '';
-  const bodyText = doc.body?.textContent ?? '';
-  if (detectAuthOrChallengePage(url, title, bodyText, hasTurnstileOrChallengeDom(doc))) {
+  const videoExists = Boolean(doc.querySelector?.('video'));
+  if (isDocAuthOrChallenge(doc, url, videoExists)) {
     return 'auth_or_challenge_detected';
   }
 
@@ -386,15 +556,23 @@ function findRewardsPanelTrigger(doc: Document): Element | null {
 export async function runAutoClaimAttempt(
   doc: Document,
   delayMs: number,
+  signal?: AbortSignal,
 ): Promise<{ attempted: boolean; abortedReason?: string }> {
   try {
+    if (signal?.aborted) {
+      return { attempted: false, abortedReason: 'monitor_stopped' };
+    }
+
     const preReason = detectAutoClaimAbortReason(doc);
     if (preReason) {
       return { attempted: false, abortedReason: preReason };
     }
 
     if (delayMs > 0) {
-      await sleep(delayMs);
+      await sleep(delayMs, signal);
+    }
+    if (signal?.aborted) {
+      return { attempted: false, abortedReason: 'monitor_stopped' };
     }
 
     const postReason = detectAutoClaimAbortReason(doc);
@@ -408,7 +586,10 @@ export async function runAutoClaimAttempt(
       if (trigger) {
         clickElement(trigger);
         if (delayMs > 0) {
-          await sleep(300);
+          await sleep(300, signal);
+        }
+        if (signal?.aborted) {
+          return { attempted: false, abortedReason: 'monitor_stopped' };
         }
         const postOpenReason = detectAutoClaimAbortReason(doc);
         if (postOpenReason) {
@@ -486,6 +667,7 @@ function isTabCommandMessage(value: unknown): value is TabCommandMessage {
 export function startPlayerMonitor(doc: Document): () => void {
   let stopped = false;
   let autoClaimInFlight = false;
+  const abortController = typeof AbortController === 'function' ? new AbortController() : null;
 
   const emitHeartbeat = (): void => {
     if (stopped) return;
@@ -526,9 +708,9 @@ export function startPlayerMonitor(doc: Document): () => void {
             AUTO_CLAIM_MIN_DELAY_MS +
             Math.floor(Math.random() * (AUTO_CLAIM_MAX_DELAY_MS - AUTO_CLAIM_MIN_DELAY_MS + 1));
 
-          void runAutoClaimAttempt(doc, delayMs)
+          void runAutoClaimAttempt(doc, delayMs, abortController?.signal)
             .then((result) => {
-              if (stopped) return;
+              if (stopped || abortController?.signal.aborted) return;
               sendRuntimeMessage({
                 type: 'AUTO_CLAIM_RESULT',
                 attempted: result.attempted,
@@ -557,6 +739,7 @@ export function startPlayerMonitor(doc: Document): () => void {
   return () => {
     if (stopped) return;
     stopped = true;
+    abortController?.abort();
     clearInterval(heartbeatTimer);
     if (onMessageApi && typeof onMessageApi.removeListener === 'function') {
       onMessageApi.removeListener(handleRuntimeMessage);

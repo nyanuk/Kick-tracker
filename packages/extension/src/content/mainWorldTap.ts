@@ -130,7 +130,12 @@ function sanitizeNode(value: unknown, seen: WeakSet<object>, depth: number): unk
 
   const out: Record<string, unknown> = {};
   for (const [key, entryValue] of Object.entries(value)) {
-    if (isSensitiveKey(key)) {
+    if (
+      key === '__proto__' ||
+      key === 'constructor' ||
+      key === 'prototype' ||
+      isSensitiveKey(key)
+    ) {
       continue;
     }
     out[key] = sanitizeNode(entryValue, seen, depth + 1);

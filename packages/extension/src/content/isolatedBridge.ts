@@ -1,3 +1,4 @@
+import { sanitizeDebugPayload } from '@kick-tracker/core';
 import type { ExtensionRuntimeMessage, MainWorldTapMessage } from '../shared/messages.js';
 
 const KICK_ORIGIN = 'https://kick.com';
@@ -8,10 +9,10 @@ const KICK_ORIGIN = 'https://kick.com';
  */
 export function sendRuntimeMessage(message: ExtensionRuntimeMessage): void {
   try {
-    const send = globalThis.chrome?.runtime?.sendMessage;
-    if (typeof send !== 'function') return;
+    const runtime = globalThis.chrome?.runtime;
+    if (!runtime || typeof runtime.sendMessage !== 'function') return;
 
-    const maybePromise = send(message) as unknown;
+    const maybePromise = runtime.sendMessage(message) as unknown;
     if (
       maybePromise !== null &&
       typeof maybePromise === 'object' &&
@@ -60,7 +61,7 @@ export function startIsolatedBridge(win: Window): () => void {
     const msg: ExtensionRuntimeMessage = {
       type: 'TAP_API_PAYLOAD',
       endpointPath: event.data.endpointPath,
-      payload: event.data.payload,
+      payload: sanitizeDebugPayload(event.data.payload),
       capturedAt: event.data.capturedAt,
     };
     sendRuntimeMessage(msg);

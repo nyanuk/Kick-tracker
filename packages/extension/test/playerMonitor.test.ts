@@ -11,7 +11,11 @@ import {
   runAutoClaimAttempt,
   startPlayerMonitor,
 } from '../src/content/playerMonitor.js';
-import { startDomObserver } from '../src/content/domObserver.js';
+import {
+  scrapeDomProfileSnapshot,
+  scrapeDomRewardsModalSnapshot,
+  startDomObserver,
+} from '../src/content/domObserver.js';
 import { startIsolatedBridge } from '../src/content/isolatedBridge.js';
 import { installMainWorldTap } from '../src/content/mainWorldTap.js';
 
@@ -76,6 +80,10 @@ class MockElement {
 
   getAttribute(name: string): string | null {
     return name in this.attributes ? this.attributes[name] : null;
+  }
+
+  hasAttribute(name: string): boolean {
+    return name in this.attributes;
   }
 
   setAttribute(name: string, value: string): void {
@@ -904,5 +912,377 @@ describe('mainWorldTap & isolatedBridge & startPlayerMonitor', () => {
     });
 
     stop();
+  });
+
+  it('aborts in-flight TRIGGER_AUTO_CLAIM sleep when startPlayerMonitor cleanup runs', async () => {
+    vi.useFakeTimers();
+
+    const sentMessages: unknown[] = [];
+    const runtimeListeners = new Set<
+      (msg: unknown, sender: unknown, sendResponse: (res?: unknown) => void) => void
+    >();
+
+    (globalThis as { chrome?: unknown }).chrome = {
+      runtime: {
+        sendMessage: vi.fn((msg: unknown) => {
+          sentMessages.push(msg);
+          return Promise.resolve();
+        }),
+        onMessage: {
+          addListener: (fn: (msg: unknown, sender: unknown, sendResponse: (res?: unknown) => void) => void) =>
+            runtimeListeners.add(fn),
+          removeListener: (fn: (msg: unknown, sender: unknown, sendResponse: (res?: unknown) => void) => void) =>
+            runtimeListeners.delete(fn),
+        },
+      },
+    };
+
+    const claimBtn = new MockElement({
+      tagName: 'button',
+      attributes: { 'data-testid': 'claim-reward-button' },
+      textContent: 'Claim Reward',
+    });
+
+    const doc = createMockDocument({
+      url: 'https://kick.com/xqc',
+      title: 'xQc - Kick',
+      children: [
+        new MockElement({
+          tagName: 'div',
+          attributes: { role: 'dialog', 'aria-modal': 'true' },
+          children: [claimBtn],
+        }),
+      ],
+    });
+
+    const stop = startPlayerMonitor(doc);
+    for (const fn of runtimeListeners) {
+      fn({ type: 'TRIGGER_AUTO_CLAIM', cycleKey: '2026-11-28' }, {}, vi.fn());
+    }
+    stop();
+
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(claimBtn.clickCount).toBe(0);
+    expect(
+      sentMessages.some((m) => (m as { type: string }).type === 'AUTO_CLAIM_RESULT'),
+    ).toBe(false);
+  });
+});
+
+describe('Task 7 hardening regressions (Important 1-5 & Minors)', () => {
+  const originalChrome = (globalThis as { chrome?: unknown }).chrome;
+
+  afterEach(() => {
+    (globalThis as { chrome?: unknown }).chrome = originalChrome;
+  });
+
+  it('Important 1: ignores non-username links (/rewards, /creator-dashboard, etc.) and extracts explicit channel link slug', () => {
+    const docWithNavLinks = createMockDocument({
+      url: 'https://kick.com/xqc',
+      children: [
+        new MockElement({
+          tagName: 'div',
+          attributes: { role: 'menu' },
+          children: [
+            new MockElement({ tagName: 'a', attributes: { href: '/rewards' }, textContent: 'Rewards' }),
+            new MockElement({
+              tagName: 'a',
+              attributes: { href: '/creator-dashboard' },
+              textContent: 'Creator Dashboard',
+            }),
+            new MockElement({ tagName: 'a', attributes: { href: '/drops' }, textContent: 'Drops' }),
+            new MockElement({
+              tagName: 'a',
+              attributes: { href: '/nanuk007' },
+              textContent: 'View Your Channel',
+            }),
+            new MockElement({ tagName: 'span', textContent: '75% towards Lvl 64' }),
+          ],
+        }),
+      ],
+    });
+
+    const snapshot = scrapeDomProfileSnapshot(docWithNavLinks);
+    expect(snapshot).toMatchObject({
+      username: 'nanuk007',
+      progressLine: '75% towards Lvl 64',
+    });
+
+    const docWithOnlyNonUsernameLinks = createMockDocument({
+      url: 'https://kick.com/xqc',
+      children: [
+        new MockElement({
+          tagName: 'div',
+          attributes: { role: 'menu' },
+          children: [
+            new MockElement({ tagName: 'a', attributes: { href: '/rewards' }, textContent: 'Rewards' }),
+            new MockElement({
+              tagName: 'a',
+              attributes: { href: '/nanuk007' },
+              textContent: 'Creator Dashboard',
+            }),
+            new MockElement({ tagName: 'span', textContent: '75% towards Lvl 64' }),
+          ],
+        }),
+      ],
+    });
+
+    expect(scrapeDomProfileSnapshot(docWithOnlyNonUsernameLinks)?.username).toBeNull();
+  });
+
+  it('Important 2: does not fall back to doc.body when profile menu is closed', () => {
+    const doc = createMockDocument({
+      url: 'https://kick.com/xqc',
+      children: [
+        new MockElement({
+          tagName: 'div',
+          attributes: { 'data-testid': 'streak-banner' },
+          textContent: '99 streak goal',
+        }),
+        new MockElement({
+          tagName: 'div',
+          attributes: { 'data-testid': 'freeze-overlay' },
+          textContent: '5',
+        }),
+      ],
+    });
+
+    expect(scrapeDomProfileSnapshot(doc)).toBeNull();
+  });
+
+  it('Important 3: skips subtree walks via root text gate on unrelated DOM and avoids quadratic child text reads', () => {
+    let chatChildReads = 0;
+    const chatMessages = Array.from({ length: 500 }, (_, i) => {
+      const node = new MockElement({ tagName: 'div', textContent: `chat message ${i}` });
+      const rawChildren = node.children;
+      Object.defineProperty(node, 'children', {
+        get() {
+          chatChildReads += 1;
+          return rawChildren;
+        },
+      });
+      return node;
+    });
+    const emptyDoc = createMockDocument({
+      url: 'https://kick.com/xqc',
+      bodyText: 'chat message 0 chat message 1',
+      children: chatMessages,
+    });
+    // Override body.textContent to avoid triggering child reads in the mock getter itself
+    Object.defineProperty(emptyDoc.body, 'textContent', {
+      configurable: true,
+      get: () => 'Just Chatting active stream without modals',
+    });
+
+    expect(scrapeDomProfileSnapshot(emptyDoc)).toBeNull();
+    expect(scrapeDomRewardsModalSnapshot(emptyDoc)).toBeNull();
+    expect(chatChildReads).toBe(0);
+
+    // Even when a profile signal IS present alongside deep nested wrappers, WeakMap memoization bounds reads linearly.
+    let nestedLeafReads = 0;
+    const leafSpan = new MockElement({ tagName: 'span', textContent: 'chat text' });
+    Object.defineProperty(leafSpan, 'textContent', {
+      configurable: true,
+      get() {
+        nestedLeafReads += 1;
+        return 'chat text';
+      },
+    });
+    let nestedNode = leafSpan;
+    for (let depth = 0; depth < 25; depth++) {
+      nestedNode = new MockElement({ tagName: 'div', children: [nestedNode] });
+    }
+    const activeDoc = createMockDocument({
+      url: 'https://kick.com/xqc',
+      children: [
+        nestedNode,
+        new MockElement({
+          tagName: 'div',
+          attributes: { role: 'menu' },
+          children: [new MockElement({ tagName: 'span', textContent: '75% towards Lvl 64' })],
+        }),
+      ],
+    });
+
+    const profileSnap = scrapeDomProfileSnapshot(activeDoc);
+    expect(profileSnap?.progressLine).toBe('75% towards Lvl 64');
+    // Pre-gate reads body.textContent once + linear scan reads leaf at most a small constant number of times (<= 3, never 25+).
+    expect(nestedLeafReads).toBeLessThanOrEqual(4);
+  });
+
+  it('Important 4: scopes Settings trigger to player container and aborts applyEcoLowestQuality on auth/challenge pages', async () => {
+    const headerSettingsBtn = new MockElement({
+      tagName: 'button',
+      attributes: { 'aria-label': 'Settings' },
+      textContent: 'Settings',
+    });
+    const header = new MockElement({ tagName: 'header', children: [headerSettingsBtn] });
+
+    const opt480 = new MockElement({ tagName: 'button', attributes: { role: 'menuitemradio' }, textContent: '480p' });
+    const opt160 = new MockElement({ tagName: 'button', attributes: { role: 'menuitemradio' }, textContent: '160p' });
+    const playerContainer = new MockElement({
+      tagName: 'div',
+      attributes: { 'data-testid': 'video-player' },
+      children: [new MockElement({ tagName: 'video', paused: false, currentTime: 10, readyState: 4 })],
+    });
+    const playerSettingsBtn = new MockElement({
+      tagName: 'button',
+      attributes: { 'aria-label': 'Settings' },
+      textContent: 'Settings',
+      onClick: () => {
+        playerContainer.appendChild(opt480);
+        playerContainer.appendChild(opt160);
+      },
+    });
+    playerContainer.appendChild(playerSettingsBtn);
+
+    const doc = createMockDocument({
+      url: 'https://kick.com/xqc',
+      children: [header, playerContainer],
+    });
+
+    const applied = await applyEcoLowestQuality(doc, 0);
+    expect(applied).toBe(true);
+    expect(headerSettingsBtn.clickCount).toBe(0);
+    expect(playerSettingsBtn.clickCount).toBe(1);
+    expect(opt160.clickCount).toBe(1);
+
+    const challengedPlayerBtn = new MockElement({
+      tagName: 'button',
+      attributes: { 'aria-label': 'Video Quality' },
+      textContent: 'Quality',
+    });
+    const challengedDoc = createMockDocument({
+      url: 'https://kick.com/login',
+      title: 'Just a moment...',
+      bodyText: 'Verify you are human',
+      children: [challengedPlayerBtn],
+    });
+
+    await expect(applyEcoLowestQuality(challengedDoc, 0)).resolves.toBe(false);
+    expect(challengedPlayerBtn.clickCount).toBe(0);
+  });
+
+  it('Important 5 & Minor 3: ignores live-chat testid and VOD/clip URLs for isLive, and ignores chat challenge keywords when video is mounted', () => {
+    const chatContainer = new MockElement({
+      tagName: 'div',
+      attributes: { 'data-testid': 'live-chat' },
+      children: [
+        new MockElement({
+          tagName: 'span',
+          textContent: 'cloudflare just a moment verify you are human',
+        }),
+      ],
+    });
+
+    const vodDoc = createMockDocument({
+      url: 'https://kick.com/xqc/videos/12345',
+      title: 'xQc VOD - Kick',
+      children: [
+        new MockElement({ tagName: 'video', paused: false, currentTime: 50, readyState: 4 }),
+        new MockElement({
+          tagName: 'span',
+          attributes: { 'data-testid': 'live-indicator' },
+          textContent: 'LIVE',
+        }),
+        chatContainer,
+      ],
+    });
+
+    const vodHb = readVideoHeartbeat(vodDoc, 'https://kick.com/xqc/videos/12345');
+    expect(vodHb.isLive).toBe(false);
+    expect(vodHb.isAuthOrChallengePage).toBe(false);
+
+    const offlineWithLiveChat = createMockDocument({
+      url: 'https://kick.com/xqc',
+      title: 'xQc - Kick',
+      children: [chatContainer],
+    });
+    expect(readVideoHeartbeat(offlineWithLiveChat, 'https://kick.com/xqc').isLive).toBe(false);
+
+    const liveWithChatChallengeWords = createMockDocument({
+      url: 'https://kick.com/xqc',
+      title: 'xQc - Kick',
+      children: [
+        new MockElement({ tagName: 'video', paused: false, currentTime: 120, readyState: 4 }),
+        new MockElement({
+          tagName: 'span',
+          attributes: { 'data-testid': 'live-indicator' },
+          textContent: 'LIVE',
+        }),
+        chatContainer,
+      ],
+    });
+    const liveHb = readVideoHeartbeat(liveWithChatChallengeWords, 'https://kick.com/xqc');
+    expect(liveHb.isLive).toBe(true);
+    expect(liveHb.isAuthOrChallengePage).toBe(false);
+  });
+
+  it('Minor 1: preserves chrome.runtime this-binding, sanitizes bridge payload, and strips __proto__/constructor keys in mainWorldTap', async () => {
+    const runtimeObj = {
+      marker: 'ok',
+      recordedThisMarker: '' as string,
+      recordedPayload: null as unknown,
+      sendMessage(this: { marker: string; recordedThisMarker: string; recordedPayload: unknown }, msg: unknown) {
+        this.recordedThisMarker = this.marker;
+        this.recordedPayload = msg;
+        return Promise.resolve();
+      },
+    };
+    (globalThis as { chrome?: unknown }).chrome = { runtime: runtimeObj };
+
+    const listeners = new Set<(ev: MessageEvent) => void>();
+    const fakeBridgeWin = {
+      addEventListener: (_type: string, fn: (ev: MessageEvent) => void) => listeners.add(fn),
+      removeEventListener: (_type: string, fn: (ev: MessageEvent) => void) => listeners.delete(fn),
+    } as unknown as Window;
+
+    const stopBridge = startIsolatedBridge(fakeBridgeWin);
+    for (const fn of listeners) {
+      fn({
+        source: fakeBridgeWin,
+        origin: 'https://kick.com',
+        data: {
+          type: 'KICK_TRACKER_TAP',
+          kind: 'progression',
+          endpointPath: '/api/v2/me',
+          payload: { level: 36, total_xp: 4000, nestedSecret: 'Bearer abc', email: 'leak@example.com' },
+          capturedAt: '2026-11-28T15:00:00.000Z',
+        },
+      } as unknown as MessageEvent);
+    }
+    stopBridge();
+
+    expect(runtimeObj.recordedThisMarker).toBe('ok');
+    const forwarded = runtimeObj.recordedPayload as { payload: Record<string, unknown> };
+    expect(forwarded.payload.email).toBe('[REDACTED]');
+    expect(forwarded.payload.nestedSecret).toBe('[REDACTED]');
+
+    // mainWorldTap prototype-pollution key guarding
+    const payloadWithProto = JSON.parse(
+      '{"level":10,"total_xp":500,"__proto__":{"polluted":true},"constructor":{"bad":1},"prototype":{"bad":2}}',
+    );
+    const postMessageMock = vi.fn();
+    const tapWin = {
+      location: { origin: 'https://kick.com', href: 'https://kick.com/xqc' },
+      fetch: vi.fn().mockResolvedValue(
+        new Response(JSON.stringify(payloadWithProto), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      ),
+      postMessage: postMessageMock,
+    } as unknown as Window;
+
+    installMainWorldTap(tapWin);
+    await tapWin.fetch('/api/v2/user/progress');
+
+    await vi.waitFor(() => {
+      expect(postMessageMock).toHaveBeenCalledTimes(1);
+    });
+    const sanitized = postMessageMock.mock.calls[0][0].payload as Record<string, unknown>;
+    expect(Object.prototype.hasOwnProperty.call(sanitized, '__proto__')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(sanitized, 'constructor')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(sanitized, 'prototype')).toBe(false);
   });
 });

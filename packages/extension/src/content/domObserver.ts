@@ -1,4 +1,5 @@
 import type { DomProfileSnapshot, DomRewardsModalSnapshot } from '@kick-tracker/core';
+import { NON_CHANNEL_ROOT_SEGMENTS } from './playerMonitor.js';
 
 const THROTTLE_MS = 300;
 const MAX_WALK_NODES = 3000;
@@ -15,36 +16,18 @@ const ITEM_TYPE_RE = /^(?:EMOTE|BADGE|COLLECTIBLE|PRIZE|XP)$/i;
 const REWARDS_MODAL_SIGNAL_RE =
   /(?:claim your rewards|daily reward|reward case|you already have this reward|new reward unlocked|watch\s+time\s+to\s+(?:lvl|level)|resets\s+at\s+[a-z]{3,9}\s+\d{1,2})/i;
 
-const NON_USERNAME_SEGMENTS = new Set([
-  'browse',
-  'categories',
-  'category',
-  'dashboard',
-  'login',
-  'register',
-  'signup',
-  'auth',
-  'settings',
-  'account',
-  'profile',
-  'subscriptions',
-  'wallet',
-  'transactions',
-  'following',
-  'followed',
-  'clips',
-  'search',
-  'terms',
-  'privacy',
-  'help',
-  'about',
-  'notifications',
-  'messages',
-  'logout',
+const EXPLICIT_CHANNEL_LINK_LABELS = new Set([
+  'channel',
+  'view your channel',
+  'my channel',
+  'view channel',
 ]);
 
 const NON_USERNAME_LABELS = new Set([
   'channel',
+  'view your channel',
+  'my channel',
+  'view channel',
   'creator dashboard',
   'subscriptions',
   'settings',
@@ -55,29 +38,51 @@ const NON_USERNAME_LABELS = new Set([
   'rewards',
   'claim your rewards',
   'daily reward',
+  'drops',
+  'collectibles',
+  'achievements',
+  'stream',
+  'support',
 ]);
 
-function getNodeText(el: Element | null | undefined): string {
-  if (!el) return '';
-  const direct = (el.textContent ?? '').trim();
-  const children = el.children ? Array.from(el.children) : [];
-  if (children.length === 0) {
-    return direct;
-  }
+type NodeTextReader = (el: Element | null | undefined) => string;
 
-  const childTexts = children
-    .map((child) => getNodeText(child))
-    .filter((s) => s.length > 0);
-  const childJoined = childTexts.join(' ').trim();
+function createNodeTextReader(): NodeTextReader {
+  const cache = new WeakMap<Element, string>();
 
-  if (direct.length === 0) {
-    return childJoined;
-  }
-  const childConcat = childTexts.join('');
-  if (direct === childConcat && childJoined.length > direct.length) {
-    return childJoined;
-  }
-  return direct;
+  const read: NodeTextReader = (el) => {
+    if (!el) return '';
+    const cached = cache.get(el);
+    if (cached !== undefined) return cached;
+
+    const direct = (el.textContent ?? '').trim();
+    const children = el.children ? Array.from(el.children) : [];
+    let result: string;
+
+    if (children.length === 0) {
+      result = direct;
+    } else {
+      const childTexts = children
+        .map((child) => read(child))
+        .filter((s) => s.length > 0);
+      const childJoined = childTexts.join(' ').trim();
+
+      if (direct.length === 0) {
+        result = childJoined;
+      } else {
+        const childConcat = childTexts.join('');
+        result =
+          direct === childConcat && childJoined.length > direct.length
+            ? childJoined
+            : direct;
+      }
+    }
+
+    cache.set(el, result);
+    return result;
+  };
+
+  return read;
 }
 
 function walkElements(root: Element | null | undefined): Element[] {
@@ -95,12 +100,16 @@ function walkElements(root: Element | null | undefined): Element[] {
   return out;
 }
 
-function getLeafTextElements(root: Element): Array<{ el: Element; text: string }> {
+function getLeafTextElements(
+  root: Element,
+  readNodeText: NodeTextReader,
+): Array<{ el: Element; text: string }> {
   const leaves: Array<{ el: Element; text: string }> = [];
   for (const el of walkElements(root)) {
     const children = el.children ? Array.from(el.children) : [];
-    const ownText = (el.textContent ?? '').trim();
-    if (children.length === 0 && ownText.length > 0) {
+    if (children.length > 0) continue;
+    const ownText = readNodeText(el);
+    if (ownText.length > 0) {
       leaves.push({ el, text: ownText });
     }
   }
@@ -119,7 +128,11 @@ function getAttrHint(el: Element): string {
     .toLowerCase();
 }
 
-function findProfileContainer(progressEl: Element, docBody: Element): Element {
+function findProfileContainer(
+  progressEl: Element,
+  docBody: Element,
+  readNodeText: NodeTextReader,
+): Element {
   let current: Element | null = progressEl.parentElement;
   let best = progressEl.parentElement ?? progressEl;
 
@@ -130,11 +143,11 @@ function findProfileContainer(progressEl: Element, docBody: Element): Element {
       hint.includes('dialog') ||
       hint.includes('profile') ||
       hint.includes('popper') ||
-      current.hasAttribute('data-radix-popper-content-wrapper')
+      current.getAttribute('data-radix-popper-content-wrapper') !== null
     ) {
       return current;
     }
-    const textLen = getNodeText(current).length;
+    const textLen = readNodeText(current).length;
     if (textLen > 0 && textLen <= 500) {
       best = current;
     }
@@ -144,11 +157,52 @@ function findProfileContainer(progressEl: Element, docBody: Element): Element {
   return best;
 }
 
+function findExplicitProfileContainer(
+  doc: Document,
+  root: Element,
+  readNodeText: NodeTextReader,
+): Element | null {
+  try {
+    const candidates = Array.from(
+      doc.querySelectorAll?.(
+        '[data-testid*="profile-menu"], [data-testid*="user-menu"], [data-testid*="profile-dropdown"], [role="menu"], [data-radix-popper-content-wrapper]',
+      ) ?? [],
+    );
+
+    for (const candidate of candidates) {
+      if (candidate === root) continue;
+      const hint = getAttrHint(candidate);
+      const isExplicitProfileHint =
+        hint.includes('profile-menu') ||
+        hint.includes('user-menu') ||
+        hint.includes('profile-dropdown') ||
+        hint.includes('profile');
+
+      if (isExplicitProfileHint) {
+        return candidate;
+      }
+
+      const text = readNodeText(candidate);
+      if (
+        text.length > 0 &&
+        text.length <= 600 &&
+        (PROGRESS_LINE_RE.test(text) || /\bx\s*\d+\b/i.test(text))
+      ) {
+        return candidate;
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function extractUsernameFromContainer(
   container: Element,
   progressLine: string | null,
   streakText: string | null,
   freezeText: string | null,
+  readNodeText: NodeTextReader,
 ): string | null {
   const excluded = new Set(
     [progressLine, streakText, freezeText]
@@ -161,7 +215,7 @@ function extractUsernameFromContainer(
   for (const el of all) {
     const hint = getAttrHint(el);
     if (hint.includes('username') || hint.includes('user-name')) {
-      const text = getNodeText(el);
+      const text = readNodeText(el);
       if (text && !excluded.has(text.toLowerCase())) {
         return text;
       }
@@ -172,11 +226,16 @@ function extractUsernameFromContainer(
     if (el.tagName.toLowerCase() !== 'a') continue;
     const href = el.getAttribute('href') ?? '';
     const match = /^\/([a-z0-9_-]{2,40})\/?$/i.exec(href.trim());
-    if (match && !NON_USERNAME_SEGMENTS.has(match[1].toLowerCase())) {
-      const text = getNodeText(el);
-      if (text && !NON_USERNAME_LABELS.has(text.toLowerCase())) {
-        return text;
-      }
+    if (!match || NON_CHANNEL_ROOT_SEGMENTS.has(match[1].toLowerCase())) {
+      continue;
+    }
+
+    const text = readNodeText(el);
+    const lower = text.toLowerCase();
+    if (text && !NON_USERNAME_LABELS.has(lower)) {
+      return text;
+    }
+    if (EXPLICIT_CHANNEL_LINK_LABELS.has(lower)) {
       return match[1];
     }
   }
@@ -184,7 +243,7 @@ function extractUsernameFromContainer(
   for (const el of all) {
     const tag = el.tagName.toLowerCase();
     if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'strong' || tag === 'b') {
-      const text = getNodeText(el);
+      const text = readNodeText(el);
       const lower = text.toLowerCase();
       if (
         text &&
@@ -201,52 +260,93 @@ function extractUsernameFromContainer(
   return null;
 }
 
+function findProgressElement(
+  searchRoot: Element,
+  readNodeText: NodeTextReader,
+): { el: Element; line: string } | null {
+  let found: { el: Element; line: string } | null = null;
+  for (const el of walkElements(searchRoot)) {
+    const children = el.children ? Array.from(el.children) : [];
+    const rawLen = (el.textContent ?? '').length;
+    if (children.length > 0 && rawLen > 160) continue;
+
+    const text = readNodeText(el);
+    if (text.length > 160) continue;
+    const match = PROGRESS_LINE_RE.exec(text);
+    if (!match) continue;
+
+    found = { el, line: match[0].trim() };
+    if (children.length === 0) return found;
+  }
+  return found;
+}
+
 /**
  * Scrape Kick profile menu / dropdown DOM fields into a `DomProfileSnapshot`.
  */
-export function scrapeDomProfileSnapshot(doc: Document): DomProfileSnapshot | null {
+export function scrapeDomProfileSnapshot(
+  doc: Document,
+  readNodeText: NodeTextReader = createNodeTextReader(),
+): DomProfileSnapshot | null {
   const root = doc.body ?? doc.documentElement;
   if (!root) return null;
 
-  let progressEl: Element | null = null;
-  let progressLine: string | null = null;
-
-  for (const el of walkElements(root)) {
-    const children = el.children ? Array.from(el.children) : [];
-    const text = getNodeText(el);
-    const match = PROGRESS_LINE_RE.exec(text);
-    if (!match) continue;
-    // Prefer the deepest/shortest element containing the progress line.
-    if (children.length === 0 || text.length <= 80) {
-      progressEl = el;
-      progressLine = match[0].trim();
-      if (children.length === 0) break;
-    }
+  const rootTextLower = (root.textContent ?? '').toLowerCase();
+  const hasTowardsLvlSignal = rootTextLower.length === 0 || rootTextLower.includes('towards l');
+  const hasAnyProfileSignal =
+    hasTowardsLvlSignal ||
+    rootTextLower.includes('streak') ||
+    rootTextLower.includes('freeze') ||
+    /\bx\s*\d+\b/i.test(rootTextLower);
+  if (!hasAnyProfileSignal) {
+    return null;
   }
 
-  const container = progressEl ? findProfileContainer(progressEl, root) : root;
-  const elements = walkElements(container);
+  const explicitContainer = findExplicitProfileContainer(doc, root, readNodeText);
 
+  let progressMatch =
+    hasTowardsLvlSignal && explicitContainer
+      ? findProgressElement(explicitContainer, readNodeText)
+      : null;
+  if (!progressMatch && hasTowardsLvlSignal) {
+    progressMatch = findProgressElement(root, readNodeText);
+  }
+
+  const progressEl = progressMatch?.el ?? null;
+  const progressLine = progressMatch?.line ?? null;
+
+  const container = progressEl
+    ? findProfileContainer(progressEl, root, readNodeText)
+    : explicitContainer;
+  if (!container) {
+    return null;
+  }
+
+  const elements = walkElements(container);
   let streakText: string | null = null;
   let freezeText: string | null = null;
 
   for (const el of elements) {
     const hint = getAttrHint(el);
-    const text = getNodeText(el);
+    const hasStreakHint = hint.includes('streak');
+    const hasFreezeHint = hint.includes('freeze') || hint.includes('snowflake');
+    if (!hasStreakHint && !hasFreezeHint) continue;
+
+    const text = readNodeText(el);
     if (!text) continue;
 
-    if (!streakText && hint.includes('streak') && /\bx?\s*\d+\b/i.test(text)) {
+    if (!streakText && hasStreakHint && /\bx?\s*\d+\b/i.test(text)) {
       const xMatch = /\bx\s*\d+\b/i.exec(text);
       streakText = xMatch ? xMatch[0].replace(/\s+/g, '') : text;
     }
-    if (!freezeText && (hint.includes('freeze') || hint.includes('snowflake')) && /\b\d+\b/.test(text)) {
+    if (!freezeText && hasFreezeHint && /\b\d+\b/.test(text)) {
       const numMatch = /\b\d+\b/.exec(text);
       freezeText = numMatch ? numMatch[0] : text;
     }
   }
 
   if (progressEl && !streakText) {
-    for (const { text } of getLeafTextElements(container)) {
+    for (const { text } of getLeafTextElements(container, readNodeText)) {
       if (/^x\s*\d+$/i.test(text)) {
         streakText = text.replace(/\s+/g, '');
         break;
@@ -259,7 +359,7 @@ export function scrapeDomProfileSnapshot(doc: Document): DomProfileSnapshot | nu
   }
 
   const username = progressEl
-    ? extractUsernameFromContainer(container, progressLine, streakText, freezeText)
+    ? extractUsernameFromContainer(container, progressLine, streakText, freezeText, readNodeText)
     : null;
 
   return {
@@ -270,37 +370,55 @@ export function scrapeDomProfileSnapshot(doc: Document): DomProfileSnapshot | nu
   };
 }
 
-function findRewardsModalRoot(doc: Document): Element | null {
+function findRewardsModalRoot(
+  doc: Document,
+  readNodeText: NodeTextReader,
+): Element | null {
   const root = doc.body ?? doc.documentElement;
   if (!root) return null;
 
-  const candidates = walkElements(root).filter((el) => {
-    const role = (el.getAttribute('role') ?? '').toLowerCase();
-    const modal = (el.getAttribute('aria-modal') ?? '').toLowerCase();
-    const testId = (el.getAttribute('data-testid') ?? '').toLowerCase();
-    return (
-      role === 'dialog' ||
-      modal === 'true' ||
-      testId.includes('reward') ||
-      testId.includes('case')
-    );
-  });
+  const rootTextLower = (root.textContent ?? '').toLowerCase();
+  if (
+    rootTextLower.length > 0 &&
+    !rootTextLower.includes('reward') &&
+    !rootTextLower.includes('case') &&
+    !rootTextLower.includes('resets at') &&
+    !rootTextLower.includes('watch time')
+  ) {
+    return null;
+  }
 
   let best: Element | null = null;
   let bestLen = Number.POSITIVE_INFINITY;
+  const all = walkElements(root);
 
-  for (const candidate of candidates) {
-    const text = getNodeText(candidate);
+  for (const el of all) {
+    const role = (el.getAttribute('role') ?? '').toLowerCase();
+    const modal = (el.getAttribute('aria-modal') ?? '').toLowerCase();
+    const testId = (el.getAttribute('data-testid') ?? '').toLowerCase();
+    const isModalAttr =
+      role === 'dialog' ||
+      modal === 'true' ||
+      testId.includes('reward') ||
+      testId.includes('case');
+    if (!isModalAttr) continue;
+
+    const text = readNodeText(el);
     if (REWARDS_MODAL_SIGNAL_RE.test(text) && text.length < bestLen) {
-      best = candidate;
+      best = el;
       bestLen = text.length;
     }
   }
 
   if (best) return best;
+  if (rootTextLower.length > 0 && !rootTextLower.includes('claim your rewards')) {
+    return null;
+  }
 
-  for (const el of walkElements(root)) {
-    const text = getNodeText(el);
+  for (const el of all) {
+    const rawLen = (el.textContent ?? '').length;
+    if (rawLen > 2000) continue;
+    const text = readNodeText(el);
     if (
       text.length > 0 &&
       text.length < 2000 &&
@@ -316,7 +434,10 @@ function findRewardsModalRoot(doc: Document): Element | null {
   return best;
 }
 
-function extractRarityDots(modalRoot: Element): {
+function extractRarityDots(
+  modalRoot: Element,
+  readNodeText: NodeTextReader,
+): {
   activeRarityDotIndex: number | null;
   activeRarityColorHint: string | null;
 } {
@@ -324,10 +445,9 @@ function extractRarityDots(modalRoot: Element): {
     const children = el.children ? Array.from(el.children) : [];
     if (children.length !== 6) continue;
 
-    // Avoid mistaking general layout containers with 6 text-heavy rows for rarity dots.
     const looksLikeDotRow =
       getAttrHint(el).includes('rarity') ||
-      children.every((child) => getNodeText(child).length <= 24);
+      children.every((child) => readNodeText(child).length <= 24);
     if (!looksLikeDotRow) continue;
 
     for (let i = 0; i < children.length; i++) {
@@ -353,7 +473,6 @@ function extractRarityDots(modalRoot: Element): {
       }
     }
 
-    // Fallback: detect single uniquely colored dot among 6 siblings.
     const bgColors = children.map((dot) => {
       const inlineStyle = (dot as unknown as { style?: Record<string, string> }).style;
       return (
@@ -382,15 +501,15 @@ function extractRarityDots(modalRoot: Element): {
 function findShortestMatchingLine(
   elements: readonly Element[],
   pattern: RegExp,
+  readNodeText: NodeTextReader,
   maxLen = 180,
 ): string | null {
   let best: string | null = null;
   for (const el of elements) {
     if (el.tagName.toLowerCase() === 'button') continue;
-    const text = getNodeText(el);
+    const text = readNodeText(el);
     if (!text || text.length > maxLen) continue;
-    const match = pattern.exec(text);
-    if (!match) continue;
+    if (!pattern.test(text)) continue;
     if (best === null || text.length < best.length) {
       best = text;
     }
@@ -401,11 +520,14 @@ function findShortestMatchingLine(
 /**
  * Scrape Kick's `Claim Your Rewards` / Watch Case modal into a `DomRewardsModalSnapshot`.
  */
-export function scrapeDomRewardsModalSnapshot(doc: Document): DomRewardsModalSnapshot | null {
-  const modalRoot = findRewardsModalRoot(doc);
+export function scrapeDomRewardsModalSnapshot(
+  doc: Document,
+  readNodeText: NodeTextReader = createNodeTextReader(),
+): DomRewardsModalSnapshot | null {
+  const modalRoot = findRewardsModalRoot(doc, readNodeText);
   if (!modalRoot) return null;
 
-  const leaves = getLeafTextElements(modalRoot);
+  const leaves = getLeafTextElements(modalRoot, readNodeText);
   const allElements = walkElements(modalRoot);
 
   let resetFooterText: string | null = null;
@@ -419,7 +541,8 @@ export function scrapeDomRewardsModalSnapshot(doc: Document): DomRewardsModalSna
 
   for (const el of allElements) {
     const testId = (el.getAttribute('data-testid') ?? '').toLowerCase();
-    const text = getNodeText(el);
+    if (!testId) continue;
+    const text = readNodeText(el);
     if (!text) continue;
     if (!caseTitle && testId.includes('case-title')) caseTitle = text;
     if (!subtitleText && testId.includes('subtitle')) subtitleText = text;
@@ -468,10 +591,18 @@ export function scrapeDomRewardsModalSnapshot(doc: Document): DomRewardsModalSna
   }
 
   const innerElements = allElements.slice(1);
-  if (!resetFooterText) resetFooterText = findShortestMatchingLine(innerElements, RESET_FOOTER_RE);
-  if (!outcomeHeading) outcomeHeading = findShortestMatchingLine(innerElements, OUTCOME_HEADING_RE);
-  if (!bonusWatchText) bonusWatchText = findShortestMatchingLine(innerElements, BONUS_WATCH_RE);
-  if (!subtitleText) subtitleText = findShortestMatchingLine(innerElements, SUBTITLE_WATCH_RE);
+  if (!resetFooterText) {
+    resetFooterText = findShortestMatchingLine(innerElements, RESET_FOOTER_RE, readNodeText);
+  }
+  if (!outcomeHeading) {
+    outcomeHeading = findShortestMatchingLine(innerElements, OUTCOME_HEADING_RE, readNodeText);
+  }
+  if (!bonusWatchText) {
+    bonusWatchText = findShortestMatchingLine(innerElements, BONUS_WATCH_RE, readNodeText);
+  }
+  if (!subtitleText) {
+    subtitleText = findShortestMatchingLine(innerElements, SUBTITLE_WATCH_RE, readNodeText);
+  }
 
   if (!itemNameText && itemTypeLeafIdx >= 0) {
     for (let j = itemTypeLeafIdx + 1; j < leaves.length; j++) {
@@ -493,7 +624,10 @@ export function scrapeDomRewardsModalSnapshot(doc: Document): DomRewardsModalSna
     }
   }
 
-  const { activeRarityDotIndex, activeRarityColorHint } = extractRarityDots(modalRoot);
+  const { activeRarityDotIndex, activeRarityColorHint } = extractRarityDots(
+    modalRoot,
+    readNodeText,
+  );
 
   const claimButtonAvailable = allElements.some((el) => {
     const tag = el.tagName.toLowerCase();
@@ -503,7 +637,7 @@ export function scrapeDomRewardsModalSnapshot(doc: Document): DomRewardsModalSna
       (el as HTMLButtonElement).disabled === true ||
       el.getAttribute('aria-disabled') === 'true';
     if (isDisabled) return false;
-    const label = `${getNodeText(el)} ${el.getAttribute('aria-label') ?? ''}`.trim();
+    const label = `${readNodeText(el)} ${el.getAttribute('aria-label') ?? ''}`.trim();
     return (
       /\b(?:claim(?:\s+(?:reward|case|daily|now))?|open\s+(?:case|reward|daily))\b/i.test(label) &&
       !/^claim your rewards$/i.test(label)
@@ -553,8 +687,9 @@ export function startDomObserver(
   const runScan = (): void => {
     if (stopped) return;
     lastScanAt = Date.now();
+    const readNodeText = createNodeTextReader();
 
-    const profile = scrapeDomProfileSnapshot(doc);
+    const profile = scrapeDomProfileSnapshot(doc, readNodeText);
     if (profile) {
       const key = JSON.stringify(profile);
       if (key !== lastProfileKey) {
@@ -563,7 +698,7 @@ export function startDomObserver(
       }
     }
 
-    const rewards = scrapeDomRewardsModalSnapshot(doc);
+    const rewards = scrapeDomRewardsModalSnapshot(doc, readNodeText);
     if (rewards) {
       const key = JSON.stringify(rewards);
       if (key !== lastRewardsKey) {
