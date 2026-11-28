@@ -16,6 +16,7 @@ describe('schema & portability', () => {
   it('defaults autoClaimEnabled to false and enforces ring buffer caps', () => {
     let state = createDefaultAppState('2026-11-28T10:00:00.000Z');
     expect(state.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+    expect(state.keeperConfig.mode).toBe('compact_window');
     expect(state.keeperConfig.autoClaimEnabled).toBe(false);
     expect(state.uiPrefs.debugCaptureEnabled).toBe(false);
 
@@ -168,10 +169,19 @@ describe('schema & portability', () => {
     if (merged.ok) {
       expect(merged.state.profileProgress?.level).toBe(11);
       expect(merged.state.watchSessions).toHaveLength(2);
-      expect(merged.state.channelStats.xqc.totalWatchSeconds).toBe(420);
-      expect(merged.state.channelStats.xqc.sessionsCount).toBe(3);
+      expect(merged.state.channelStats.xqc.totalWatchSeconds).toBe(300);
+      expect(merged.state.channelStats.xqc.sessionsCount).toBe(2);
       expect(merged.state.channelStats.xqc.isPriority).toBe(true);
       expect(merged.state.channelStats.xqc.lastWatchedAt).toBe('2026-11-28T10:00:00.000Z');
+
+      // Re-importing the exact same backup in merge mode must be idempotent (no doubling)
+      const reimported = importStateFromJson(JSON.stringify(incoming), merged.state, 'merge');
+      expect(reimported.ok).toBe(true);
+      if (reimported.ok) {
+        expect(reimported.state.channelStats.xqc.totalWatchSeconds).toBe(300);
+        expect(reimported.state.channelStats.xqc.sessionsCount).toBe(2);
+        expect(reimported.state.watchSessions).toHaveLength(2);
+      }
     }
 
     const csvWithNewline = exportRewardsToCsv([{

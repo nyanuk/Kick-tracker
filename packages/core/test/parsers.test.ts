@@ -234,6 +234,56 @@ describe('parseKickApiPayload', () => {
     expect(zeroDenominator.progress?.percentToNextLevel).toBeNull();
   });
 
+  it('parses gamification and data.gamification XP containers (Spec 4.1)', () => {
+    const direct = parseKickApiPayload(
+      '/api/v2/user/gamification',
+      {
+        gamification: {
+          level: 63,
+          progress_xp: 3000,
+          xp_to_next_level: 1000,
+          total_xp: 50000,
+        },
+      },
+      capturedAtIso,
+    );
+    expect(direct.progress).toEqual({
+      username: null,
+      level: 63,
+      progressXp: 3000,
+      xpToNextLevel: 1000,
+      totalXp: 50000,
+      percentToNextLevel: 75,
+      source: 'api',
+      updatedAt: capturedAtIso,
+    });
+
+    const nested = parseKickApiPayload(
+      '/api/v2/me',
+      {
+        data: {
+          gamification: {
+            level: 63,
+            progress_xp: 3000,
+            xp_to_next_level: 1000,
+            total_xp: 50000,
+          },
+        },
+      },
+      capturedAtIso,
+    );
+    expect(nested.progress).toEqual({
+      username: null,
+      level: 63,
+      progressXp: 3000,
+      xpToNextLevel: 1000,
+      totalXp: 50000,
+      percentToNextLevel: 75,
+      source: 'api',
+      updatedAt: capturedAtIso,
+    });
+  });
+
   it('parses single channel livestream status and arrays of followed/live channels', () => {
     const single = parseKickApiPayload(
       '/api/v2/channels/xqc',

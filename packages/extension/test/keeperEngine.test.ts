@@ -716,8 +716,8 @@ describe('keeperEngine & notifier & serviceWorker', () => {
     state = (await applyRuntimeMessage(state, { type: 'KEEPER_START' }, t0, mock.actions)).state;
     expect(state.keeperConfig.enabled).toBe(true);
     expect(state.keeperRuntime.keeperTabId).toBe(111);
-    expect(state.keeperRuntime.keeperWindowId).toBe(null);
-    expect(mock.createdSurfaces[0].url).toBe('https://kick.com/xqc');
+    expect(state.keeperRuntime.keeperWindowId).toBe(222);
+    expect(mock.createdSurfaces[0]).toMatchObject({ mode: 'compact_window', url: 'https://kick.com/xqc' });
 
     // Update config: unmute and enable ecoMode160p
     state = (

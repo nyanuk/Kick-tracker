@@ -105,29 +105,35 @@ function readBoolean(obj: Record<string, unknown>, keys: readonly string[]): boo
   return null;
 }
 
+const CANDIDATE_NESTED_KEYS = [
+  'data',
+  'user',
+  'profile',
+  'progress',
+  'xp',
+  'streak',
+  'reward',
+  'unpack',
+  'gamification',
+] as const;
+
 function collectCandidateObjects(root: Record<string, unknown>): Record<string, unknown>[] {
+  const seen = new Set<Record<string, unknown>>([root]);
+  const queue: Array<{ obj: Record<string, unknown>; depth: number }> = [{ obj: root, depth: 0 }];
   const candidates: Record<string, unknown>[] = [root];
-  const pushIfRecord = (val: unknown) => {
-    if (isRecord(val)) candidates.push(val);
-  };
 
-  pushIfRecord(root.data);
-  pushIfRecord(root.user);
-  pushIfRecord(root.progress);
-  pushIfRecord(root.profile);
-  pushIfRecord(root.xp);
-  pushIfRecord(root.streak);
-  pushIfRecord(root.reward);
-  pushIfRecord(root.unpack);
+  for (let i = 0; i < queue.length; i++) {
+    const { obj, depth } = queue[i];
+    if (depth >= 3) continue;
 
-  if (isRecord(root.data)) {
-    pushIfRecord(root.data.user);
-    pushIfRecord(root.data.progress);
-    pushIfRecord(root.data.profile);
-    pushIfRecord(root.data.xp);
-    pushIfRecord(root.data.streak);
-    pushIfRecord(root.data.reward);
-    pushIfRecord(root.data.unpack);
+    for (const key of CANDIDATE_NESTED_KEYS) {
+      const val = obj[key];
+      if (isRecord(val) && !seen.has(val)) {
+        seen.add(val);
+        candidates.push(val);
+        queue.push({ obj: val, depth: depth + 1 });
+      }
+    }
   }
 
   return candidates;

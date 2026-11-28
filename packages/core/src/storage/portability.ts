@@ -375,8 +375,8 @@ function mergeChannelStats(
     merged[slug] = {
       slug: cur.slug || inc.slug,
       displayName: inc.displayName || cur.displayName,
-      totalWatchSeconds: cur.totalWatchSeconds + inc.totalWatchSeconds,
-      sessionsCount: cur.sessionsCount + inc.sessionsCount,
+      totalWatchSeconds: Math.max(cur.totalWatchSeconds, inc.totalWatchSeconds),
+      sessionsCount: Math.max(cur.sessionsCount, inc.sessionsCount),
       lastWatchedAt: maxIsoTimestamp(cur.lastWatchedAt, inc.lastWatchedAt),
       lastSeenLiveAt: maxIsoTimestamp(cur.lastSeenLiveAt, inc.lastSeenLiveAt),
       isPriority: cur.isPriority || inc.isPriority,

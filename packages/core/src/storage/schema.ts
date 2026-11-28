@@ -192,7 +192,7 @@ export function createDefaultAppState(nowIso?: string): AppState {
     watchSessions: [],
     keeperConfig: {
       enabled: false,
-      mode: 'pinned_tab',
+      mode: 'compact_window',
       priorityChannels: [],
       fallbackMode: 'followed',
       fallbackCategory: null,
