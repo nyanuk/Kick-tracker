@@ -623,6 +623,32 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(html).toContain('Merge');
     expect(html).toContain('Replace');
     expect(html).toContain('Import JSON');
+    expect(html).toContain('Kick Account &amp; Authentication');
+    expect(html).toContain('@nanuk007');
+    expect(html).toContain('Open Kick Login Window');
+    expect(html).toContain('Log Out / Clear Session');
+    expect(html).toContain('Google &amp; Apple popup sign-in supported');
+  });
+
+  it('SettingsTab shows Not Logged In when profileProgress is null', () => {
+    const emptyApp = createDefaultAppState('2026-11-28T15:00:00.000Z');
+    const html = renderToStaticMarkup(
+      createElement(SettingsTab, {
+        state: emptyApp,
+        desktopConfig: createDefaultDesktopConfig(),
+        onUpdateUiPrefs: async () => ({ ok: true as const }),
+        onUpdateStreakResetHour: async () => ({ ok: true as const }),
+        onUpdateKeeperConfig: async () => ({ ok: true as const }),
+        onUpdateDesktopConfig: async () => ({ ok: true as const }),
+        onExportJsonDialog: async () => ({ ok: true }),
+        onImportJsonDialog: async () => ({ ok: true }),
+        onExportCsvDialog: async () => ({ ok: true }),
+      }),
+    );
+
+    expect(html).toContain('Kick Account &amp; Authentication');
+    expect(html).toContain('Not Logged In');
+    expect(html).toContain('Open Kick Login Window');
   });
 
   it('handles empty default AppState and Fallback status gracefully across all 4 tabs', () => {

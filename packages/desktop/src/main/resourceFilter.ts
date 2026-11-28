@@ -41,6 +41,7 @@ export interface ResourceFilterSession {
   };
   getUserAgent?: () => string;
   setUserAgent?: (userAgent: string) => void;
+  clearStorageData?: () => Promise<void>;
 }
 
 const AUTH_CHALLENGE_DOMAINS: readonly string[] = [

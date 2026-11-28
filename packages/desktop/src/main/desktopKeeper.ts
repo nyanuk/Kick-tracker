@@ -58,6 +58,7 @@ export interface DesktopKeeperActions {
   sendWorkerCommand(command: DesktopWorkerCommand): Promise<void>;
   notify(key: string, title: string, message: string): Promise<void>;
   setKickWindowVisible?(visible: boolean): Promise<void>;
+  clearSessionStorage?(): Promise<void>;
   getWorkerMemoryMb?(): Promise<number | null>;
   syncKeeperConfig?(keeperConfig: Pick<AppState['keeperConfig'], 'enabled' | 'ecoMode160p'>): void;
 }
@@ -1586,6 +1587,24 @@ export function createDesktopKeeperEngine(
             runtimeStatus.isPreviewUnmuted = action.unmuted;
             await actions.setWorkerMuted(computeWorkerMuted());
             return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
+          }
+
+          case 'CLEAR_KICK_SESSION': {
+            resetWatchdogTrackers();
+            clearStagnationState(null);
+            await actions.clearSessionStorage?.();
+            const nextState: AppState = {
+              ...state,
+              profileProgress: null,
+              keeperRuntime: {
+                ...state.keeperRuntime,
+                playbackState: 'idle',
+                consecutiveReloads: 0,
+                lastHeartbeatAt: null,
+              },
+            };
+            const saved = await persistIfChanged(state, nextState);
+            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
           }
         }
       });

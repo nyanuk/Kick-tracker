@@ -10,13 +10,16 @@ import {
   MIN_XP_STAGNATION_THRESHOLD_MINUTES,
   type DesktopConfig,
 } from '../../shared/desktopConfig.js';
-import type { DesktopDialogResult, DesktopImportDialogResult } from '../../shared/ipc.js';
+import type { DesktopDialogResult, DesktopImportDialogResult, DesktopRuntimeStatus } from '../../shared/ipc.js';
 import { KICK_THEME } from '../theme.js';
 import { formatDateTimeCompact, type DesktopActionOutcome } from '../desktopView.js';
 
 export interface SettingsTabProps {
   state: AppState;
   desktopConfig: DesktopConfig;
+  status?: DesktopRuntimeStatus;
+  onOpenKickWindow?: () => Promise<DesktopActionOutcome>;
+  onClearKickSession?: () => Promise<DesktopActionOutcome>;
   onUpdateUiPrefs: (patch: Partial<UiPrefs>) => Promise<DesktopActionOutcome>;
   onUpdateStreakResetHour: (resetHourLocal: number) => Promise<DesktopActionOutcome>;
   onUpdateKeeperConfig: (patch: Partial<KeeperConfig>) => Promise<DesktopActionOutcome>;
@@ -59,6 +62,9 @@ const NOTIFICATION_TOGGLES: Array<{
 export function SettingsTab({
   state,
   desktopConfig,
+  status,
+  onOpenKickWindow,
+  onClearKickSession,
   onUpdateUiPrefs,
   onUpdateStreakResetHour,
   onUpdateKeeperConfig,
@@ -225,9 +231,141 @@ export function SettingsTab({
     }
   };
 
+  const handleOpenKickWindow = async (): Promise<void> => {
+    if (!onOpenKickWindow) return;
+    setBusy(true);
+    setSettingsError(null);
+    try {
+      const res = await onOpenKickWindow();
+      if (!res.ok) setSettingsError(res.error);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleClearKickSession = async (): Promise<void> => {
+    if (!onClearKickSession) return;
+    setBusy(true);
+    setSettingsError(null);
+    setSyncFeedback(null);
+    try {
+      const res = await onClearKickSession();
+      if (!res.ok) {
+        setSettingsError(res.error);
+      } else {
+        setSyncFeedback({
+          tone: 'success',
+          message: 'Kick session cleared. All local cookies and storage have been reset.',
+        });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="kd-stack">
       {settingsError && <div className="kd-alert">{settingsError}</div>}
+      {syncFeedback && (
+        <div className={`kd-alert ${syncFeedback.tone === 'success' ? 'kd-alert-success' : ''}`}>
+          {syncFeedback.message}
+        </div>
+      )}
+
+      <section
+        className="kd-card"
+        style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+      >
+        <div className="kd-row" style={{ flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
+          <div>
+            <h2 className="kd-section-title">Kick Account &amp; Authentication</h2>
+            <p className="kd-muted kd-subtext">
+              Manage your Kick authentication state and session cookies for tracking and rewards.
+            </p>
+          </div>
+          <div className="kd-row" style={{ gap: '8px' }}>
+            {status && (
+              <span className="kd-muted" style={{ fontSize: '11px' }}>
+                Preview Window: {status.isKickWindowVisible ? 'Open' : 'Hidden'}
+              </span>
+            )}
+            {state.profileProgress?.username ? (
+              <span
+                className="kd-badge"
+                style={{
+                  color: KICK_THEME.accent,
+                  borderColor: 'rgba(83, 252, 24, 0.4)',
+                  background: 'rgba(83, 252, 24, 0.1)',
+                }}
+              >
+                Logged in as @{state.profileProgress.username}
+              </span>
+            ) : state.keeperRuntime.playbackState === 'auth_blocked' ? (
+              <span
+                className="kd-badge"
+                style={{
+                  color: '#EF4444',
+                  borderColor: 'rgba(239, 68, 68, 0.4)',
+                  background: 'rgba(239, 68, 68, 0.12)',
+                }}
+              >
+                Auth Needed / Blocked
+              </span>
+            ) : (
+              <span
+                className="kd-badge"
+                style={{
+                  color: '#9CA3AF',
+                  borderColor: '#24292E',
+                  background: '#0B0E0F',
+                }}
+              >
+                Not Logged In
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div
+          className="kd-row"
+          style={{
+            flexWrap: 'wrap',
+            gap: '10px',
+            padding: '10px 12px',
+            background: '#0B0E0F',
+            borderRadius: '8px',
+            border: `1px solid ${KICK_THEME.border}`,
+          }}
+        >
+          <div style={{ flex: '1 1 300px' }}>
+            <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: '2px' }}>
+              Authentication &amp; Third-Party Sign-In
+            </div>
+            <div className="kd-muted" style={{ fontSize: '11px', lineHeight: '1.4' }}>
+              Google &amp; Apple popup sign-in supported. Cookies persist in your local KickTracker profile.
+              Opening the Kick window allows you to log in directly, verify CAPTCHAs, or switch accounts.
+            </div>
+          </div>
+          <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="kd-btn kd-btn-primary"
+              disabled={busy}
+              onClick={() => void handleOpenKickWindow()}
+            >
+              Open Kick Login Window
+            </button>
+            <button
+              type="button"
+              className="kd-btn kd-btn-danger"
+              disabled={busy}
+              onClick={() => void handleClearKickSession()}
+            >
+              Log Out / Clear Session
+            </button>
+          </div>
+        </div>
+      </section>
 
       <div className="kd-grid-2">
         <section

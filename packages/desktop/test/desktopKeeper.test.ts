@@ -27,6 +27,7 @@ interface MockActionsHarness {
   actions: DesktopKeeperActions;
   navigatedUrls: string[];
   reloadCount: number;
+  clearSessionCount: number;
   muteHistory: boolean[];
   sentCommands: MockWorkerCommand[];
   notifications: Array<{ key: string; title: string; message: string }>;
@@ -57,6 +58,7 @@ function createMockActions(initialMemoryMb: number | null = 96): MockActionsHarn
   const visibilityHistory: boolean[] = [];
   const syncedKeeperConfigs: Array<Pick<AppState['keeperConfig'], 'enabled' | 'ecoMode160p'>> = [];
   let reloadCount = 0;
+  let clearSessionCount = 0;
   let memoryMb = initialMemoryMb;
 
   const actions: DesktopKeeperActions = {
@@ -65,6 +67,9 @@ function createMockActions(initialMemoryMb: number | null = 96): MockActionsHarn
     }),
     reloadWorker: vi.fn(async () => {
       reloadCount += 1;
+    }),
+    clearSessionStorage: vi.fn(async () => {
+      clearSessionCount += 1;
     }),
     setWorkerMuted: vi.fn(async (muted: boolean) => {
       muteHistory.push(muted);
@@ -92,6 +97,9 @@ function createMockActions(initialMemoryMb: number | null = 96): MockActionsHarn
     navigatedUrls,
     get reloadCount() {
       return reloadCount;
+    },
+    get clearSessionCount() {
+      return clearSessionCount;
     },
     muteHistory,
     sentCommands,
@@ -1411,5 +1419,47 @@ describe('desktopKeeperEngine', () => {
       { enabled: true, ecoMode160p: false },
       { enabled: false, ecoMode160p: false },
     ]);
+  });
+
+  it('handles CLEAR_KICK_SESSION by invoking clearSessionStorage, resetting profile progress and keeper runtime', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const mock = createMockActions();
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+
+    // Seed state with an authenticated profile and running keeper
+    await store.updateAppState((prev) => ({
+      ...prev,
+      profileProgress: {
+        username: 'streamerFan',
+        level: 42,
+        progressXp: 120,
+        xpToNextLevel: 500,
+        totalXp: 9000,
+        percentToNextLevel: 24,
+        source: 'api',
+        updatedAt: '2026-11-28T20:00:00.000Z',
+      },
+      keeperRuntime: {
+        ...prev.keeperRuntime,
+        playbackState: 'playing',
+        consecutiveReloads: 3,
+        lastHeartbeatAt: '2026-11-28T20:05:00.000Z',
+      },
+    }));
+
+    const result = await engine.dispatchAction({ type: 'CLEAR_KICK_SESSION' });
+
+    expect(result.ok).toBe(true);
+    expect(mock.clearSessionCount).toBe(1);
+    expect(result.snapshot.appState.profileProgress).toBeNull();
+    expect(result.snapshot.appState.keeperRuntime.playbackState).toBe('idle');
+    expect(result.snapshot.appState.keeperRuntime.consecutiveReloads).toBe(0);
+    expect(result.snapshot.appState.keeperRuntime.lastHeartbeatAt).toBeNull();
+
+    // Verify persisted
+    const loaded = await store.loadAppState();
+    expect(loaded.profileProgress).toBeNull();
+    expect(loaded.keeperRuntime.playbackState).toBe('idle');
   });
 });

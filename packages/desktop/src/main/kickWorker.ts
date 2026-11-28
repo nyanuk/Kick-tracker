@@ -661,6 +661,18 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
 
     notify: options.notify,
 
+    async clearSessionStorage(): Promise<void> {
+      const kickSession = getSessionImpl();
+      if (typeof kickSession.clearStorageData === 'function') {
+        await kickSession.clearStorageData();
+      }
+      currentUrl = DEFAULT_KICK_URL;
+      if (workerWindow && !workerWindow.isDestroyed()) {
+        await workerWindow.loadURL(DEFAULT_KICK_URL);
+        applyEnforcement();
+      }
+    },
+
     async setKickWindowVisible(visible: boolean): Promise<void> {
       isVisible = visible;
 

@@ -484,6 +484,9 @@ export function DashboardApp({
           <SettingsTab
             state={appState}
             desktopConfig={desktopConfig}
+            status={status}
+            onOpenKickWindow={() => dispatch({ type: 'TOGGLE_KICK_WINDOW', visible: true })}
+            onClearKickSession={() => dispatch({ type: 'CLEAR_KICK_SESSION' })}
             onUpdateUiPrefs={(patch) => dispatch({ type: 'UPDATE_UI_PREFS', patch })}
             onUpdateStreakResetHour={(resetHourLocal) =>
               dispatch({ type: 'UPDATE_STREAK_PREFS', resetHourLocal })

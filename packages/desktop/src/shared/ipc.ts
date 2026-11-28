@@ -37,7 +37,8 @@ export type DesktopRendererAction =
   | { type: 'IMPORT_STATE'; rawJson: string; mode: 'replace' | 'merge' }
   | { type: 'UPDATE_DESKTOP_CONFIG'; patch: Partial<DesktopConfig> }
   | { type: 'TOGGLE_KICK_WINDOW'; visible?: boolean }
-  | { type: 'SET_PREVIEW_UNMUTED'; unmuted: boolean };
+  | { type: 'SET_PREVIEW_UNMUTED'; unmuted: boolean }
+  | { type: 'CLEAR_KICK_SESSION' };
 
 export const IPC_CHANNELS = {
   GET_SNAPSHOT: 'kick-desktop:get-snapshot',
