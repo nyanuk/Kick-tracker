@@ -21,7 +21,10 @@ import {
   createNotifier,
   defaultNotifier,
 } from '../src/background/notifier.js';
-import { fetchChannelLiveMap } from '../src/background/serviceWorker.js';
+import {
+  createChromeKeeperActions,
+  fetchChannelLiveMap,
+} from '../src/background/serviceWorker.js';
 
 interface MockActionsHandle {
   actions: KeeperActions;
@@ -1011,5 +1014,141 @@ describe('keeperEngine & notifier & serviceWorker', () => {
     } finally {
       (globalThis as { chrome?: unknown }).chrome = originalChrome;
     }
+  });
+
+  it('Critical 1: createChromeKeeperActions(defaultNotifier) + dispatchCycleNotifications resolves without deadlocking when Streak Saver & 3-Hour Case Ready fire', async () => {
+    const { area } = createMockStorageArea();
+    const createdNotifications: Array<{ id: string; title: string; message: string }> = [];
+    const originalChrome = (globalThis as { chrome?: unknown }).chrome;
+    (globalThis as { chrome?: unknown }).chrome = {
+      storage: { local: area },
+      runtime: {
+        getURL: (path: string) => `chrome-extension://test-id/${path}`,
+      },
+      notifications: {
+        create: vi.fn((id: string, opts: { title: string; message: string }, cb?: () => void) => {
+          createdNotifications.push({ id, title: opts.title, message: opts.message });
+          cb?.();
+          return Promise.resolve(id);
+        }),
+      },
+    };
+
+    try {
+      await defaultNotifier.reset();
+      const actions = createChromeKeeperActions(defaultNotifier);
+
+      const state = createDefaultAppState('2026-11-28T20:00:00.000Z');
+      state.streakState.currentStreakDays = 90;
+      state.streakState.dailyResetAtIso = '2026-11-29T01:00:00.000Z';
+      state.streakState.watchCaseName = 'Sunset Reward Case';
+      state.streakState.watchCaseProgressMinutes = 180;
+      state.streakState.watchCaseTargetMinutes = 180;
+      state.streakState.updatedAt = '2026-11-28T23:30:00.000Z';
+      state.uiPrefs.notifications.streakWarningHoursBeforeReset = 2;
+
+      const nowMs = Date.parse('2026-11-28T23:30:00.000Z');
+      await dispatchCycleNotifications(state, nowMs);
+      await dispatchCycleNotifications(state, nowMs + 60_000);
+      await actions.notify('priority-live:xqc:1', 'Priority #1 Live', 'xqc is live');
+
+      expect(createdNotifications.map((n) => n.title)).toEqual([
+        'Streak Saver',
+        '3-Hour Case Ready',
+        'Priority #1 Live',
+      ]);
+    } finally {
+      (globalThis as { chrome?: unknown }).chrome = originalChrome;
+    }
+  });
+
+  it('Important 1: resets stale lastProgressAtMs on auth_blocked and offline so returning to live establishes a fresh baseline without false stall', async () => {
+    const mock = createMockActions();
+    let state = createDefaultAppState('2026-11-28T16:00:00.000Z');
+    state.keeperConfig.enabled = true;
+    state.keeperRuntime.keeperTabId = 81;
+    state.keeperRuntime.activeChannelSlug = 'xqc';
+
+    const t0 = Date.parse('2026-11-28T16:00:00.000Z');
+    // Healthy at t=0
+    state = await handlePlaybackHeartbeat(
+      state,
+      makeHeartbeat({ currentTime: 100, isLive: true }, t0),
+      t0,
+      mock.actions,
+      81,
+    );
+
+    // Enters auth_blocked at t=15s
+    state = await handlePlaybackHeartbeat(
+      state,
+      makeHeartbeat(
+        { isAuthOrChallengePage: true, videoExists: false, paused: true, currentTime: 0, isLive: false },
+        t0 + 15_000,
+      ),
+      t0 + 15_000,
+      mock.actions,
+      81,
+    );
+    expect(state.keeperRuntime.playbackState).toBe('auth_blocked');
+
+    // Recovers to live 2 minutes later (currentTime restarted at 12): must NOT immediately trigger SOFT_PLAY_RECOVER
+    state = await handlePlaybackHeartbeat(
+      state,
+      makeHeartbeat({ isAuthOrChallengePage: false, videoExists: true, paused: false, currentTime: 12, isLive: true }, t0 + 135_000),
+      t0 + 135_000,
+      mock.actions,
+      81,
+    );
+    expect(state.keeperRuntime.playbackState).toBe('playing');
+    expect(mock.sentCommands).toHaveLength(0);
+
+    // Goes offline at t=150s, then returns live 2 minutes later at t=270s (currentTime 5 < prior 12): still NO false stall
+    state = await handlePlaybackHeartbeat(
+      state,
+      makeHeartbeat({ isLive: false, paused: true, videoExists: false, currentTime: 0 }, t0 + 150_000),
+      t0 + 150_000,
+      mock.actions,
+      81,
+    );
+    expect(state.keeperRuntime.playbackState).toBe('offline');
+
+    state = await handlePlaybackHeartbeat(
+      state,
+      makeHeartbeat({ isLive: true, paused: false, videoExists: true, currentTime: 5 }, t0 + 270_000),
+      t0 + 270_000,
+      mock.actions,
+      81,
+    );
+    expect(state.keeperRuntime.playbackState).toBe('playing');
+    expect(mock.sentCommands).toHaveLength(0);
+    expect(mock.reloadedTabIds).toHaveLength(0);
+  });
+
+  it('Important 2: preserves watchdog SOFT_PLAY_RECOVER state before first heartbeat arrives', async () => {
+    const mock = createMockActions();
+    let state = createDefaultAppState('2026-11-28T16:00:00.000Z');
+    state.keeperConfig.enabled = true;
+    state.keeperRuntime.keeperTabId = 91;
+    state.keeperRuntime.activeChannelSlug = 'xqc';
+    state.keeperRuntime.lastSwitchAt = '2026-11-28T16:00:00.000Z';
+    // Note: lastHeartbeatAt is null, consecutiveReloads is 0
+
+    const t1 = Date.parse('2026-11-28T16:01:05.000Z'); // 65s after switch without any heartbeat
+    state = await runWatchdogCheck(state, t1, mock.actions);
+    expect(mock.sentCommands).toEqual([{ tabId: 91, command: { type: 'SOFT_PLAY_RECOVER' } }]);
+    expect(mock.reloadedTabIds).toHaveLength(0);
+
+    // First heartbeat arrives 15s later still paused/stalled -> must NOT wipe softRecoverSentAtMs; proceeds to reload
+    state = await handlePlaybackHeartbeat(
+      state,
+      makeHeartbeat({ paused: true, currentTime: 0, isLive: true }, t1 + 15_000),
+      t1 + 15_000,
+      mock.actions,
+      91,
+    );
+    expect(mock.sentCommands).toHaveLength(1);
+    expect(mock.reloadedTabIds).toEqual([91]);
+    expect(state.keeperRuntime.consecutiveReloads).toBe(1);
   });
 });

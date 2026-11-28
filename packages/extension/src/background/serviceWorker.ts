@@ -39,68 +39,83 @@ function resolveLocalStorage(): StorageAreaLike | null {
   return area ?? null;
 }
 
+let liveCacheQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueLiveCacheOp<T>(task: () => Promise<T>): Promise<T> {
+  const result = liveCacheQueue.then(task, task);
+  liveCacheQueue = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
 async function readCachedLiveMap(nowMs = Date.now()): Promise<Record<string, ChannelLiveInfo>> {
-  const area = resolveLocalStorage();
-  if (!area) return {};
-  try {
-    const raw = await area.get(LIVE_CACHE_STORAGE_KEY);
-    const entries = raw?.[LIVE_CACHE_STORAGE_KEY];
-    if (typeof entries !== 'object' || entries === null || Array.isArray(entries)) {
-      return {};
-    }
-    const cutoff = nowMs - LIVE_CACHE_TTL_MS;
-    const out: Record<string, ChannelLiveInfo> = {};
-    for (const [slug, val] of Object.entries(entries)) {
-      if (val && typeof val === 'object' && !Array.isArray(val)) {
-        const entry = val as Partial<CachedLiveEntry>;
-        if (
-          entry.info &&
-          typeof entry.observedAtMs === 'number' &&
-          Number.isFinite(entry.observedAtMs) &&
-          entry.observedAtMs >= cutoff
-        ) {
-          out[slug] = entry.info;
+  return enqueueLiveCacheOp(async () => {
+    const area = resolveLocalStorage();
+    if (!area) return {};
+    try {
+      const raw = await area.get(LIVE_CACHE_STORAGE_KEY);
+      const entries = raw?.[LIVE_CACHE_STORAGE_KEY];
+      if (typeof entries !== 'object' || entries === null || Array.isArray(entries)) {
+        return {};
+      }
+      const cutoff = nowMs - LIVE_CACHE_TTL_MS;
+      const out: Record<string, ChannelLiveInfo> = {};
+      for (const [slug, val] of Object.entries(entries)) {
+        if (val && typeof val === 'object' && !Array.isArray(val)) {
+          const entry = val as Partial<CachedLiveEntry>;
+          if (
+            entry.info &&
+            typeof entry.observedAtMs === 'number' &&
+            Number.isFinite(entry.observedAtMs) &&
+            entry.observedAtMs >= cutoff
+          ) {
+            out[slug] = entry.info;
+          }
         }
       }
+      return out;
+    } catch {
+      return {};
     }
-    return out;
-  } catch {
-    return {};
-  }
+  });
 }
 
 async function mergeIntoCachedLiveMap(
   incoming: Record<string, ChannelLiveInfo>,
   nowMs = Date.now(),
 ): Promise<void> {
-  const area = resolveLocalStorage();
-  if (!area) return;
-  try {
-    const raw = await area.get(LIVE_CACHE_STORAGE_KEY);
-    const existing =
-      raw?.[LIVE_CACHE_STORAGE_KEY] &&
-      typeof raw[LIVE_CACHE_STORAGE_KEY] === 'object' &&
-      !Array.isArray(raw[LIVE_CACHE_STORAGE_KEY])
-        ? (raw[LIVE_CACHE_STORAGE_KEY] as Record<string, CachedLiveEntry>)
-        : {};
+  return enqueueLiveCacheOp(async () => {
+    const area = resolveLocalStorage();
+    if (!area) return;
+    try {
+      const raw = await area.get(LIVE_CACHE_STORAGE_KEY);
+      const existing =
+        raw?.[LIVE_CACHE_STORAGE_KEY] &&
+        typeof raw[LIVE_CACHE_STORAGE_KEY] === 'object' &&
+        !Array.isArray(raw[LIVE_CACHE_STORAGE_KEY])
+          ? (raw[LIVE_CACHE_STORAGE_KEY] as Record<string, CachedLiveEntry>)
+          : {};
 
-    const cutoff = nowMs - LIVE_CACHE_TTL_MS;
-    const next: Record<string, CachedLiveEntry> = {};
-    for (const [slug, entry] of Object.entries(existing)) {
-      if (entry && typeof entry.observedAtMs === 'number' && entry.observedAtMs >= cutoff) {
-        next[slug] = entry;
+      const cutoff = nowMs - LIVE_CACHE_TTL_MS;
+      const next: Record<string, CachedLiveEntry> = {};
+      for (const [slug, entry] of Object.entries(existing)) {
+        if (entry && typeof entry.observedAtMs === 'number' && entry.observedAtMs >= cutoff) {
+          next[slug] = entry;
+        }
       }
-    }
-    for (const [slug, info] of Object.entries(incoming)) {
-      const normalized = normalizeSlug(info.slug || slug);
-      if (normalized) {
-        next[normalized] = { info: { ...info, slug: normalized }, observedAtMs: nowMs };
+      for (const [slug, info] of Object.entries(incoming)) {
+        const normalized = normalizeSlug(info.slug || slug);
+        if (normalized) {
+          next[normalized] = { info: { ...info, slug: normalized }, observedAtMs: nowMs };
+        }
       }
+      await area.set({ [LIVE_CACHE_STORAGE_KEY]: next });
+    } catch {
+      // Ignore storage cache errors cleanly.
     }
-    await area.set({ [LIVE_CACHE_STORAGE_KEY]: next });
-  } catch {
-    // Ignore storage cache errors cleanly.
-  }
+  });
 }
 
 async function fetchSingleChannelLiveInfo(
@@ -275,7 +290,11 @@ export function createChromeKeeperActions(
     },
 
     async updateTabUrl(tabId, url) {
-      await chrome.tabs.update(tabId, { url });
+      try {
+        await chrome.tabs.update(tabId, { url });
+      } catch {
+        // Ignore if tab was closed concurrently.
+      }
     },
 
     async setTabMuted(tabId, muted) {
@@ -370,8 +389,20 @@ export function initServiceWorker(): void {
   async function ensureAlarms(): Promise<void> {
     if (!chrome.alarms?.create) return;
     try {
-      await chrome.alarms.create(ALARM_KEEPER_POLL, { periodInMinutes: 1 });
-      await chrome.alarms.create(ALARM_WATCHDOG_CHECK, { periodInMinutes: 1 });
+      const pollAlarm =
+        typeof chrome.alarms.get === 'function'
+          ? await chrome.alarms.get(ALARM_KEEPER_POLL)
+          : undefined;
+      if (!pollAlarm) {
+        await chrome.alarms.create(ALARM_KEEPER_POLL, { periodInMinutes: 1 });
+      }
+      const watchdogAlarm =
+        typeof chrome.alarms.get === 'function'
+          ? await chrome.alarms.get(ALARM_WATCHDOG_CHECK)
+          : undefined;
+      if (!watchdogAlarm) {
+        await chrome.alarms.create(ALARM_WATCHDOG_CHECK, { periodInMinutes: 1 });
+      }
     } catch {
       // Ignore alarm registration failures in constrained test mocks.
     }
@@ -403,20 +434,20 @@ export function initServiceWorker(): void {
       return next;
     });
 
-    await dispatchCycleNotifications(finalState, Date.now(), actions.notify);
+    await dispatchCycleNotifications(finalState, Date.now());
   }
 
   chrome.runtime.onInstalled?.addListener(() => {
-    void ensureAlarms();
+    void ensureAlarms().catch(() => {});
   });
 
   chrome.runtime.onStartup?.addListener(() => {
-    void ensureAlarms();
+    void ensureAlarms().catch(() => {});
   });
 
   chrome.alarms?.onAlarm?.addListener((alarm) => {
     if (alarm.name === ALARM_KEEPER_POLL) {
-      void runPollAlarmCycle();
+      void runPollAlarmCycle().catch(() => {});
     } else if (alarm.name === ALARM_WATCHDOG_CHECK) {
       void enqueueBackgroundTask(async () => {
         const latest = await storageClient.loadState();
@@ -424,7 +455,7 @@ export function initServiceWorker(): void {
         if (next !== latest) {
           await storageClient.updateState(() => next);
         }
-      });
+      }).catch(() => {});
     }
   });
 
@@ -440,7 +471,7 @@ export function initServiceWorker(): void {
       ) {
         await actions.sendTabCommand(tabId, { type: 'APPLY_ECO_QUALITY' });
       }
-    });
+    }).catch(() => {});
   });
 
   chrome.tabs?.onRemoved?.addListener((tabId) => {
@@ -473,7 +504,7 @@ export function initServiceWorker(): void {
         },
       );
       await storageClient.updateState(() => stopped);
-    });
+    }).catch(() => {});
   });
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -511,7 +542,7 @@ export function initServiceWorker(): void {
         message.type === 'DOM_REWARDS_SNAPSHOT' ||
         message.type === 'LOG_MANUAL_REWARD'
       ) {
-        await dispatchCycleNotifications(result.state, nowMs, actions.notify);
+        await dispatchCycleNotifications(result.state, nowMs);
       }
 
       if (message.type === 'GET_STATE') {
@@ -520,7 +551,7 @@ export function initServiceWorker(): void {
       }
 
       if (message.type === 'KEEPER_START') {
-        void runPollAlarmCycle();
+        void runPollAlarmCycle().catch(() => {});
       }
 
       return result.response ?? { ok: true, state: result.state };
@@ -534,7 +565,7 @@ export function initServiceWorker(): void {
     return true;
   });
 
-  void ensureAlarms();
+  void ensureAlarms().catch(() => {});
 }
 
 initServiceWorker();

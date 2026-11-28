@@ -495,7 +495,9 @@ export async function handlePlaybackHeartbeat(
     const shouldResetKeeperTracker =
       store.keeper.keeperTabId !== senderTabId ||
       (state.keeperRuntime.lastHeartbeatAt === null &&
-        state.keeperRuntime.consecutiveReloads === 0) ||
+        state.keeperRuntime.consecutiveReloads === 0 &&
+        store.keeper.softRecoverSentAtMs === null &&
+        store.keeper.lastReloadAtMs === null) ||
       (store.keeper.lastProgressAtMs !== null && nowMs < store.keeper.lastProgressAtMs);
 
     if (shouldResetKeeperTracker) {
@@ -592,6 +594,7 @@ export async function handlePlaybackHeartbeat(
   };
 
   if (hb.isAuthOrChallengePage) {
+    store.keeper.lastProgressAtMs = null;
     store.keeper.stalledSinceMs = null;
     store.keeper.softRecoverSentAtMs = null;
     store.keeper.healthySinceMs = null;
@@ -661,6 +664,7 @@ export async function handlePlaybackHeartbeat(
   }
 
   if (!hb.isLive) {
+    store.keeper.lastProgressAtMs = null;
     store.keeper.stalledSinceMs = null;
     store.keeper.softRecoverSentAtMs = null;
     store.keeper.healthySinceMs = null;
@@ -708,13 +712,15 @@ export async function handlePlaybackHeartbeat(
     }
   }
 
-  // Initial live baseline before any prior currentTime existed
+  // Initial live baseline before any prior currentTime existed (or returning from auth_blocked / offline)
+  const returningFromInactive =
+    prevPlaybackState === 'auth_blocked' || prevPlaybackState === 'offline';
   if (
-    prevTabCurrentTime === null &&
+    (prevTabCurrentTime === null || returningFromInactive) &&
     store.keeper.lastProgressAtMs === null &&
     hb.videoExists &&
     !hb.paused &&
-    store.keeper.lastReloadAtMs === null
+    (store.keeper.lastReloadAtMs === null || returningFromInactive)
   ) {
     store.keeper.lastProgressAtMs = nowMs;
     nextState = {
