@@ -59,6 +59,7 @@ export interface DesktopKeeperActions {
   notify(key: string, title: string, message: string): Promise<void>;
   setKickWindowVisible?(visible: boolean): Promise<void>;
   getWorkerMemoryMb?(): Promise<number | null>;
+  syncKeeperConfig?(keeperConfig: Pick<AppState['keeperConfig'], 'enabled' | 'ecoMode160p'>): void;
 }
 
 export interface DesktopPlaybackHeartbeat {
@@ -676,6 +677,7 @@ export function createDesktopKeeperEngine(
         `Reloading stalled Keeper worker (attempt ${nextCount}/${MAX_CONSECUTIVE_RELOADS}).`,
         nowMs,
       );
+      actions.syncKeeperConfig?.(nextState.keeperConfig);
       await actions.reloadWorker();
       await actions.setWorkerMuted(computeWorkerMuted());
     }
@@ -1029,6 +1031,7 @@ export function createDesktopKeeperEngine(
       return state;
     }
 
+    actions.syncKeeperConfig?.(state.keeperConfig);
     const nowIso = new Date(nowMs).toISOString();
     let nextState = state;
 
@@ -1236,6 +1239,8 @@ export function createDesktopKeeperEngine(
                 ? 'fallback'
                 : 'none';
 
+            actions.syncKeeperConfig?.(nextState.keeperConfig);
+
             if (
               nextState.keeperRuntime.playbackState !== 'auth_blocked' &&
               (!wasEnabled || nextState.keeperRuntime.activeChannelSlug === null)
@@ -1306,6 +1311,7 @@ export function createDesktopKeeperEngine(
                 lastHeartbeatAt: null,
               },
             };
+            actions.syncKeeperConfig?.(nextState.keeperConfig);
             nextState = addHealthEntry(
               nextState,
               'stopped',
@@ -1363,6 +1369,7 @@ export function createDesktopKeeperEngine(
               keeperConfig: nextConfig,
             };
 
+            actions.syncKeeperConfig?.(nextState.keeperConfig);
             await actions.setWorkerMuted(computeWorkerMuted());
             if (
               patch.ecoMode160p === true &&
@@ -1550,6 +1557,7 @@ export function createDesktopKeeperEngine(
             } else {
               await evaluateXpStagnation(saved, desktopConfig, nowMs);
             }
+            actions.syncKeeperConfig?.(saved.keeperConfig);
             await actions.setWorkerMuted(computeWorkerMuted());
             await notifier?.dispatchCycleNotifications(saved, nowMs);
             return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
@@ -2000,6 +2008,7 @@ export function createDesktopKeeperEngine(
 
         const nextState = clearEphemeralRuntimeState(state);
         const saved = await persistIfChanged(state, nextState);
+        actions.syncKeeperConfig?.(saved.keeperConfig);
         await notifier?.dispatchCycleNotifications(saved, nowMs);
         return buildSnapshot(saved, desktopConfig);
       });

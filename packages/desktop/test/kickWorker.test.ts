@@ -1,3 +1,4 @@
+import type { BrowserWindowConstructorOptions } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
 import { createDefaultAppState, type AppState } from '@kick-tracker/core';
 import { createDefaultDesktopConfig, type DesktopConfig } from '../src/shared/desktopConfig.js';
@@ -260,29 +261,59 @@ describe('buildTrayTooltip', () => {
 describe('createKickWorkerManager', () => {
   function createFakeWindowHarness() {
     const createdWindows: Array<{
+      options: BrowserWindowConstructorOptions;
       win: WorkerManagedWindow;
       loadedUrls: string[];
       muteCalls: boolean[];
+      sentMessages: Array<{ channel: string; payload: unknown }>;
+      setFrameRateCalls: number[];
+      reloadCount: number;
       showCount: number;
       hideCount: number;
       destroyCount: number;
       setUrl: (url: string) => void;
+      emitWebContentsEvent: (event: string, ...args: unknown[]) => void;
+      emitWindowEvent: (event: string, ...args: unknown[]) => void;
     }> = [];
 
-    const createWindow = () => {
+    const createWindow = (options: BrowserWindowConstructorOptions) => {
       let currentLoadedUrl = 'about:blank';
       let destroyed = false;
       const loadedUrls: string[] = [];
       const muteCalls: boolean[] = [];
+      const sentMessages: Array<{ channel: string; payload: unknown }> = [];
+      const setFrameRateCalls: number[] = [];
+      const winListeners = new Map<string, Array<(...args: unknown[]) => void>>();
+      const wcListeners = new Map<string, Array<(...args: unknown[]) => void>>();
+
+      const emit = (
+        map: Map<string, Array<(...args: unknown[]) => void>>,
+        event: string,
+        ...args: unknown[]
+      ) => {
+        for (const cb of map.get(event) ?? []) {
+          cb(...args);
+        }
+      };
 
       const entry = {
+        options,
         loadedUrls,
         muteCalls,
+        sentMessages,
+        setFrameRateCalls,
+        reloadCount: 0,
         showCount: 0,
         hideCount: 0,
         destroyCount: 0,
         setUrl(url: string) {
           currentLoadedUrl = url;
+        },
+        emitWebContentsEvent(event: string, ...args: unknown[]) {
+          emit(wcListeners, event, ...args);
+        },
+        emitWindowEvent(event: string, ...args: unknown[]) {
+          emit(winListeners, event, ...args);
         },
         win: null as unknown as WorkerManagedWindow,
       };
@@ -299,25 +330,43 @@ describe('createKickWorkerManager', () => {
         destroy: () => {
           destroyed = true;
           entry.destroyCount += 1;
+          emit(winListeners, 'closed');
         },
         loadURL: async (url: string) => {
           currentLoadedUrl = url;
           loadedUrls.push(url);
+          emit(wcListeners, 'did-finish-load');
         },
-        on: () => win,
+        on: (event: string, listener: (...args: unknown[]) => void) => {
+          const list = winListeners.get(event) ?? [];
+          list.push(listener);
+          winListeners.set(event, list);
+          return win;
+        },
         webContents: {
           id: createdWindows.length + 10,
           isDestroyed: () => destroyed,
           getURL: () => currentLoadedUrl,
           getOSProcessId: () => 1234,
-          reload: () => {},
+          reload: () => {
+            entry.reloadCount += 1;
+          },
           setAudioMuted: (muted: boolean) => {
             muteCalls.push(muted);
           },
-          send: () => {},
-          setFrameRate: () => {},
+          send: (channel: string, payload: unknown) => {
+            sentMessages.push({ channel, payload });
+          },
+          setFrameRate: (fps: number) => {
+            setFrameRateCalls.push(fps);
+          },
           setWindowOpenHandler: () => {},
-          on: () => win.webContents,
+          on: (event: string, listener: (...args: unknown[]) => void) => {
+            const list = wcListeners.get(event) ?? [];
+            list.push(listener);
+            wcListeners.set(event, list);
+            return win.webContents;
+          },
         },
       };
 
@@ -382,5 +431,186 @@ describe('createKickWorkerManager', () => {
     expect(harness.createdWindows[0].destroyCount).toBe(1);
     expect(harness.createdWindows[1].showCount).toBe(1);
     expect(harness.createdWindows[1].loadedUrls).toEqual(['https://kick.com/login']);
+  });
+
+  it('promotes offscreen_1fps window to framed non-offscreen 640x360 preview on show and restores offscreen_1fps muted on hide', async () => {
+    const harness = createFakeWindowHarness();
+    const manager = createKickWorkerManager({
+      preloadPath: 'kickPreload.cjs',
+      initialConfig: { ...createDefaultDesktopConfig(), workerMode: 'offscreen_1fps' },
+      notify: async () => {},
+      isAppQuitting: () => false,
+      createWindow: harness.createWindow,
+      getSession: harness.getSession,
+    });
+
+    await manager.actions.navigateWorker('https://kick.com/xqc');
+    expect(harness.createdWindows).toHaveLength(1);
+    expect(harness.createdWindows[0].options.webPreferences?.offscreen).toBe(true);
+    expect(harness.createdWindows[0].setFrameRateCalls).toEqual([1]);
+
+    // Show Kick Window -> promotes to interactive framed non-offscreen 640x360 preserving URL
+    await manager.actions.setKickWindowVisible?.(true);
+    expect(harness.createdWindows).toHaveLength(2);
+    expect(harness.createdWindows[0].destroyCount).toBe(1);
+
+    const previewWin = harness.createdWindows[1];
+    expect(previewWin.options.width).toBe(640);
+    expect(previewWin.options.height).toBe(360);
+    expect(previewWin.options.frame).toBe(true);
+    expect(previewWin.options.show).toBe(true);
+    expect(previewWin.options.skipTaskbar).toBe(false);
+    expect(previewWin.options.webPreferences?.offscreen).toBe(false);
+    expect(previewWin.setFrameRateCalls).toEqual([]);
+    expect(previewWin.showCount).toBe(1);
+    expect(previewWin.loadedUrls).toEqual(['https://kick.com/xqc']);
+
+    // User unmutes preview and navigates to login inside preview
+    manager.syncPreviewUnmuted(true);
+    expect(previewWin.muteCalls[previewWin.muteCalls.length - 1]).toBe(false);
+    previewWin.setUrl('https://kick.com/login');
+
+    // Hide Kick Window -> restores offscreen_1fps with preserved URL and setAudioMuted(true)
+    await manager.actions.setKickWindowVisible?.(false);
+    expect(harness.createdWindows).toHaveLength(3);
+    expect(previewWin.destroyCount).toBe(1);
+
+    const restoredWin = harness.createdWindows[2];
+    expect(restoredWin.options.webPreferences?.offscreen).toBe(true);
+    expect(restoredWin.setFrameRateCalls).toEqual([1]);
+    expect(restoredWin.loadedUrls).toEqual(['https://kick.com/login']);
+    expect(restoredWin.muteCalls[restoredWin.muteCalls.length - 1]).toBe(true);
+  });
+
+  it('promotes micro_window to framed non-offscreen 640x360 preview on show and restores micro_window muted on hide or close', async () => {
+    const harness = createFakeWindowHarness();
+    const onUserClosedPreview = vi.fn();
+    const manager = createKickWorkerManager({
+      preloadPath: 'kickPreload.cjs',
+      initialConfig: { ...createDefaultDesktopConfig(), workerMode: 'micro_window' },
+      notify: async () => {},
+      onUserClosedPreview,
+      isAppQuitting: () => false,
+      createWindow: harness.createWindow,
+      getSession: harness.getSession,
+    });
+
+    await manager.actions.navigateWorker('https://kick.com/shroud');
+    expect(harness.createdWindows[0].options.width).toBe(180);
+    expect(harness.createdWindows[0].options.height).toBe(110);
+    expect(harness.createdWindows[0].options.frame).toBe(false);
+
+    await manager.actions.setKickWindowVisible?.(true);
+    expect(harness.createdWindows).toHaveLength(2);
+    expect(harness.createdWindows[0].destroyCount).toBe(1);
+
+    const previewWin = harness.createdWindows[1];
+    expect(previewWin.options.width).toBe(640);
+    expect(previewWin.options.height).toBe(360);
+    expect(previewWin.options.frame).toBe(true);
+    expect(previewWin.options.show).toBe(true);
+    expect(previewWin.options.skipTaskbar).toBe(false);
+    expect(previewWin.options.webPreferences?.offscreen).toBe(false);
+    expect(previewWin.loadedUrls).toEqual(['https://kick.com/shroud']);
+
+    // Hide via setKickWindowVisible(false)
+    await manager.actions.setKickWindowVisible?.(false);
+    expect(harness.createdWindows).toHaveLength(3);
+    expect(previewWin.destroyCount).toBe(1);
+    const restored1 = harness.createdWindows[2];
+    expect(restored1.options.width).toBe(180);
+    expect(restored1.options.height).toBe(110);
+    expect(restored1.options.frame).toBe(false);
+    expect(restored1.loadedUrls).toEqual(['https://kick.com/shroud']);
+    expect(restored1.muteCalls[restored1.muteCalls.length - 1]).toBe(true);
+
+    // Show again and simulate user clicking X (close event)
+    await manager.actions.setKickWindowVisible?.(true);
+    expect(harness.createdWindows).toHaveLength(4);
+    const previewWin2 = harness.createdWindows[3];
+    const preventDefault = vi.fn();
+    previewWin2.emitWindowEvent('close', { preventDefault });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(onUserClosedPreview).toHaveBeenCalledTimes(1);
+    expect(harness.createdWindows).toHaveLength(5);
+    const restored2 = harness.createdWindows[4];
+    expect(restored2.options.width).toBe(180);
+    expect(restored2.options.height).toBe(110);
+    expect(restored2.options.frame).toBe(false);
+    expect(restored2.muteCalls[restored2.muteCalls.length - 1]).toBe(true);
+  });
+
+  it('awaits did-finish-load on reloadWorker and sends APPLY_ECO_QUALITY on did-finish-load after reload and workerMode recreation', async () => {
+    const harness = createFakeWindowHarness();
+    const manager = createKickWorkerManager({
+      preloadPath: 'kickPreload.cjs',
+      initialConfig: { ...createDefaultDesktopConfig(), workerMode: 'hidden' },
+      notify: async () => {},
+      isAppQuitting: () => false,
+      createWindow: harness.createWindow,
+      getSession: harness.getSession,
+    });
+
+    manager.actions.syncKeeperConfig?.({ enabled: true, ecoMode160p: true });
+    await manager.actions.navigateWorker('https://kick.com/xqc');
+
+    const win0 = harness.createdWindows[0];
+    expect(win0.sentMessages).toContainEqual({
+      channel: WORKER_IPC_CHANNELS.COMMAND,
+      payload: { type: 'APPLY_ECO_QUALITY' },
+    });
+
+    win0.sentMessages.length = 0;
+
+    let reloadResolved = false;
+    const reloadPromise = manager.actions.reloadWorker().then(() => {
+      reloadResolved = true;
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(win0.reloadCount).toBe(1);
+    expect(reloadResolved).toBe(false);
+    expect(
+      win0.sentMessages.some(
+        (m) =>
+          m.channel === WORKER_IPC_CHANNELS.COMMAND &&
+          (m.payload as { type?: string })?.type === 'APPLY_ECO_QUALITY',
+      ),
+    ).toBe(false);
+
+    win0.emitWebContentsEvent('did-finish-load');
+    await reloadPromise;
+    expect(reloadResolved).toBe(true);
+    expect(win0.sentMessages).toContainEqual({
+      channel: WORKER_IPC_CHANNELS.COMMAND,
+      payload: { type: 'APPLY_ECO_QUALITY' },
+    });
+
+    // Mode recreation preserves Eco 160p after did-finish-load on the newly recreated window
+    await manager.syncDesktopConfig({
+      ...createDefaultDesktopConfig(),
+      workerMode: 'offscreen_1fps',
+    });
+    expect(harness.createdWindows).toHaveLength(2);
+    expect(harness.createdWindows[1].sentMessages).toContainEqual({
+      channel: WORKER_IPC_CHANNELS.COMMAND,
+      payload: { type: 'APPLY_ECO_QUALITY' },
+    });
+
+    // When ecoMode160p or keeper enabled is false, did-finish-load does NOT send APPLY_ECO_QUALITY
+    manager.actions.syncKeeperConfig?.({ enabled: true, ecoMode160p: false });
+    harness.createdWindows[1].sentMessages.length = 0;
+    harness.createdWindows[1].emitWebContentsEvent('did-finish-load');
+    expect(
+      harness.createdWindows[1].sentMessages.some(
+        (m) =>
+          m.channel === WORKER_IPC_CHANNELS.COMMAND &&
+          (m.payload as { type?: string })?.type === 'APPLY_ECO_QUALITY',
+      ),
+    ).toBe(false);
   });
 });

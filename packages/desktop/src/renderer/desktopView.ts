@@ -58,10 +58,10 @@ export const WORKER_MODE_OPTIONS: Array<{
   },
   {
     value: 'micro_window',
-    label: 'Micro-Window',
+    label: 'Micro-Window (180x110)',
     shortLabel: 'Micro-Window',
     description:
-      'Keeps a tiny 320x180 muted preview window active for maximum Kick heartbeat compatibility.',
+      'Keeps a tiny 180x110 muted preview window active for maximum Kick heartbeat compatibility.',
   },
 ];
 
@@ -195,21 +195,44 @@ export function deriveWorkerStatusPill(snapshot: DesktopStateSnapshot): WorkerSt
   if (!keeperConfig.enabled) {
     return { label: 'Stopped', tone: 'muted' };
   }
+  if (playbackState === 'paused') {
+    return {
+      label: activeChannelSlug ? `Paused ${activeChannelSlug}` : 'Paused',
+      tone: 'warning',
+    };
+  }
+  if (playbackState === 'stalled') {
+    return {
+      label: activeChannelSlug ? `Stalled ${activeChannelSlug}` : 'Stalled',
+      tone: 'warning',
+    };
+  }
+  if (playbackState === 'offline') {
+    return {
+      label: activeChannelSlug ? `Offline ${activeChannelSlug}` : 'Offline',
+      tone: 'warning',
+    };
+  }
   if (activeSource === 'fallback') {
     return {
       label: activeChannelSlug ? `Fallback ${activeChannelSlug}` : 'Fallback',
       tone: 'info',
     };
   }
-  if (playbackState === 'paused' || playbackState === 'stalled' || playbackState === 'offline') {
+  if (activeSource === 'priority') {
+    const normalizedSlug = activeChannelSlug ? cleanChannelSlug(activeChannelSlug) : '';
+    const matchedIndex = normalizedSlug
+      ? keeperConfig.priorityChannels.findIndex((slug) => cleanChannelSlug(slug) === normalizedSlug)
+      : -1;
+    const rank = matchedIndex >= 0 ? matchedIndex + 1 : 1;
     return {
-      label: activeChannelSlug ? `Paused ${activeChannelSlug}` : 'Paused',
-      tone: 'warning',
+      label: activeChannelSlug ? `Playing #${rank} ${activeChannelSlug}` : 'Playing',
+      tone: 'accent',
     };
   }
-  if (activeSource === 'priority' || playbackState === 'playing') {
+  if (playbackState === 'playing') {
     return {
-      label: activeChannelSlug ? `Playing #1 ${activeChannelSlug}` : 'Playing',
+      label: activeChannelSlug ? `Playing ${activeChannelSlug}` : 'Playing',
       tone: 'accent',
     };
   }

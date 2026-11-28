@@ -17,6 +17,7 @@ import { installResourceFilter, type ResourceFilterSession } from './resourceFil
 export const KICK_WORKER_PARTITION = 'persist:kick';
 const DEFAULT_KICK_URL = 'https://kick.com/';
 const CHANNEL_FETCH_TIMEOUT_MS = 8_000;
+const RELOAD_FINISH_TIMEOUT_MS = 10_000;
 
 export interface WorkerWebContentsLike {
   setAudioMuted(muted: boolean): void;
@@ -42,6 +43,8 @@ export interface WorkerManagedWebContents {
   isDestroyed(): boolean;
   setWindowOpenHandler(handler: (details: { url: string }) => { action: 'deny' | 'allow' }): void;
   on(event: string, listener: (...args: any[]) => void): unknown;
+  once?(event: string, listener: (...args: any[]) => void): unknown;
+  removeListener?(event: string, listener: (...args: any[]) => void): unknown;
 }
 
 export interface WorkerManagedWindow {
@@ -101,10 +104,13 @@ export function isAllowedKickNavigationUrl(rawUrl: string): boolean {
 
 /**
  * Build Electron `BrowserWindowConstructorOptions` for the configured Kick Worker mode.
+ * When `isPreview` is true, returns an interactive framed 640x360 non-offscreen window
+ * so login/CAPTCHA and stream preview render properly regardless of background mode.
  */
 export function buildKickWorkerWindowOptions(
   config: DesktopConfig,
   preloadPath: string,
+  isPreview = false,
 ): BrowserWindowConstructorOptions {
   const baseWebPreferences: Electron.WebPreferences = {
     backgroundThrottling: false,
@@ -114,6 +120,20 @@ export function buildKickWorkerWindowOptions(
     sandbox: false,
     preload: preloadPath,
   };
+
+  if (isPreview) {
+    return {
+      show: true,
+      skipTaskbar: false,
+      frame: true,
+      width: 640,
+      height: 360,
+      webPreferences: {
+        ...baseWebPreferences,
+        offscreen: false,
+      },
+    };
+  }
 
   switch (config.workerMode) {
     case 'offscreen_1fps':
@@ -323,6 +343,51 @@ export interface KickWorkerManager {
   destroy(): void;
 }
 
+function reloadAndWaitForFinish(win: WorkerManagedWindow): Promise<void> {
+  if (win.isDestroyed() || win.webContents.isDestroyed()) {
+    return Promise.resolve();
+  }
+
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const cleanup = (): void => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      win.webContents.removeListener?.('did-finish-load', onDone);
+      win.webContents.removeListener?.('did-fail-load', onDone);
+      win.webContents.removeListener?.('destroyed', onDone);
+    };
+
+    const onDone = (): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve();
+    };
+
+    if (typeof win.webContents.once === 'function') {
+      win.webContents.once('did-finish-load', onDone);
+      win.webContents.once('did-fail-load', onDone);
+      win.webContents.once('destroyed', onDone);
+    } else {
+      win.webContents.on('did-finish-load', onDone);
+      win.webContents.on('did-fail-load', onDone);
+      win.webContents.on('destroyed', onDone);
+    }
+
+    timer = setTimeout(onDone, RELOAD_FINISH_TIMEOUT_MS);
+    if (typeof (timer as { unref?: () => void }).unref === 'function') {
+      (timer as { unref: () => void }).unref();
+    }
+
+    win.webContents.reload();
+  });
+}
+
 /**
  * Create the Electron Kick Worker window controller, wiring `persist:kick`
  * resource-saver filtering, navigation locking, offscreen 1fps paint handling,
@@ -332,6 +397,8 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
   let config: DesktopConfig = options.initialConfig;
   let isVisible = false;
   let allowPreviewUnmute = false;
+  let ecoMode160pEnabled = false;
+  let isWindowPromotedForPreview = false;
   let workerWindow: WorkerManagedWindow | null = null;
   let filterInstalled = false;
   let currentUrl: string | null = null;
@@ -362,16 +429,65 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     );
   }
 
+  function maybeSendEcoQuality(win: WorkerManagedWindow): void {
+    if (win.isDestroyed() || win.webContents.isDestroyed()) return;
+    if (ecoMode160pEnabled && !isBlankOrEmptyUrl(win.webContents.getURL())) {
+      win.webContents.send(WORKER_IPC_CHANNELS.COMMAND, { type: 'APPLY_ECO_QUALITY' });
+    }
+  }
+
+  function captureValidUrlFromWindow(win: WorkerManagedWindow): void {
+    const loadedUrl = win.webContents.getURL();
+    if (!isBlankOrEmptyUrl(loadedUrl) && isAllowedKickNavigationUrl(loadedUrl)) {
+      currentUrl = loadedUrl;
+    }
+  }
+
+  async function restoreFromPromotedPreview(): Promise<void> {
+    if (!isWindowPromotedForPreview) {
+      return;
+    }
+    const prev = workerWindow;
+    if (prev && !prev.isDestroyed()) {
+      captureValidUrlFromWindow(prev);
+      prev.hide();
+      workerWindow = null;
+      isWindowPromotedForPreview = false;
+      prev.destroy();
+    } else {
+      workerWindow = null;
+      isWindowPromotedForPreview = false;
+    }
+
+    const hasValidUrl =
+      currentUrl !== null &&
+      !isBlankOrEmptyUrl(currentUrl) &&
+      isAllowedKickNavigationUrl(currentUrl);
+
+    if (hasValidUrl || config.workerMode === 'micro_window') {
+      const targetUrl = hasValidUrl ? currentUrl! : DEFAULT_KICK_URL;
+      currentUrl = targetUrl;
+      const restored = ensureWorkerWindow();
+      applyEnforcement();
+      await restored.loadURL(targetUrl);
+      applyEnforcement();
+    }
+  }
+
   function ensureWorkerWindow(): WorkerManagedWindow {
     if (workerWindow && !workerWindow.isDestroyed()) {
       return workerWindow;
     }
 
     ensureFilterInstalled();
-    const win = createWindowImpl(buildKickWorkerWindowOptions(config, options.preloadPath));
+    const usePreviewOptions = isVisible && config.workerMode !== 'hidden';
+    isWindowPromotedForPreview = usePreviewOptions;
+    const win = createWindowImpl(
+      buildKickWorkerWindowOptions(config, options.preloadPath, usePreviewOptions),
+    );
     workerWindow = win;
 
-    if (config.workerMode === 'offscreen_1fps') {
+    if (config.workerMode === 'offscreen_1fps' && !usePreviewOptions) {
       win.webContents.setFrameRate(1);
       win.webContents.on('paint', () => {
         // Intentional no-op listener required to keep offscreen frame capture active at 1fps.
@@ -388,6 +504,7 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
 
     win.webContents.on('did-finish-load', () => {
       applyEnforcement();
+      maybeSendEcoQuality(win);
     });
 
     win.webContents.on('dom-ready', () => {
@@ -401,7 +518,16 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
       // Hide instead of destroying on manual window close, immediately re-muting and enabling resource-saver.
       event.preventDefault();
       isVisible = false;
-      win.hide();
+      if (isWindowPromotedForPreview) {
+        win.hide();
+        applyEnforcement();
+        void restoreFromPromotedPreview();
+        options.onUserClosedPreview?.();
+        return;
+      }
+      if (config.workerMode !== 'micro_window') {
+        win.hide();
+      }
       applyEnforcement();
       options.onUserClosedPreview?.();
     });
@@ -409,6 +535,7 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     win.on('closed', () => {
       if (workerWindow === win) {
         workerWindow = null;
+        isWindowPromotedForPreview = false;
       }
     });
 
@@ -432,8 +559,8 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
       if (!workerWindow || workerWindow.isDestroyed()) {
         return;
       }
+      await reloadAndWaitForFinish(workerWindow);
       applyEnforcement();
-      workerWindow.webContents.reload();
     },
 
     async setWorkerMuted(muted: boolean): Promise<void> {
@@ -443,6 +570,10 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
       // Background worker must never emit audio while hidden.
       const effectiveMuted = isVisible ? muted : true;
       workerWindow.webContents.setAudioMuted(effectiveMuted);
+    },
+
+    syncKeeperConfig(keeperConfig: Pick<AppState['keeperConfig'], 'enabled' | 'ecoMode160p'>): void {
+      ecoMode160pEnabled = Boolean(keeperConfig.enabled && keeperConfig.ecoMode160p);
     },
 
     async sendWorkerCommand(command: DesktopWorkerCommand): Promise<void> {
@@ -456,24 +587,46 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
 
     async setKickWindowVisible(visible: boolean): Promise<void> {
       isVisible = visible;
-      const win = visible ? ensureWorkerWindow() : workerWindow;
-      if (win && !win.isDestroyed()) {
-        if (visible) {
-          win.show();
-          win.focus();
-          const loadedUrl = win.webContents.getURL();
-          if (isBlankOrEmptyUrl(currentUrl) || isBlankOrEmptyUrl(loadedUrl)) {
-            const targetUrl =
-              currentUrl && !isBlankOrEmptyUrl(currentUrl) && isAllowedKickNavigationUrl(currentUrl)
-                ? currentUrl
-                : DEFAULT_KICK_URL;
-            currentUrl = targetUrl;
-            applyEnforcement();
-            await win.loadURL(targetUrl);
-          }
-        } else {
-          win.hide();
+
+      if (visible) {
+        if (
+          config.workerMode !== 'hidden' &&
+          workerWindow &&
+          !workerWindow.isDestroyed() &&
+          !isWindowPromotedForPreview
+        ) {
+          const prev = workerWindow;
+          captureValidUrlFromWindow(prev);
+          workerWindow = null;
+          prev.destroy();
         }
+
+        const win = ensureWorkerWindow();
+        win.show();
+        win.focus();
+
+        const loadedUrl = win.webContents.getURL();
+        if (isBlankOrEmptyUrl(currentUrl) || isBlankOrEmptyUrl(loadedUrl)) {
+          const targetUrl =
+            currentUrl && !isBlankOrEmptyUrl(currentUrl) && isAllowedKickNavigationUrl(currentUrl)
+              ? currentUrl
+              : DEFAULT_KICK_URL;
+          currentUrl = targetUrl;
+          applyEnforcement();
+          await win.loadURL(targetUrl);
+        }
+        applyEnforcement();
+        return;
+      }
+
+      if (isWindowPromotedForPreview) {
+        await restoreFromPromotedPreview();
+        applyEnforcement();
+        return;
+      }
+
+      if (workerWindow && !workerWindow.isDestroyed() && config.workerMode !== 'micro_window') {
+        workerWindow.hide();
       }
       applyEnforcement();
     },
@@ -511,11 +664,9 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
 
       if (modeChanged && workerWindow && !workerWindow.isDestroyed()) {
         const prev = workerWindow;
-        const prevLoadedUrl = prev.webContents.getURL();
-        if (!isBlankOrEmptyUrl(prevLoadedUrl) && isAllowedKickNavigationUrl(prevLoadedUrl)) {
-          currentUrl = prevLoadedUrl;
-        }
+        captureValidUrlFromWindow(prev);
         workerWindow = null;
+        isWindowPromotedForPreview = false;
         prev.destroy();
 
         const hasValidUrl =
@@ -551,6 +702,7 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
         workerWindow.destroy();
       }
       workerWindow = null;
+      isWindowPromotedForPreview = false;
     },
   };
 }

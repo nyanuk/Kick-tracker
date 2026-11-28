@@ -31,6 +31,7 @@ interface MockActionsHarness {
   sentCommands: MockWorkerCommand[];
   notifications: Array<{ key: string; title: string; message: string }>;
   visibilityHistory: boolean[];
+  syncedKeeperConfigs: Array<Pick<AppState['keeperConfig'], 'enabled' | 'ecoMode160p'>>;
   setMemoryMb: (mb: number | null) => void;
 }
 
@@ -54,6 +55,7 @@ function createMockActions(initialMemoryMb: number | null = 96): MockActionsHarn
   const sentCommands: MockWorkerCommand[] = [];
   const notifications: Array<{ key: string; title: string; message: string }> = [];
   const visibilityHistory: boolean[] = [];
+  const syncedKeeperConfigs: Array<Pick<AppState['keeperConfig'], 'enabled' | 'ecoMode160p'>> = [];
   let reloadCount = 0;
   let memoryMb = initialMemoryMb;
 
@@ -77,6 +79,12 @@ function createMockActions(initialMemoryMb: number | null = 96): MockActionsHarn
       visibilityHistory.push(visible);
     }),
     getWorkerMemoryMb: vi.fn(async () => memoryMb),
+    syncKeeperConfig: vi.fn((keeperConfig: Pick<AppState['keeperConfig'], 'enabled' | 'ecoMode160p'>) => {
+      syncedKeeperConfigs.push({
+        enabled: keeperConfig.enabled,
+        ecoMode160p: keeperConfig.ecoMode160p,
+      });
+    }),
   };
 
   return {
@@ -89,6 +97,7 @@ function createMockActions(initialMemoryMb: number | null = 96): MockActionsHarn
     sentCommands,
     notifications,
     visibilityHistory,
+    syncedKeeperConfigs,
     setMemoryMb(mb: number | null) {
       memoryMb = mb;
     },
@@ -1375,5 +1384,32 @@ describe('desktopKeeperEngine', () => {
       totalXp: 50000,
       percentToNextLevel: 76,
     });
+  });
+
+  it('syncs keeper enabled and ecoMode160p to worker actions across startup, start, update, and stop', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const mock = createMockActions();
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+
+    await engine.reconcileStartup();
+    await engine.dispatchAction({
+      type: 'KEEPER_UPDATE_CONFIG',
+      patch: { priorityChannels: ['xqc'], ecoMode160p: true },
+    });
+    await engine.dispatchAction({ type: 'KEEPER_START' });
+    await engine.dispatchAction({
+      type: 'KEEPER_UPDATE_CONFIG',
+      patch: { ecoMode160p: false },
+    });
+    await engine.dispatchAction({ type: 'KEEPER_STOP' });
+
+    expect(mock.syncedKeeperConfigs).toEqual([
+      { enabled: false, ecoMode160p: true },
+      { enabled: false, ecoMode160p: true },
+      { enabled: true, ecoMode160p: true },
+      { enabled: true, ecoMode160p: false },
+      { enabled: false, ecoMode160p: false },
+    ]);
   });
 });

@@ -13,6 +13,7 @@ import {
 import { createDefaultDesktopConfig, type DesktopConfig } from '../src/shared/desktopConfig.js';
 import { createDefaultRuntimeStatus, type DesktopStateSnapshot } from '../src/shared/ipc.js';
 import { KICK_THEME } from '../src/renderer/theme.js';
+import { deriveWorkerStatusPill, WORKER_MODE_OPTIONS } from '../src/renderer/desktopView.js';
 import { DashboardApp } from '../src/renderer/DashboardApp.js';
 import { OverviewTab, buildDailyWatchHistory } from '../src/renderer/tabs/OverviewTab.js';
 import {
@@ -549,6 +550,23 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(html).toContain('offscreen_1fps');
     expect(html).toContain('micro_window');
     expect(html).toContain('Resource Saver');
+
+    const microOption = WORKER_MODE_OPTIONS.find((opt) => opt.value === 'micro_window');
+    expect(microOption?.description).toContain('180x110');
+    expect(microOption?.description).not.toContain('320x180');
+
+    const microHtml = renderToStaticMarkup(
+      createElement(ChannelsTab, {
+        state: snapshot.appState,
+        desktopConfig: { ...snapshot.desktopConfig, workerMode: 'micro_window' },
+        liveChannels: snapshot.status.liveChannels,
+        onUpdateKeeperConfig: async () => ({ ok: true as const }),
+        onUpdateDesktopConfig: async () => ({ ok: true as const }),
+        onExportChannelsCsv: async () => ({ ok: true }),
+      }),
+    );
+    expect(microHtml).toContain('180x110');
+    expect(microHtml).not.toContain('320x180');
     expect(html).toContain('Eco 160p');
     expect(html).toContain('Export Channels CSV');
     expect(html).toContain('5h 0m');
@@ -645,5 +663,79 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
       }),
     );
     expect(fallbackHtml).toContain('Fallback adinross');
+
+    // Stalled / offline / paused fallback streams show playback issue warning instead of Fallback
+    const stalledFallbackSnapshot = createPopulatedSnapshot({
+      appState: {
+        ...createPopulatedAppState(),
+        keeperRuntime: {
+          ...createPopulatedAppState().keeperRuntime,
+          activeChannelSlug: 'adinross',
+          activeSource: 'fallback',
+          playbackState: 'stalled',
+        },
+      },
+    });
+    expect(deriveWorkerStatusPill(stalledFallbackSnapshot)).toEqual({
+      label: 'Stalled adinross',
+      tone: 'warning',
+    });
+
+    const offlineFallbackSnapshot = createPopulatedSnapshot({
+      appState: {
+        ...createPopulatedAppState(),
+        keeperRuntime: {
+          ...createPopulatedAppState().keeperRuntime,
+          activeChannelSlug: 'adinross',
+          activeSource: 'fallback',
+          playbackState: 'offline',
+        },
+      },
+    });
+    expect(deriveWorkerStatusPill(offlineFallbackSnapshot)).toEqual({
+      label: 'Offline adinross',
+      tone: 'warning',
+    });
+
+    const pausedFallbackSnapshot = createPopulatedSnapshot({
+      appState: {
+        ...createPopulatedAppState(),
+        keeperRuntime: {
+          ...createPopulatedAppState().keeperRuntime,
+          activeChannelSlug: 'adinross',
+          activeSource: 'fallback',
+          playbackState: 'paused',
+        },
+      },
+    });
+    expect(deriveWorkerStatusPill(pausedFallbackSnapshot)).toEqual({
+      label: 'Paused adinross',
+      tone: 'warning',
+    });
+
+    // Priority #2 channel resolves actual 1-based rank instead of hardcoding #1
+    const priority2Snapshot = createPopulatedSnapshot({
+      appState: {
+        ...createPopulatedAppState(),
+        keeperRuntime: {
+          ...createPopulatedAppState().keeperRuntime,
+          activeChannelSlug: 'trainwreckstv',
+          activeSource: 'priority',
+          playbackState: 'playing',
+        },
+      },
+    });
+    expect(deriveWorkerStatusPill(priority2Snapshot)).toEqual({
+      label: 'Playing #2 trainwreckstv',
+      tone: 'accent',
+    });
+    const priority2Html = renderToStaticMarkup(
+      createElement(DashboardApp, {
+        initialSnapshot: priority2Snapshot,
+        initialTab: 'overview',
+        nowMsOverride: NOW_MS,
+      }),
+    );
+    expect(priority2Html).toContain('Playing #2 trainwreckstv');
   });
 });
