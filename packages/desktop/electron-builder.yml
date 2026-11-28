@@ -1,0 +1,16 @@
+appId: com.kicktracker.desktop
+productName: Kick Tracker
+electronVersion: "45.5.0"
+directories:
+  output: release
+files:
+  - dist/**/*
+  - resources/**/*
+  - package.json
+win:
+  target:
+    - portable
+  icon: resources/tray-icon.png
+  signAndEditExecutable: false
+portable:
+  artifactName: Kick-Tracker-Portable.exe

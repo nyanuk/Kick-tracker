@@ -7,8 +7,10 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "npm --workspace @kick-tracker/core test",
-    "typecheck": "npm --workspace @kick-tracker/core run typecheck"
+    "build": "npm --workspace @kick-tracker/core run build && npm --workspace @kick-tracker/extension run build && npm --workspace @kick-tracker/desktop run build",
+    "test": "npm --workspaces run test",
+    "typecheck": "npm --workspaces run typecheck",
+    "desktop": "npm --workspace @kick-tracker/desktop run dev"
   },
   "devDependencies": {
     "typescript": "^7.0.2",
