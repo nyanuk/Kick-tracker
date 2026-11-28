@@ -1,0 +1,518 @@
+import { useEffect, useMemo, useState } from 'react';
+import type {
+  AppState,
+  KeeperConfig,
+  NotificationPrefs,
+  UiPrefs,
+} from '@kick-tracker/core';
+import {
+  MAX_XP_STAGNATION_THRESHOLD_MINUTES,
+  MIN_XP_STAGNATION_THRESHOLD_MINUTES,
+  type DesktopConfig,
+} from '../../shared/desktopConfig.js';
+import type { DesktopDialogResult, DesktopImportDialogResult } from '../../shared/ipc.js';
+import { KICK_THEME } from '../theme.js';
+import { formatDateTimeCompact, type DesktopActionOutcome } from '../desktopView.js';
+
+export interface SettingsTabProps {
+  state: AppState;
+  desktopConfig: DesktopConfig;
+  onUpdateUiPrefs: (patch: Partial<UiPrefs>) => Promise<DesktopActionOutcome>;
+  onUpdateStreakResetHour: (resetHourLocal: number) => Promise<DesktopActionOutcome>;
+  onUpdateKeeperConfig: (patch: Partial<KeeperConfig>) => Promise<DesktopActionOutcome>;
+  onUpdateDesktopConfig: (patch: Partial<DesktopConfig>) => Promise<DesktopActionOutcome>;
+  onExportJsonDialog: () => Promise<DesktopDialogResult>;
+  onImportJsonDialog: (mode: 'merge' | 'replace') => Promise<DesktopImportDialogResult>;
+  onExportCsvDialog: (kind: 'rewards' | 'channels') => Promise<DesktopDialogResult>;
+}
+
+const NOTIFICATION_TOGGLES: Array<{
+  key: keyof Pick<
+    NotificationPrefs,
+    'dailyReady' | 'watchCaseReady' | 'priorityLive' | 'actionNeeded'
+  >;
+  label: string;
+  description: string;
+}> = [
+  {
+    key: 'dailyReady',
+    label: 'Daily Reward Ready',
+    description: 'Notify once per cycle via Windows notifications when your daily reward opens.',
+  },
+  {
+    key: 'watchCaseReady',
+    label: '3-Hour Case Ready',
+    description: 'Notify when watch-case progress hits 180/180 minutes.',
+  },
+  {
+    key: 'priorityLive',
+    label: 'Priority #1 Live',
+    description: 'Notify when Keeper snaps back to your #1 priority channel.',
+  },
+  {
+    key: 'actionNeeded',
+    label: 'Action Needed',
+    description: 'Notify on auth/Cloudflare walls, reload caps, or auto-claim aborts.',
+  },
+];
+
+export function SettingsTab({
+  state,
+  desktopConfig,
+  onUpdateUiPrefs,
+  onUpdateStreakResetHour,
+  onUpdateKeeperConfig,
+  onUpdateDesktopConfig,
+  onExportJsonDialog,
+  onImportJsonDialog,
+  onExportCsvDialog,
+}: SettingsTabProps) {
+  const [warningHoursDraft, setWarningHoursDraft] = useState<string>(
+    String(state.uiPrefs.notifications.streakWarningHoursBeforeReset),
+  );
+  const [resetHourDraft, setResetHourDraft] = useState<string>(
+    String(state.streakState.resetHourLocal),
+  );
+  const [stagnationDraft, setStagnationDraft] = useState<string>(
+    String(desktopConfig.xpStagnationThresholdMinutes),
+  );
+  const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
+  const [syncFeedback, setSyncFeedback] = useState<{
+    tone: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<boolean>(false);
+
+  useEffect(() => {
+    setWarningHoursDraft(String(state.uiPrefs.notifications.streakWarningHoursBeforeReset));
+  }, [state.uiPrefs.notifications.streakWarningHoursBeforeReset]);
+
+  useEffect(() => {
+    setResetHourDraft(String(state.streakState.resetHourLocal));
+  }, [state.streakState.resetHourLocal]);
+
+  useEffect(() => {
+    setStagnationDraft(String(desktopConfig.xpStagnationThresholdMinutes));
+  }, [desktopConfig.xpStagnationThresholdMinutes]);
+
+  const debugCapturesNewestFirst = useMemo(
+    () => state.debugCaptures.slice().reverse(),
+    [state.debugCaptures],
+  );
+
+  const handleNotificationToggle = async (
+    key: keyof Pick<
+      NotificationPrefs,
+      'dailyReady' | 'watchCaseReady' | 'priorityLive' | 'actionNeeded'
+    >,
+    checked: boolean,
+  ): Promise<void> => {
+    setSettingsError(null);
+    const res = await onUpdateUiPrefs({
+      notifications: {
+        ...state.uiPrefs.notifications,
+        [key]: checked,
+      },
+    });
+    if (!res.ok) setSettingsError(res.error);
+  };
+
+  const handleWarningHoursChange = async (rawValue: string): Promise<void> => {
+    setWarningHoursDraft(rawValue);
+    if (rawValue.trim() === '') return;
+    const parsed = Number(rawValue);
+    if (!Number.isFinite(parsed)) return;
+    const clamped = Math.max(0, Math.min(24, Math.round(parsed)));
+    setSettingsError(null);
+    const res = await onUpdateUiPrefs({
+      notifications: {
+        ...state.uiPrefs.notifications,
+        streakWarningHoursBeforeReset: clamped,
+      },
+    });
+    if (!res.ok) setSettingsError(res.error);
+  };
+
+  const handleResetHourChange = async (rawValue: string): Promise<void> => {
+    setResetHourDraft(rawValue);
+    if (rawValue.trim() === '') return;
+    const parsed = Number(rawValue);
+    if (!Number.isFinite(parsed)) return;
+    const clamped = Math.max(0, Math.min(23, Math.floor(parsed)));
+    setSettingsError(null);
+    const res = await onUpdateStreakResetHour(clamped);
+    if (!res.ok) setSettingsError(res.error);
+  };
+
+  const handleStartMinimizedToggle = async (checked: boolean): Promise<void> => {
+    setSettingsError(null);
+    const res = await onUpdateDesktopConfig({ startMinimizedToTray: checked });
+    if (!res.ok) setSettingsError(res.error);
+  };
+
+  const handleStagnationMinutesChange = async (rawValue: string): Promise<void> => {
+    setStagnationDraft(rawValue);
+    if (rawValue.trim() === '') return;
+    const parsed = Number(rawValue);
+    if (!Number.isFinite(parsed)) return;
+    const clamped = Math.min(
+      MAX_XP_STAGNATION_THRESHOLD_MINUTES,
+      Math.max(MIN_XP_STAGNATION_THRESHOLD_MINUTES, Math.round(parsed)),
+    );
+    setSettingsError(null);
+    const res = await onUpdateDesktopConfig({ xpStagnationThresholdMinutes: clamped });
+    if (!res.ok) setSettingsError(res.error);
+  };
+
+  const handleAutoClaimToggle = async (checked: boolean): Promise<void> => {
+    setSettingsError(null);
+    const res = await onUpdateKeeperConfig({ autoClaimEnabled: checked });
+    if (!res.ok) setSettingsError(res.error);
+  };
+
+  const handleDebugCaptureToggle = async (checked: boolean): Promise<void> => {
+    setSettingsError(null);
+    const res = await onUpdateUiPrefs({ debugCaptureEnabled: checked });
+    if (!res.ok) setSettingsError(res.error);
+  };
+
+  const handleExportJson = async (): Promise<void> => {
+    setBusy(true);
+    setSyncFeedback(null);
+    try {
+      const res = await onExportJsonDialog();
+      if (!res.ok) {
+        setSyncFeedback({ tone: 'error', message: res.error ?? 'Failed to export JSON backup.' });
+      } else if (!res.canceled && res.filePath) {
+        setSyncFeedback({ tone: 'success', message: `Exported JSON backup to ${res.filePath}` });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleExportCsv = async (kind: 'rewards' | 'channels'): Promise<void> => {
+    setBusy(true);
+    setSyncFeedback(null);
+    try {
+      const res = await onExportCsvDialog(kind);
+      if (!res.ok) {
+        setSyncFeedback({ tone: 'error', message: res.error ?? `Failed to export ${kind} CSV.` });
+      } else if (!res.canceled && res.filePath) {
+        setSyncFeedback({ tone: 'success', message: `Exported ${kind} CSV to ${res.filePath}` });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleImportJson = async (mode: 'merge' | 'replace'): Promise<void> => {
+    setBusy(true);
+    setSyncFeedback(null);
+    try {
+      const res = await onImportJsonDialog(mode);
+      if (!res.ok) {
+        setSyncFeedback({ tone: 'error', message: res.error ?? 'Failed to import JSON backup.' });
+      } else if (!res.canceled) {
+        setSyncFeedback({
+          tone: 'success',
+          message: `Imported ${res.filePath ?? 'backup'} (${mode} mode) successfully.`,
+        });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="kd-stack">
+      {settingsError && <div className="kd-alert">{settingsError}</div>}
+
+      <div className="kd-grid-2">
+        <section
+          className="kd-card"
+          style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+        >
+          <div style={{ marginBottom: '10px' }}>
+            <h2 className="kd-section-title">Windows Notifications &amp; Desktop Startup</h2>
+            <p className="kd-muted kd-subtext">
+              Configure Windows notification alerts, tray startup behavior, and XP stagnation
+              thresholds.
+            </p>
+          </div>
+
+          <div className="kd-stack" style={{ gap: '8px', marginBottom: '12px' }}>
+            {NOTIFICATION_TOGGLES.map((item) => (
+              <label key={item.key} className="kd-toggle-row">
+                <div>
+                  <div style={{ fontWeight: 600 }}>{item.label}</div>
+                  <div className="kd-muted" style={{ fontSize: '11px' }}>
+                    {item.description}
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={state.uiPrefs.notifications[item.key]}
+                  onChange={(e) => void handleNotificationToggle(item.key, e.target.checked)}
+                />
+              </label>
+            ))}
+
+            <label className="kd-toggle-row">
+              <div>
+                <div style={{ fontWeight: 600 }}>Start Minimized to System Tray</div>
+                <div className="kd-muted" style={{ fontSize: '11px' }}>
+                  Keep the Dashboard window closed on launch and run silently in the system tray.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={desktopConfig.startMinimizedToTray}
+                onChange={(e) => void handleStartMinimizedToggle(e.target.checked)}
+              />
+            </label>
+          </div>
+
+          <div className="kd-grid-3">
+            <label className="kd-field">
+              <span>Streak Warning (Hours Before Reset)</span>
+              <input
+                type="number"
+                min={0}
+                max={24}
+                step={1}
+                className="kd-input kd-mono"
+                value={warningHoursDraft}
+                onChange={(e) => void handleWarningHoursChange(e.target.value)}
+              />
+            </label>
+
+            <label className="kd-field">
+              <span>Fallback Reset Hour (0–23 UTC)</span>
+              <input
+                type="number"
+                min={0}
+                max={23}
+                step={1}
+                className="kd-input kd-mono"
+                value={resetHourDraft}
+                onChange={(e) => void handleResetHourChange(e.target.value)}
+              />
+            </label>
+
+            <label className="kd-field">
+              <span>XP Stagnation Warning Threshold (min)</span>
+              <input
+                type="number"
+                min={MIN_XP_STAGNATION_THRESHOLD_MINUTES}
+                max={MAX_XP_STAGNATION_THRESHOLD_MINUTES}
+                step={1}
+                className="kd-input kd-mono"
+                value={stagnationDraft}
+                onChange={(e) => void handleStagnationMinutesChange(e.target.value)}
+              />
+            </label>
+          </div>
+        </section>
+
+        <section
+          className="kd-card"
+          style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+        >
+          <div style={{ marginBottom: '10px' }}>
+            <h2 className="kd-section-title">Opt-In Auto-Claim &amp; Safety Guardrails</h2>
+            <p className="kd-muted kd-subtext">
+              Disabled by default. Only interacts with visible reward claim buttons inside the
+              background Kick worker.
+            </p>
+          </div>
+
+          <div
+            className="kd-alert"
+            style={{
+              background: 'rgba(245, 158, 11, 0.12)',
+              borderColor: 'rgba(245, 158, 11, 0.45)',
+              color: '#FDE68A',
+              marginBottom: '12px',
+            }}
+          >
+            <strong>Risk &amp; Safety Notice (Disabled by default):</strong> Automated clicking
+            carries UI-change and account-policy risks. Auto-Claim NEVER attempts to bypass login
+            walls, Cloudflare challenges, or CAPTCHAs — if any verification challenge appears,
+            Keeper immediately aborts, disables Auto-Claim, halts reloads/switching, and notifies
+            Action Needed.
+          </div>
+
+          <label className="kd-toggle-row" style={{ marginBottom: '16px' }}>
+            <div>
+              <div style={{ fontWeight: 700 }}>
+                Enable Opt-In Auto-Claim ({state.keeperConfig.autoClaimEnabled ? 'ON' : 'OFF'})
+              </div>
+              <div className="kd-muted" style={{ fontSize: '11px' }}>
+                Attempts at most one safe claim per cycle on the active Kick worker when a claim
+                button is visible.
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={state.keeperConfig.autoClaimEnabled}
+              onChange={(e) => void handleAutoClaimToggle(e.target.checked)}
+            />
+          </label>
+
+          <div style={{ borderTop: `1px solid ${KICK_THEME.border}`, paddingTop: '12px' }}>
+            <h3 className="kd-section-title" style={{ fontSize: '14px', marginBottom: '6px' }}>
+              Extension Sync &amp; Data Portability (JSON &amp; CSV)
+            </h3>
+            <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap', marginBottom: '12px' }}>
+              <button
+                type="button"
+                className="kd-btn kd-btn-primary"
+                disabled={busy}
+                onClick={() => void handleExportJson()}
+              >
+                Export Full JSON
+              </button>
+              <button
+                type="button"
+                className="kd-btn"
+                disabled={busy}
+                onClick={() => void handleExportCsv('rewards')}
+              >
+                Export Rewards CSV
+              </button>
+              <button
+                type="button"
+                className="kd-btn"
+                disabled={busy}
+                onClick={() => void handleExportCsv('channels')}
+              >
+                Export Channels CSV
+              </button>
+            </div>
+
+            <div className="kd-subcard">
+              <div className="kd-row" style={{ marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
+                <strong style={{ fontSize: '13px' }}>Import Extension / Desktop JSON Backup</strong>
+                <div className="kd-row" style={{ gap: '6px' }}>
+                  <button
+                    type="button"
+                    className={importMode === 'merge' ? 'kd-seg kd-seg-active' : 'kd-seg'}
+                    onClick={() => setImportMode('merge')}
+                  >
+                    Merge
+                  </button>
+                  <button
+                    type="button"
+                    className={importMode === 'replace' ? 'kd-seg kd-seg-active' : 'kd-seg'}
+                    onClick={() => setImportMode('replace')}
+                  >
+                    Replace
+                  </button>
+                </div>
+              </div>
+
+              <div className="kd-row" style={{ flexWrap: 'wrap', gap: '8px' }}>
+                <span className="kd-muted" style={{ fontSize: '12px' }}>
+                  {importMode === 'merge'
+                    ? 'Merge deduplicates & preserves existing history.'
+                    : 'Replace overwrites current desktop state with the backup.'}
+                </span>
+                <button
+                  type="button"
+                  className="kd-btn"
+                  disabled={busy}
+                  onClick={() => void handleImportJson(importMode)}
+                >
+                  Import JSON ({importMode === 'merge' ? 'Merge' : 'Replace'})
+                </button>
+              </div>
+
+              {syncFeedback && (
+                <div
+                  className="kd-alert"
+                  style={
+                    syncFeedback.tone === 'success'
+                      ? {
+                          marginTop: '8px',
+                          background: 'rgba(83, 252, 24, 0.12)',
+                          borderColor: 'rgba(83, 252, 24, 0.35)',
+                          color: KICK_THEME.accent,
+                        }
+                      : { marginTop: '8px' }
+                  }
+                >
+                  {syncFeedback.message}
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section
+        className="kd-card"
+        style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+      >
+        <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
+          <div>
+            <h2 className="kd-section-title">Debug Payload Inspector</h2>
+            <p className="kd-muted kd-subtext">
+              Inspect the last 30 sanitized Kick API and DOM captures (auth tokens and cookies are
+              stripped).
+            </p>
+          </div>
+          <label className="kd-check">
+            <input
+              type="checkbox"
+              checked={state.uiPrefs.debugCaptureEnabled}
+              onChange={(e) => void handleDebugCaptureToggle(e.target.checked)}
+            />
+            <span>Enable Sanitized Debug Captures</span>
+          </label>
+        </div>
+
+        {debugCapturesNewestFirst.length === 0 ? (
+          <div className="kd-empty">
+            No debug captures stored yet. Enable debug captures above and run the Kick worker to
+            inspect payloads.
+          </div>
+        ) : (
+          <div className="kd-stack" style={{ gap: '10px' }}>
+            {debugCapturesNewestFirst.map((capture, idx) => (
+              <div
+                key={`${capture.capturedAt}-${capture.endpointOrSelector}-${idx}`}
+                className="kd-subcard"
+              >
+                <div className="kd-row" style={{ marginBottom: '6px', flexWrap: 'wrap' }}>
+                  <div className="kd-row" style={{ gap: '8px' }}>
+                    <span
+                      className="kd-badge kd-mono"
+                      style={{
+                        color: capture.channel === 'api' ? KICK_THEME.accent : '#60A5FA',
+                        borderColor:
+                          capture.channel === 'api'
+                            ? 'rgba(83, 252, 24, 0.35)'
+                            : 'rgba(59, 130, 246, 0.4)',
+                      }}
+                    >
+                      {capture.channel.toUpperCase()}
+                    </span>
+                    <strong className="kd-mono">{capture.endpointOrSelector}</strong>
+                  </div>
+                  <span className="kd-muted kd-mono" style={{ fontSize: '11px' }}>
+                    {formatDateTimeCompact(capture.capturedAt)}
+                  </span>
+                </div>
+                <pre className="kd-pre kd-mono">
+                  {JSON.stringify(capture.sanitizedPreview, null, 2)}
+                </pre>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

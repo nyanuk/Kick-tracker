@@ -1,0 +1,573 @@
+import { useEffect, useState } from 'react';
+import {
+  projectMultiLevelEta,
+  type AppState,
+  type UiPrefs,
+  type WatchSession,
+} from '@kick-tracker/core';
+import { KICK_THEME } from '../theme.js';
+import {
+  deriveDashboardMetrics,
+  formatClockTime,
+  formatDateTimeCompact,
+  formatDurationHm,
+  formatMsCountdown,
+  formatWatchSeconds,
+  type DesktopActionOutcome,
+} from '../desktopView.js';
+
+export interface OverviewTabProps {
+  state: AppState;
+  nowMs: number;
+  onUpdateUiPrefs: (patch: Partial<UiPrefs>) => Promise<DesktopActionOutcome>;
+}
+
+export interface DailyWatchBucket {
+  dateKey: string;
+  label: string;
+  totalSeconds: number;
+  keeperSeconds: number;
+  manualSeconds: number;
+}
+
+const MS_PER_DAY = 86_400_000;
+
+/**
+ * Aggregate watch sessions into consecutive UTC daily buckets ending on `nowMs`.
+ */
+export function buildDailyWatchHistory(
+  watchSessions: readonly WatchSession[],
+  nowMs: number,
+  days = 14,
+): DailyWatchBucket[] {
+  const safeDays = Math.max(1, Math.floor(days));
+  const nowDate = new Date(nowMs);
+  const todayUtcStartMs = Date.UTC(
+    nowDate.getUTCFullYear(),
+    nowDate.getUTCMonth(),
+    nowDate.getUTCDate(),
+  );
+  const firstDayMs = todayUtcStartMs - (safeDays - 1) * MS_PER_DAY;
+
+  const buckets: DailyWatchBucket[] = [];
+  const byKey = new Map<string, DailyWatchBucket>();
+
+  for (let i = 0; i < safeDays; i++) {
+    const dayMs = firstDayMs + i * MS_PER_DAY;
+    const dateKey = new Date(dayMs).toISOString().slice(0, 10);
+    const bucket: DailyWatchBucket = {
+      dateKey,
+      label: dateKey.slice(5),
+      totalSeconds: 0,
+      keeperSeconds: 0,
+      manualSeconds: 0,
+    };
+    buckets.push(bucket);
+    byKey.set(dateKey, bucket);
+  }
+
+  for (const session of watchSessions) {
+    if (!Number.isFinite(session.activeSeconds) || session.activeSeconds <= 0) {
+      continue;
+    }
+    const timestampMs = Date.parse(session.endedAt || session.startedAt);
+    if (!Number.isFinite(timestampMs)) {
+      continue;
+    }
+    const dateKey = new Date(timestampMs).toISOString().slice(0, 10);
+    const bucket = byKey.get(dateKey);
+    if (!bucket) {
+      continue;
+    }
+    bucket.totalSeconds += session.activeSeconds;
+    if (session.keeperManaged) {
+      bucket.keeperSeconds += session.activeSeconds;
+    } else {
+      bucket.manualSeconds += session.activeSeconds;
+    }
+  }
+
+  return buckets;
+}
+
+function getConfidenceStyle(confidence: 'baseline' | 'calibrating' | 'calibrated'): {
+  color: string;
+  borderColor: string;
+  background: string;
+} {
+  switch (confidence) {
+    case 'calibrated':
+      return {
+        color: KICK_THEME.accent,
+        borderColor: 'rgba(83, 252, 24, 0.35)',
+        background: 'rgba(83, 252, 24, 0.12)',
+      };
+    case 'calibrating':
+      return {
+        color: KICK_THEME.colors.warning,
+        borderColor: 'rgba(245, 158, 11, 0.4)',
+        background: 'rgba(245, 158, 11, 0.14)',
+      };
+    case 'baseline':
+    default:
+      return {
+        color: KICK_THEME.mutedText,
+        borderColor: KICK_THEME.border,
+        background: KICK_THEME.bg,
+      };
+  }
+}
+
+export function OverviewTab({ state, nowMs, onUpdateUiPrefs }: OverviewTabProps) {
+  const metrics = deriveDashboardMetrics(state, nowMs);
+  const currentLevel = state.profileProgress?.level ?? 0;
+
+  const [targetLevelInput, setTargetLevelInput] = useState<string>(() =>
+    String(currentLevel > 0 ? currentLevel + 5 : 10),
+  );
+  const [dailyGoalDraft, setDailyGoalDraft] = useState<number>(
+    state.uiPrefs.dailyWatchGoalHours,
+  );
+
+  useEffect(() => {
+    setDailyGoalDraft(state.uiPrefs.dailyWatchGoalHours);
+  }, [state.uiPrefs.dailyWatchGoalHours]);
+
+  useEffect(() => {
+    if (currentLevel > 0) {
+      setTargetLevelInput((prev) => {
+        const parsed = Number(prev);
+        if (!Number.isFinite(parsed) || parsed <= currentLevel) {
+          return String(currentLevel + 5);
+        }
+        return prev;
+      });
+    }
+  }, [currentLevel]);
+
+  const parsedTargetLevel = Number(targetLevelInput);
+  const projection = projectMultiLevelEta(
+    state.profileProgress,
+    parsedTargetLevel,
+    metrics.calibration,
+    state.rewardUnpacks,
+    dailyGoalDraft,
+    nowMs,
+  );
+
+  const history = buildDailyWatchHistory(state.watchSessions, nowMs, 14);
+  const maxDaySeconds = Math.max(3600, ...history.map((bucket) => bucket.totalSeconds));
+  const total14DaySeconds = history.reduce((acc, b) => acc + b.totalSeconds, 0);
+
+  const pct =
+    metrics.eta.percentComplete !== null
+      ? Math.min(100, Math.max(0, metrics.eta.percentComplete))
+      : 0;
+  const confidenceStyle = getConfidenceStyle(metrics.calibration.confidence);
+  const etaHoursText =
+    metrics.eta.hoursRemaining !== null
+      ? `${metrics.eta.isEstimate ? '~' : ''}${formatDurationHm(metrics.eta.hoursRemaining)}`
+      : '--';
+
+  const handleDailyGoalChange = (nextVal: number): void => {
+    const clamped = Math.min(24, Math.max(1, Math.round(nextVal)));
+    setDailyGoalDraft(clamped);
+    void onUpdateUiPrefs({ dailyWatchGoalHours: clamped });
+  };
+
+  return (
+    <div className="kd-stack">
+      <div className="kd-grid-2">
+        <section
+          className="kd-card"
+          style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+        >
+          <div className="kd-row" style={{ marginBottom: '10px' }}>
+            <div>
+              <div className="kd-muted" style={{ fontSize: '12px' }}>
+                Profile Progress
+              </div>
+              <div className="kd-row" style={{ justifyContent: 'flex-start', gap: '8px' }}>
+                <strong style={{ fontSize: '18px' }}>
+                  {state.profileProgress?.username || 'Sync Kick profile'}
+                </strong>
+                <span className="kd-badge kd-mono" style={confidenceStyle}>
+                  {Math.round(metrics.calibration.effectiveXpPerHour)} XP/hr •{' '}
+                  {metrics.calibration.confidence}
+                </span>
+              </div>
+            </div>
+            <div style={{ textAlign: 'right' }}>
+              <div
+                className="kd-mono"
+                style={{ fontSize: '22px', fontWeight: 800, color: KICK_THEME.accent }}
+              >
+                {state.profileProgress ? `Lvl ${metrics.eta.currentLevel}` : 'Lvl --'}
+              </div>
+              <div className="kd-muted kd-mono" style={{ fontSize: '12px' }}>
+                {state.profileProgress ? `Target Lvl ${metrics.eta.targetLevel}` : 'No profile yet'}
+              </div>
+            </div>
+          </div>
+
+          <div className="kd-bar-track" style={{ height: '10px', marginBottom: '8px' }}>
+            <div
+              className="kd-bar-fill"
+              style={{ width: `${pct}%`, background: KICK_THEME.accent }}
+            />
+          </div>
+
+          <div className="kd-row kd-mono" style={{ fontSize: '13px', marginBottom: '12px' }}>
+            <span>
+              {metrics.eta.percentComplete !== null
+                ? `${Math.round(metrics.eta.percentComplete)}% complete`
+                : 'Progress unavailable'}
+            </span>
+            <span className="kd-muted">
+              {metrics.eta.xpRemaining !== null
+                ? `${Math.round(metrics.eta.xpRemaining).toLocaleString()} XP remaining`
+                : metrics.eta.mode === 'percent_estimate'
+                  ? 'Percent-curve estimate'
+                  : 'Start player or open Kick window to sync'}
+            </span>
+          </div>
+
+          <div className="kd-grid-3">
+            <div className="kd-subcard">
+              <div className="kd-muted kd-label">Next Level ETA</div>
+              <div className="kd-mono kd-kpi-sm">{etaHoursText}</div>
+            </div>
+            <div className="kd-subcard">
+              <div className="kd-muted kd-label">Continuous Clock</div>
+              <div className="kd-mono kd-kpi-sm">
+                {formatClockTime(metrics.eta.continuousCompletionIso)}
+              </div>
+              <div className="kd-muted kd-mono" style={{ fontSize: '11px' }}>
+                {formatDateTimeCompact(metrics.eta.continuousCompletionIso)}
+              </div>
+            </div>
+            <div className="kd-subcard">
+              <div className="kd-muted kd-label">Paced ({dailyGoalDraft}h/day)</div>
+              <div className="kd-mono kd-kpi-sm">
+                {formatClockTime(metrics.eta.pacedCompletionIso)}
+              </div>
+              <div className="kd-muted kd-mono" style={{ fontSize: '11px' }}>
+                {formatDateTimeCompact(metrics.eta.pacedCompletionIso)}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section
+          className="kd-card"
+          style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+        >
+          <div className="kd-row" style={{ marginBottom: '10px' }}>
+            <div>
+              <div className="kd-muted" style={{ fontSize: '12px' }}>
+                Daily Streak &amp; Watch Case
+              </div>
+              <strong style={{ fontSize: '18px' }} className="kd-mono">
+                Streak x{state.streakState.currentStreakDays}
+              </strong>
+            </div>
+            <span className="kd-badge kd-mono">
+              {state.streakState.freezeCount} freeze
+              {state.streakState.freezeCount === 1 ? '' : 's'}
+            </span>
+          </div>
+
+          <div className="kd-subcard" style={{ marginBottom: '10px' }}>
+            <div className="kd-row">
+              <span className="kd-muted">Daily Cycle</span>
+              <span
+                className="kd-mono"
+                style={{
+                  color: metrics.streak.streakWarningActive
+                    ? KICK_THEME.colors.warning
+                    : KICK_THEME.colors.text,
+                  fontWeight: 600,
+                }}
+              >
+                {metrics.streak.dailyClaimedInCurrentCycle ? 'Claimed • ' : 'Unclaimed • '}
+                resets in {formatMsCountdown(metrics.streak.msUntilReset)}
+              </span>
+            </div>
+          </div>
+
+          <div className="kd-subcard">
+            <div className="kd-row" style={{ marginBottom: '6px' }}>
+              <span>{state.streakState.watchCaseName || '3h Watch Case'}</span>
+              <span className="kd-mono" style={{ fontWeight: 700, color: KICK_THEME.accent }}>
+                {metrics.caseProgressLabel}
+              </span>
+            </div>
+            <div className="kd-bar-track" style={{ height: '8px' }}>
+              <div
+                className="kd-bar-fill"
+                style={{ width: `${metrics.casePercent}%`, background: KICK_THEME.accent }}
+              />
+            </div>
+            <div className="kd-row kd-muted kd-mono" style={{ fontSize: '11px', marginTop: '6px' }}>
+              <span>Cycle {metrics.streak.cycleKey}</span>
+              <span>Valid XP intervals: {metrics.calibration.validIntervalCount}</span>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section
+        className="kd-card"
+        style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+      >
+        <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap' }}>
+          <div>
+            <h2 className="kd-section-title">Multi-Level Target Calculator</h2>
+            <p className="kd-muted kd-subtext">
+              Compare pure watch pacing against historical duplicate watch-time bonus savings.
+            </p>
+          </div>
+          {projection?.isEstimate && (
+            <span className="kd-badge kd-mono">
+              ~ Curve Estimate ({Math.round(projection.totalXpNeeded).toLocaleString()} XP)
+            </span>
+          )}
+        </div>
+
+        <div className="kd-grid-2" style={{ marginBottom: '12px' }}>
+          <label className="kd-field">
+            <span>Target Level (&gt; {currentLevel})</span>
+            <input
+              type="number"
+              min={currentLevel + 1}
+              step={1}
+              className="kd-input kd-mono"
+              value={targetLevelInput}
+              onChange={(e) => setTargetLevelInput(e.target.value)}
+            />
+          </label>
+
+          <label className="kd-field">
+            <span>
+              Daily Watch Goal:{' '}
+              <strong className="kd-mono" style={{ color: KICK_THEME.accent }}>
+                {dailyGoalDraft}h/day
+              </strong>
+            </span>
+            <input
+              type="range"
+              min={1}
+              max={24}
+              step={1}
+              value={dailyGoalDraft}
+              onChange={(e) => handleDailyGoalChange(Number(e.target.value))}
+              style={{ accentColor: KICK_THEME.accent, width: '100%', cursor: 'pointer' }}
+            />
+          </label>
+        </div>
+
+        {!state.profileProgress ? (
+          <div className="kd-empty">
+            Sync your Kick profile in the Kick worker window to enable multi-level target
+            projections.
+          </div>
+        ) : !projection ? (
+          <div className="kd-alert">
+            Enter a target level greater than your current level ({currentLevel}).
+          </div>
+        ) : (
+          <div className="kd-grid-3">
+            <div className="kd-subcard">
+              <div className="kd-muted kd-label">Pure Watch ETA</div>
+              <div className="kd-mono kd-kpi">
+                {projection.pureCalendarDays.toFixed(1)} days
+              </div>
+              <div className="kd-mono" style={{ fontSize: '12px', marginTop: '4px' }}>
+                {formatDurationHm(projection.pureWatchHours)} active watch
+              </div>
+              <div className="kd-muted kd-mono" style={{ fontSize: '11px', marginTop: '2px' }}>
+                Finish: {formatDateTimeCompact(projection.pureCompletionIso)}
+              </div>
+            </div>
+
+            <div className="kd-subcard" style={{ borderColor: 'rgba(83, 252, 24, 0.35)' }}>
+              <div className="kd-muted kd-label">Effective ETA (with Avg Duplicate Bonuses)</div>
+              <div className="kd-mono kd-kpi" style={{ color: KICK_THEME.accent }}>
+                {projection.effectiveCalendarDays.toFixed(1)} days
+              </div>
+              <div className="kd-mono" style={{ fontSize: '12px', marginTop: '4px' }}>
+                Saved{' '}
+                {Math.max(0, projection.pureCalendarDays - projection.effectiveCalendarDays).toFixed(
+                  1,
+                )}{' '}
+                days
+              </div>
+              <div className="kd-muted kd-mono" style={{ fontSize: '11px', marginTop: '2px' }}>
+                Finish: {formatDateTimeCompact(projection.effectiveCompletionIso)}
+              </div>
+            </div>
+
+            <div className="kd-subcard">
+              <div className="kd-muted kd-label">Avg Daily Bonus Saved</div>
+              <div className="kd-mono kd-kpi">
+                {projection.avgDailyBonusMinutes.toFixed(1)} min/day
+              </div>
+              <div className="kd-muted kd-mono" style={{ fontSize: '12px', marginTop: '4px' }}>
+                Total XP: {Math.round(projection.totalXpNeeded).toLocaleString()}
+              </div>
+              <div className="kd-muted kd-mono" style={{ fontSize: '11px', marginTop: '2px' }}>
+                Rate: {Math.round(metrics.calibration.effectiveXpPerHour)} XP/hr
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section
+        className="kd-card"
+        style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+      >
+        <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap' }}>
+          <div>
+            <h2 className="kd-section-title">Daily Watch-Time History (Last 14 Days)</h2>
+            <p className="kd-muted kd-subtext">
+              Active watch minutes grouped by UTC date across manual and Keeper-managed sessions.
+            </p>
+          </div>
+          <div className="kd-row" style={{ gap: '12px' }}>
+            <span className="kd-mono" style={{ fontSize: '12px' }}>
+              14d Total:{' '}
+              <strong style={{ color: KICK_THEME.accent }}>
+                {formatWatchSeconds(total14DaySeconds)}
+              </strong>
+            </span>
+          </div>
+        </div>
+
+        <div style={{ width: '100%', overflowX: 'auto' }}>
+          <svg
+            viewBox="0 0 700 190"
+            width="100%"
+            height="190"
+            role="img"
+            aria-label="14-day daily watch time bar chart"
+          >
+            <line
+              x1="20"
+              y1="20"
+              x2="680"
+              y2="20"
+              stroke={KICK_THEME.border}
+              strokeDasharray="4 4"
+            />
+            <line
+              x1="20"
+              y1="85"
+              x2="680"
+              y2="85"
+              stroke={KICK_THEME.border}
+              strokeDasharray="4 4"
+            />
+            <line x1="20" y1="150" x2="680" y2="150" stroke={KICK_THEME.border} />
+
+            {history.map((bucket, idx) => {
+              const slotWidth = 660 / history.length;
+              const barWidth = Math.max(16, slotWidth - 12);
+              const x = 20 + idx * slotWidth + (slotWidth - barWidth) / 2;
+              const maxBarHeight = 122;
+              const totalHeight =
+                bucket.totalSeconds > 0
+                  ? Math.max(4, Math.round((bucket.totalSeconds / maxDaySeconds) * maxBarHeight))
+                  : 2;
+              const keeperHeight =
+                bucket.totalSeconds > 0
+                  ? Math.round((bucket.keeperSeconds / bucket.totalSeconds) * totalHeight)
+                  : 0;
+              const manualHeight = Math.max(0, totalHeight - keeperHeight);
+              const totalY = 150 - totalHeight;
+              const keeperY = 150 - keeperHeight;
+
+              return (
+                <g key={bucket.dateKey}>
+                  <title>
+                    {`${bucket.dateKey}: ${formatWatchSeconds(bucket.totalSeconds)} (${formatWatchSeconds(bucket.keeperSeconds)} Keeper, ${formatWatchSeconds(bucket.manualSeconds)} Manual)`}
+                  </title>
+                  {bucket.totalSeconds === 0 ? (
+                    <rect
+                      x={x}
+                      y={148}
+                      width={barWidth}
+                      height={2}
+                      rx={1}
+                      fill={KICK_THEME.border}
+                    />
+                  ) : (
+                    <>
+                      {manualHeight > 0 && (
+                        <rect
+                          x={x}
+                          y={totalY}
+                          width={barWidth}
+                          height={manualHeight}
+                          rx={3}
+                          fill="#3B82F6"
+                        />
+                      )}
+                      {keeperHeight > 0 && (
+                        <rect
+                          x={x}
+                          y={keeperY}
+                          width={barWidth}
+                          height={keeperHeight}
+                          rx={3}
+                          fill={KICK_THEME.accent}
+                        />
+                      )}
+                    </>
+                  )}
+                  <text
+                    x={x + barWidth / 2}
+                    y={168}
+                    textAnchor="middle"
+                    fill={KICK_THEME.mutedText}
+                    fontSize="10"
+                    fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                  >
+                    {bucket.label}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+
+        <div className="kd-row" style={{ justifyContent: 'flex-end', gap: '16px', fontSize: '11px' }}>
+          <span className="kd-row" style={{ gap: '6px' }}>
+            <span
+              style={{
+                width: '10px',
+                height: '10px',
+                borderRadius: '2px',
+                background: KICK_THEME.accent,
+                display: 'inline-block',
+              }}
+            />
+            Keeper Watch Time
+          </span>
+          <span className="kd-row" style={{ gap: '6px' }}>
+            <span
+              style={{
+                width: '10px',
+                height: '10px',
+                borderRadius: '2px',
+                background: '#3B82F6',
+                display: 'inline-block',
+              }}
+            />
+            Manual Watch Time
+          </span>
+        </div>
+      </section>
+    </div>
+  );
+}

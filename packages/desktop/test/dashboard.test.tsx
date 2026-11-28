@@ -1,0 +1,649 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import {
+  computeRewardAnalytics,
+  createDefaultAppState,
+  projectMultiLevelEta,
+  RARITY_META,
+  RARITY_ORDER,
+  type AppState,
+  type RewardUnpackRecord,
+} from '@kick-tracker/core';
+import { createDefaultDesktopConfig, type DesktopConfig } from '../src/shared/desktopConfig.js';
+import { createDefaultRuntimeStatus, type DesktopStateSnapshot } from '../src/shared/ipc.js';
+import { KICK_THEME } from '../src/renderer/theme.js';
+import { DashboardApp } from '../src/renderer/DashboardApp.js';
+import { OverviewTab, buildDailyWatchHistory } from '../src/renderer/tabs/OverviewTab.js';
+import {
+  RewardsTab,
+  filterRewardRecords,
+  sanitizeRewardEditPatch,
+  validateManualRewardInput,
+} from '../src/renderer/tabs/RewardsTab.js';
+import {
+  ChannelsTab,
+  addChannelToList,
+  cleanChannelSlug,
+  moveChannelInList,
+  removeChannelFromList,
+} from '../src/renderer/tabs/ChannelsTab.js';
+import { SettingsTab } from '../src/renderer/tabs/SettingsTab.js';
+
+const NOW_MS = Date.parse('2026-11-28T15:00:00.000Z');
+
+function makeReward(overrides: Partial<RewardUnpackRecord> & { id: string }): RewardUnpackRecord {
+  return {
+    dedupeKey: `daily:${overrides.itemName ?? 'emote'}:${overrides.openedAt ?? '2026-11-28T12:00:00.000Z'}`,
+    openedAt: '2026-11-28T12:00:00.000Z',
+    caseType: 'daily',
+    caseName: 'Daily Reward',
+    itemName: 'DEFAULT_EMOTE',
+    itemCategory: 'emote',
+    rarity: 'common',
+    isDuplicate: false,
+    bonusWatchMinutes: 0,
+    source: 'auto_api',
+    ...overrides,
+  };
+}
+
+function createPopulatedAppState(): AppState {
+  const base = createDefaultAppState('2026-11-28T15:00:00.000Z');
+  return {
+    ...base,
+    profileProgress: {
+      username: 'nanuk007',
+      level: 63,
+      progressXp: 3600,
+      xpToNextLevel: 1200,
+      totalXp: 150000,
+      percentToNextLevel: 75,
+      source: 'api',
+      updatedAt: '2026-11-28T15:00:00.000Z',
+    },
+    xpSamples: [
+      {
+        timestamp: '2026-11-28T10:00:00.000Z',
+        level: 63,
+        totalXp: 149400,
+        progressXp: 3000,
+        xpToNextLevel: 1800,
+        percentToNextLevel: 62.5,
+        source: 'api',
+        isDuplicateBoost: false,
+      },
+      {
+        timestamp: '2026-11-28T11:00:00.000Z',
+        level: 63,
+        totalXp: 149550,
+        progressXp: 3150,
+        xpToNextLevel: 1650,
+        percentToNextLevel: 65.6,
+        source: 'api',
+        isDuplicateBoost: false,
+      },
+      {
+        timestamp: '2026-11-28T12:00:00.000Z',
+        level: 63,
+        totalXp: 149700,
+        progressXp: 3300,
+        xpToNextLevel: 1500,
+        percentToNextLevel: 68.75,
+        source: 'api',
+        isDuplicateBoost: false,
+      },
+      {
+        timestamp: '2026-11-28T13:00:00.000Z',
+        level: 63,
+        totalXp: 149850,
+        progressXp: 3450,
+        xpToNextLevel: 1350,
+        percentToNextLevel: 71.88,
+        source: 'api',
+        isDuplicateBoost: false,
+      },
+      {
+        timestamp: '2026-11-28T14:00:00.000Z',
+        level: 63,
+        totalXp: 150000,
+        progressXp: 3600,
+        xpToNextLevel: 1200,
+        percentToNextLevel: 75,
+        source: 'api',
+        isDuplicateBoost: false,
+      },
+      {
+        timestamp: '2026-11-28T15:00:00.000Z',
+        level: 63,
+        totalXp: 150150,
+        progressXp: 3750,
+        xpToNextLevel: 1050,
+        percentToNextLevel: 78.1,
+        source: 'api',
+        isDuplicateBoost: false,
+      },
+    ],
+    streakState: {
+      ...base.streakState,
+      currentStreakDays: 90,
+      freezeCount: 2,
+      dailyResetAtIso: '2026-11-29T01:00:00.000Z',
+      resetHourLocal: 3,
+      watchCaseName: 'Sunset Reward Case',
+      watchCaseProgressMinutes: 135,
+      watchCaseTargetMinutes: 180,
+      updatedAt: '2026-11-28T15:00:00.000Z',
+    },
+    rewardUnpacks: [
+      makeReward({
+        id: 'r1',
+        openedAt: '2026-11-22T12:00:00.000Z',
+        caseType: 'daily',
+        caseName: 'Daily Reward',
+        itemName: 'MYTHIC_CROWN',
+        itemCategory: 'collectible',
+        rarity: 'mythic',
+        isDuplicate: false,
+        bonusWatchMinutes: 0,
+      }),
+      makeReward({
+        id: 'r2',
+        openedAt: '2026-11-23T12:00:00.000Z',
+        caseType: 'watch_event',
+        caseName: 'Sunset Reward Case',
+        itemName: 'GOLD_BADGE',
+        itemCategory: 'badge',
+        rarity: 'legendary',
+        isDuplicate: true,
+        bonusWatchMinutes: 45,
+      }),
+      makeReward({
+        id: 'r3',
+        openedAt: '2026-11-24T12:00:00.000Z',
+        caseType: 'daily',
+        caseName: 'Daily Reward',
+        itemName: 'CRIMSON_HYPE',
+        rarity: 'epic',
+        isDuplicate: false,
+        bonusWatchMinutes: 0,
+      }),
+      makeReward({
+        id: 'r4',
+        openedAt: '2026-11-25T12:00:00.000Z',
+        caseType: 'watch_event',
+        caseName: 'Sunset Reward Case',
+        itemName: 'BLUE_GG',
+        rarity: 'rare',
+        isDuplicate: true,
+        bonusWatchMinutes: 30,
+      }),
+      makeReward({
+        id: 'r5',
+        openedAt: '2026-11-26T12:00:00.000Z',
+        caseType: 'daily',
+        caseName: 'Daily Reward',
+        itemName: 'GREEN_PEPE',
+        rarity: 'uncommon',
+        isDuplicate: false,
+        bonusWatchMinutes: 0,
+      }),
+      makeReward({
+        id: 'r6',
+        openedAt: '2026-11-27T12:00:00.000Z',
+        caseType: 'daily',
+        caseName: 'Daily Reward',
+        itemName: 'GREY_HI',
+        rarity: 'common',
+        isDuplicate: true,
+        bonusWatchMinutes: 15,
+        source: 'manual',
+      }),
+    ],
+    channelStats: {
+      xqc: {
+        slug: 'xqc',
+        displayName: 'xQc',
+        totalWatchSeconds: 18000,
+        sessionsCount: 5,
+        lastWatchedAt: '2026-11-28T15:00:00.000Z',
+        lastSeenLiveAt: '2026-11-28T15:00:00.000Z',
+        isPriority: true,
+      },
+      adinross: {
+        slug: 'adinross',
+        displayName: 'AdinRoss',
+        totalWatchSeconds: 7200,
+        sessionsCount: 2,
+        lastWatchedAt: '2026-11-27T20:00:00.000Z',
+        lastSeenLiveAt: '2026-11-27T20:00:00.000Z',
+        isPriority: false,
+      },
+    },
+    watchSessions: [
+      {
+        id: 'ws_1',
+        channelSlug: 'adinross',
+        startedAt: '2026-11-27T18:00:00.000Z',
+        endedAt: '2026-11-27T20:00:00.000Z',
+        activeSeconds: 7200,
+        keeperManaged: false,
+      },
+      {
+        id: 'ws_2',
+        channelSlug: 'xqc',
+        startedAt: '2026-11-28T11:00:00.000Z',
+        endedAt: '2026-11-28T14:00:00.000Z',
+        activeSeconds: 10800,
+        keeperManaged: true,
+      },
+      {
+        id: 'ws_3',
+        channelSlug: 'xqc',
+        startedAt: '2026-11-28T14:15:00.000Z',
+        endedAt: '2026-11-28T15:00:00.000Z',
+        activeSeconds: 2700,
+        keeperManaged: true,
+      },
+    ],
+    keeperConfig: {
+      ...base.keeperConfig,
+      enabled: true,
+      mode: 'compact_window',
+      priorityChannels: ['xqc', 'trainwreckstv', 'summit1g'],
+      fallbackMode: 'category',
+      fallbackCategory: 'Just Chatting',
+      fallbackChannels: ['adinross'],
+      ecoMode160p: true,
+      tabMute: true,
+      autoClaimEnabled: false,
+    },
+    keeperRuntime: {
+      ...base.keeperRuntime,
+      activeChannelSlug: 'xqc',
+      activeSource: 'priority',
+      playbackState: 'playing',
+      lastHeartbeatAt: '2026-11-28T15:00:00.000Z',
+      healthLog: [
+        {
+          timestamp: '2026-11-28T11:00:00.000Z',
+          event: 'started',
+          channelSlug: 'xqc',
+          detail: 'Older start entry',
+        },
+        {
+          timestamp: '2026-11-28T14:30:00.000Z',
+          event: 'switched_priority',
+          channelSlug: 'xqc',
+          detail: 'Newest snapback entry',
+        },
+      ],
+    },
+    uiPrefs: {
+      ...base.uiPrefs,
+      dailyWatchGoalHours: 4,
+      debugCaptureEnabled: true,
+      notifications: {
+        streakWarningHoursBeforeReset: 2,
+        dailyReady: true,
+        watchCaseReady: true,
+        priorityLive: true,
+        actionNeeded: true,
+      },
+    },
+    debugCaptures: [
+      {
+        capturedAt: '2026-11-28T14:55:00.000Z',
+        channel: 'api',
+        endpointOrSelector: '/api/v2/user/progress',
+        sanitizedPreview: { level: 63, progress_xp: 3600 },
+      },
+    ],
+  };
+}
+
+function createPopulatedSnapshot(overrides?: {
+  appState?: Partial<AppState>;
+  desktopConfig?: Partial<DesktopConfig>;
+  status?: Partial<DesktopStateSnapshot['status']>;
+}): DesktopStateSnapshot {
+  const baseApp = createPopulatedAppState();
+  const baseConfig = createDefaultDesktopConfig();
+  const baseStatus = createDefaultRuntimeStatus();
+  return {
+    appState: {
+      ...baseApp,
+      ...overrides?.appState,
+    },
+    desktopConfig: {
+      ...baseConfig,
+      ...overrides?.desktopConfig,
+    },
+    status: {
+      ...baseStatus,
+      workerMemoryMb: 142,
+      liveChannels: {
+        xqc: { slug: 'xqc', isLive: true, viewerCount: 51000 },
+      },
+      ...overrides?.status,
+    },
+  };
+}
+
+describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
+  it('renders Top Background Worker bar with active channel, muted indicator, memory MB, Show Kick Window, and alert banners', () => {
+    const playingSnapshot = createPopulatedSnapshot();
+    const htmlPlaying = renderToStaticMarkup(
+      createElement(DashboardApp, {
+        initialSnapshot: playingSnapshot,
+        initialTab: 'overview',
+        nowMsOverride: NOW_MS,
+      }),
+    );
+
+    expect(htmlPlaying).toContain('Overview');
+    expect(htmlPlaying).toContain('Rewards');
+    expect(htmlPlaying).toContain('Channels');
+    expect(htmlPlaying).toContain('Settings');
+    expect(htmlPlaying).toContain(KICK_THEME.bg);
+    expect(htmlPlaying).toContain(KICK_THEME.card);
+    expect(htmlPlaying).toContain(KICK_THEME.accent);
+    expect(htmlPlaying).toContain('Playing #1 xqc');
+    expect(htmlPlaying).toContain('Hidden (Lowest CPU)');
+    expect(htmlPlaying).toContain('Resource Saver: ON');
+    expect(htmlPlaying).toContain('Audio: Muted (Background)');
+    expect(htmlPlaying).toContain('142 MB');
+    expect(htmlPlaying).toContain('Show Kick Window');
+    expect(htmlPlaying).toContain('Stop Background Player');
+    expect(htmlPlaying).not.toContain('Unmute Preview');
+
+    const visibleSnapshot = createPopulatedSnapshot({
+      status: {
+        isKickWindowVisible: true,
+        isPreviewUnmuted: false,
+      },
+    });
+    const htmlVisible = renderToStaticMarkup(
+      createElement(DashboardApp, {
+        initialSnapshot: visibleSnapshot,
+        initialTab: 'overview',
+        nowMsOverride: NOW_MS,
+      }),
+    );
+    expect(htmlVisible).toContain('Hide Kick Window');
+    expect(htmlVisible).toContain('Unmute Preview');
+
+    const stagnantSnapshot = createPopulatedSnapshot({
+      desktopConfig: { xpStagnationThresholdMinutes: 25 },
+      status: { xpStagnationWarning: true },
+    });
+    const htmlStagnant = renderToStaticMarkup(
+      createElement(DashboardApp, {
+        initialSnapshot: stagnantSnapshot,
+        initialTab: 'overview',
+        nowMsOverride: NOW_MS,
+      }),
+    );
+    expect(htmlStagnant).toContain('XP Stagnation Warning');
+    expect(htmlStagnant).toContain('25 minutes');
+    expect(htmlStagnant).toContain('Offscreen 1-FPS');
+    expect(htmlStagnant).toContain('Micro-Window');
+
+    const authBlockedSnapshot = createPopulatedSnapshot({
+      appState: {
+        ...createPopulatedAppState(),
+        keeperRuntime: {
+          ...createPopulatedAppState().keeperRuntime,
+          playbackState: 'auth_blocked',
+        },
+      },
+    });
+    const htmlAuthBlocked = renderToStaticMarkup(
+      createElement(DashboardApp, {
+        initialSnapshot: authBlockedSnapshot,
+        initialTab: 'overview',
+        nowMsOverride: NOW_MS,
+      }),
+    );
+    expect(htmlAuthBlocked).toContain('Auth Blocked');
+    expect(htmlAuthBlocked).toContain('Action Needed');
+    expect(htmlAuthBlocked).toContain('Cloudflare');
+    expect(htmlAuthBlocked).toContain('Show Kick Window');
+  });
+
+  it('OverviewTab renders calibrated XP/hr, Multi-Level Planner (projectMultiLevelEta), and 14-day watch bar chart', () => {
+    const state = createPopulatedAppState();
+    const history = buildDailyWatchHistory(state.watchSessions, NOW_MS, 14);
+    expect(history).toHaveLength(14);
+    expect(history[12]).toMatchObject({ dateKey: '2026-11-27', totalSeconds: 7200 });
+    expect(history[13]).toMatchObject({ dateKey: '2026-11-28', totalSeconds: 13500 });
+
+    const html = renderToStaticMarkup(
+      createElement(OverviewTab, {
+        state,
+        nowMs: NOW_MS,
+        onUpdateUiPrefs: async () => ({ ok: true as const }),
+      }),
+    );
+
+    expect(html).toContain('nanuk007');
+    expect(html).toContain('Lvl 63');
+    expect(html).toContain('75%');
+    expect(html).toContain('150 XP/hr');
+    expect(html).toContain('calibrated');
+    expect(html).toContain('Multi-Level Target Calculator');
+    expect(html).toContain('Pure Watch ETA');
+    expect(html).toContain('Effective ETA');
+    expect(html).toContain('min/day');
+    expect(html).toContain('Daily Watch-Time History');
+    expect(html).toContain('14-day daily watch time bar chart');
+
+    const projection = projectMultiLevelEta(
+      state.profileProgress,
+      68,
+      { effectiveXpPerHour: 150, confidence: 'calibrated', validIntervalCount: 5 },
+      state.rewardUnpacks,
+      4,
+      NOW_MS,
+    );
+    expect(projection).not.toBeNull();
+    expect(html).toContain(`${projection!.avgDailyBonusMinutes.toFixed(1)} min/day`);
+  });
+
+  it('RewardsTab renders all 6 rarity tiers with 95% Wilson CI, dry streaks, and Add/Edit/Delete controls', () => {
+    const state = createPopulatedAppState();
+    const analytics = computeRewardAnalytics(state.rewardUnpacks, { scope: 'all' });
+
+    const html = renderToStaticMarkup(
+      createElement(RewardsTab, {
+        state,
+        onLogReward: async () => ({ ok: true as const }),
+        onUpdateReward: async () => ({ ok: true as const }),
+        onDeleteReward: async () => ({ ok: true as const }),
+      }),
+    );
+
+    expect(html).toContain('All Cases');
+    expect(html).toContain('Daily Reward');
+    expect(html).toContain('Watch / Event Cases');
+    expect(html).toContain('Sunset Reward Case');
+    expect(html).toContain('Total Cases');
+    expect(html).toContain('90m');
+    expect(html).toContain('1.5h');
+    expect(html).toContain('Rare+');
+    expect(html).toContain('Epic+');
+    expect(html).toContain('Legendary+');
+    expect(html).toContain('+ Add Reward');
+    expect(html).toContain('MYTHIC_CROWN');
+    expect(html).toContain('GREY_HI');
+    expect(html).toContain('Edit');
+    expect(html).toContain('Delete');
+
+    for (const tier of RARITY_ORDER) {
+      expect(html).toContain(RARITY_META[tier].label);
+      expect(html).toContain(KICK_THEME.rarityColors[tier]);
+    }
+
+    const commonStat = analytics.byRarity.find((r) => r.tier === 'common')!;
+    expect(html).toContain(
+      `${commonStat.ci95LowPercent.toFixed(1)}%–${commonStat.ci95HighPercent.toFixed(1)}%`,
+    );
+
+    expect(filterRewardRecords(state.rewardUnpacks, { scope: 'daily' }, 'crimson')).toHaveLength(1);
+    expect(
+      filterRewardRecords(state.rewardUnpacks, { scope: 'case_name', caseName: 'Sunset Reward Case' }, ''),
+    ).toHaveLength(2);
+
+    expect(
+      validateManualRewardInput({
+        caseType: 'daily',
+        caseName: 'Daily Reward',
+        itemName: '   ',
+        itemCategory: 'emote',
+        rarity: 'common',
+        isDuplicate: false,
+        bonusWatchMinutes: 0,
+      }),
+    ).toEqual({ ok: false, error: 'Item name is required.' });
+
+    expect(
+      sanitizeRewardEditPatch({
+        itemName: ' UPDATED_CROWN ',
+        notes: '  note text  ',
+        bonusWatchMinutes: 45.4,
+      }),
+    ).toEqual({
+      ok: true,
+      patch: {
+        itemName: 'UPDATED_CROWN',
+        notes: 'note text',
+        bonusWatchMinutes: 45,
+      },
+    });
+  });
+
+  it('ChannelsTab renders Priority list, Worker Mode selector, Resource Saver toggle, and newest-first Health Log', () => {
+    const snapshot = createPopulatedSnapshot();
+
+    const html = renderToStaticMarkup(
+      createElement(ChannelsTab, {
+        state: snapshot.appState,
+        desktopConfig: snapshot.desktopConfig,
+        liveChannels: snapshot.status.liveChannels,
+        onUpdateKeeperConfig: async () => ({ ok: true as const }),
+        onUpdateDesktopConfig: async () => ({ ok: true as const }),
+        onExportChannelsCsv: async () => ({ ok: true }),
+      }),
+    );
+
+    expect(html).toContain('#1');
+    expect(html).toContain('#2');
+    expect(html).toContain('#3');
+    expect(html).toContain('xqc');
+    expect(html).toContain('trainwreckstv');
+    expect(html).toContain('summit1g');
+    expect(html).toContain('LIVE');
+    expect(html).toContain('Just Chatting');
+    expect(html).toContain('Worker Mode');
+    expect(html).toContain('hidden');
+    expect(html).toContain('offscreen_1fps');
+    expect(html).toContain('micro_window');
+    expect(html).toContain('Resource Saver');
+    expect(html).toContain('Eco 160p');
+    expect(html).toContain('Export Channels CSV');
+    expect(html).toContain('5h 0m');
+    expect(html).toContain('AdinRoss');
+
+    const newestIdx = html.indexOf('Newest snapback entry');
+    const olderIdx = html.indexOf('Older start entry');
+    expect(newestIdx).toBeGreaterThan(-1);
+    expect(olderIdx).toBeGreaterThan(-1);
+    expect(newestIdx).toBeLessThan(olderIdx);
+
+    expect(cleanChannelSlug('https://kick.com/@Shroud?tab=about')).toBe('shroud');
+    expect(addChannelToList(['xqc'], 'https://kick.com/@Shroud')).toEqual(['xqc', 'shroud']);
+    expect(moveChannelInList(['xqc', 'shroud', 'summit1g'], 1, -1)).toEqual([
+      'shroud',
+      'xqc',
+      'summit1g',
+    ]);
+    expect(removeChannelFromList(['xqc', 'shroud'], 'xqc')).toEqual(['shroud']);
+  });
+
+  it('SettingsTab renders default-off Auto-Claim warning, startMinimizedToTray, xpStagnationThresholdMinutes, Debug Inspector, and JSON/CSV Sync', () => {
+    const snapshot = createPopulatedSnapshot();
+
+    const html = renderToStaticMarkup(
+      createElement(SettingsTab, {
+        state: snapshot.appState,
+        desktopConfig: snapshot.desktopConfig,
+        onUpdateUiPrefs: async () => ({ ok: true as const }),
+        onUpdateStreakResetHour: async () => ({ ok: true as const }),
+        onUpdateKeeperConfig: async () => ({ ok: true as const }),
+        onUpdateDesktopConfig: async () => ({ ok: true as const }),
+        onExportJsonDialog: async () => ({ ok: true }),
+        onImportJsonDialog: async () => ({ ok: true }),
+        onExportCsvDialog: async () => ({ ok: true }),
+      }),
+    );
+
+    expect(html).toContain('Daily Reward Ready');
+    expect(html).toContain('3-Hour Case Ready');
+    expect(html).toContain('Priority #1 Live');
+    expect(html).toContain('Action Needed');
+    expect(html).toContain('Start Minimized to System Tray');
+    expect(html).toContain('XP Stagnation Warning Threshold');
+    expect(html).toContain('Disabled by default');
+    expect(html).toContain('Enable Opt-In Auto-Claim (OFF)');
+    expect(html).toContain('Cloudflare');
+    expect(html).toContain('CAPTCHA');
+    expect(html).toContain('Debug Payload Inspector');
+    expect(html).toContain('/api/v2/user/progress');
+    expect(html).toContain('Export Full JSON');
+    expect(html).toContain('Export Rewards CSV');
+    expect(html).toContain('Export Channels CSV');
+    expect(html).toContain('Merge');
+    expect(html).toContain('Replace');
+    expect(html).toContain('Import JSON');
+  });
+
+  it('handles empty default AppState and Fallback status gracefully across all 4 tabs', () => {
+    const emptySnapshot: DesktopStateSnapshot = {
+      appState: createDefaultAppState('2026-11-28T15:00:00.000Z'),
+      desktopConfig: createDefaultDesktopConfig(),
+      status: createDefaultRuntimeStatus(),
+    };
+
+    for (const tab of ['overview', 'rewards', 'channels', 'settings'] as const) {
+      const html = renderToStaticMarkup(
+        createElement(DashboardApp, {
+          initialSnapshot: emptySnapshot,
+          initialTab: tab,
+          nowMsOverride: NOW_MS,
+        }),
+      );
+      expect(html).toContain('Stopped');
+      expect(html).toContain('-- MB');
+    }
+
+    const fallbackSnapshot = createPopulatedSnapshot({
+      appState: {
+        ...createPopulatedAppState(),
+        keeperRuntime: {
+          ...createPopulatedAppState().keeperRuntime,
+          activeChannelSlug: 'adinross',
+          activeSource: 'fallback',
+          playbackState: 'playing',
+        },
+      },
+    });
+    const fallbackHtml = renderToStaticMarkup(
+      createElement(DashboardApp, {
+        initialSnapshot: fallbackSnapshot,
+        initialTab: 'overview',
+        nowMsOverride: NOW_MS,
+      }),
+    );
+    expect(fallbackHtml).toContain('Fallback adinross');
+  });
+});
