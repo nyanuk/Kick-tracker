@@ -21,6 +21,7 @@ import {
   loadInitialTrackerState,
   openExtensionDashboard,
   sendRuntimeRequest,
+  setPrimaryPriorityChannel,
   submitManualReward,
   subscribeTrackerStorage,
   type SubmitManualRewardInput,
@@ -167,10 +168,11 @@ export function PopupApp({
 
   const handleSavePriority = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
-    const cleaned = priorityInput.trim().toLowerCase().replace(/^@/, '');
-    const rest = appState.keeperConfig.priorityChannels.slice(1).filter((s) => s !== cleaned);
-    const nextPriorities = cleaned ? [cleaned, ...rest] : rest;
-    await updateKeeperConfig({ priorityChannels: nextPriorities });
+    const { cleaned, priorityChannels } = setPrimaryPriorityChannel(
+      appState.keeperConfig.priorityChannels,
+      priorityInput,
+    );
+    await updateKeeperConfig({ priorityChannels });
     setPriorityInput(cleaned);
     setPrioritySavedMsg('Saved');
     setTimeout(() => setPrioritySavedMsg(null), 1500);

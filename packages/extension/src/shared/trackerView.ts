@@ -40,6 +40,42 @@ export interface ChannelWatchSummary {
 }
 
 /**
+ * Normalize a user-supplied channel slug or Kick URL into a lowercase slug.
+ */
+export function cleanChannelSlug(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^(?:https?:\/\/)?(?:www\.)?kick\.com(?:\/|$)/i, '')
+    .replace(/^@+/, '')
+    .split(/[/?#]/)[0]
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Update the primary (#1) priority channel list from a raw slug or Kick URL input.
+ */
+export function setPrimaryPriorityChannel(
+  existing: readonly string[],
+  rawInput: string,
+): { cleaned: string; priorityChannels: string[] } {
+  const cleaned = cleanChannelSlug(rawInput);
+  const seen = new Set<string>(cleaned ? [cleaned] : []);
+  const rest: string[] = [];
+  for (const raw of existing.slice(1)) {
+    const slug = cleanChannelSlug(raw);
+    if (slug && !seen.has(slug)) {
+      seen.add(slug);
+      rest.push(slug);
+    }
+  }
+  return {
+    cleaned,
+    priorityChannels: cleaned ? [cleaned, ...rest] : rest,
+  };
+}
+
+/**
  * Safely send a typed runtime message to the MV3 background service worker.
  */
 export async function sendRuntimeRequest(

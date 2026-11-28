@@ -1285,4 +1285,53 @@ describe('Task 7 hardening regressions (Important 1-5 & Minors)', () => {
     expect(Object.prototype.hasOwnProperty.call(sanitized, 'constructor')).toBe(false);
     expect(Object.prototype.hasOwnProperty.call(sanitized, 'prototype')).toBe(false);
   });
+
+  it('Pre-Merge Minor: scrapes space-free concatenated progress spans like <span>75% towards</span><span>Lvl 64</span>', () => {
+    const progressWrapper = new MockElement({
+      tagName: 'div',
+      children: [
+        new MockElement({ tagName: 'span', textContent: '75% towards' }),
+        new MockElement({ tagName: 'span', textContent: 'Lvl 64' }),
+      ],
+    });
+    Object.defineProperty(progressWrapper, 'textContent', {
+      configurable: true,
+      get: () => progressWrapper.children.map((c) => c.textContent).join(''),
+    });
+
+    const menu = new MockElement({
+      tagName: 'div',
+      attributes: { role: 'menu' },
+      children: [
+        new MockElement({ tagName: 'a', attributes: { href: '/nanuk007' }, textContent: 'nanuk007' }),
+        progressWrapper,
+      ],
+    });
+    Object.defineProperty(menu, 'textContent', {
+      configurable: true,
+      get: () => menu.children.map((c) => c.textContent).join(''),
+    });
+
+    const doc = createMockDocument({
+      url: 'https://kick.com/xqc',
+      children: [menu],
+    });
+    Object.defineProperty(doc.body, 'textContent', {
+      configurable: true,
+      get: () => menu.textContent,
+    });
+
+    expect(doc.body.textContent).toBe('nanuk00775% towardsLvl 64');
+    const snap = scrapeDomProfileSnapshot(doc);
+    expect(snap).toMatchObject({
+      username: 'nanuk007',
+      progressLine: '75% towards Lvl 64',
+    });
+    const parsed = parseDomProfileSnapshot(snap!, '2026-11-28T15:00:00.000Z');
+    expect(parsed.progress).toMatchObject({
+      username: 'nanuk007',
+      level: 63,
+      percentToNextLevel: 75,
+    });
+  });
 });

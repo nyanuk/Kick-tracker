@@ -9,11 +9,14 @@ import {
 } from '@kick-tracker/core';
 import { KICK_THEME } from '../../shared/theme.js';
 import {
+  cleanChannelSlug,
   downloadTextFile,
   formatDateTimeCompact,
   formatWatchSeconds,
   type SubmitManualRewardResult,
 } from '../../shared/trackerView.js';
+
+export { cleanChannelSlug };
 
 export interface ChannelsTabProps {
   state: AppState;
@@ -43,19 +46,6 @@ const FALLBACK_MODE_OPTIONS: Array<{ value: FallbackMode; label: string; descrip
     description: 'Stay idle until a Priority channel goes live.',
   },
 ];
-
-/**
- * Normalize a user-supplied channel slug or Kick URL into a lowercase slug.
- */
-export function cleanChannelSlug(raw: string): string {
-  return raw
-    .trim()
-    .replace(/^https?:\/\/(?:www\.)?kick\.com\//i, '')
-    .replace(/^@+/, '')
-    .split(/[/?#]/)[0]
-    .trim()
-    .toLowerCase();
-}
 
 export function addChannelToList(list: readonly string[], rawSlug: string): string[] {
   const cleaned = cleanChannelSlug(rawSlug);

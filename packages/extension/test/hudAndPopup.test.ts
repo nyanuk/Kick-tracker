@@ -3,9 +3,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultAppState, RARITY_ORDER, type AppState } from '@kick-tracker/core';
 import {
+  cleanChannelSlug,
   computeHudPositionClamped,
   deriveTrackerMetrics,
   getChannelWatchSummary,
+  setPrimaryPriorityChannel,
 } from '../src/shared/trackerView.js';
 import { HudApp } from '../src/content/hud/HudApp.js';
 import { mountHud } from '../src/content/hud/mountHud.js';
@@ -361,5 +363,27 @@ describe('PopupApp', () => {
       state: nextState,
     }));
     expect(okRes).toEqual({ ok: true, state: nextState });
+  });
+
+  it('normalizes pasted Kick URLs and @handles for Popup #1 Priority Channel saving', () => {
+    expect(cleanChannelSlug('https://kick.com/xqc')).toBe('xqc');
+    expect(cleanChannelSlug('https://www.kick.com/Trainwreckstv/videos?sort=top')).toBe('trainwreckstv');
+    expect(cleanChannelSlug('http://kick.com/@AdinRoss#chat')).toBe('adinross');
+    expect(cleanChannelSlug('kick.com/xqc')).toBe('xqc');
+    expect(cleanChannelSlug('  @XQC  ')).toBe('xqc');
+    expect(cleanChannelSlug('https://kick.com/')).toBe('');
+
+    expect(setPrimaryPriorityChannel(['xqc', 'summit1g'], 'https://kick.com/xqc')).toEqual({
+      cleaned: 'xqc',
+      priorityChannels: ['xqc', 'summit1g'],
+    });
+    expect(setPrimaryPriorityChannel(['summit1g', 'xqc'], 'https://kick.com/xqc')).toEqual({
+      cleaned: 'xqc',
+      priorityChannels: ['xqc'],
+    });
+    expect(setPrimaryPriorityChannel(['summit1g', 'trainwreckstv'], 'https://kick.com/xqc')).toEqual({
+      cleaned: 'xqc',
+      priorityChannels: ['xqc', 'trainwreckstv'],
+    });
   });
 });

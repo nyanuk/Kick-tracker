@@ -292,7 +292,8 @@ export function scrapeDomProfileSnapshot(
   if (!root) return null;
 
   const rootTextLower = (root.textContent ?? '').toLowerCase();
-  const hasTowardsLvlSignal = rootTextLower.length === 0 || rootTextLower.includes('towards l');
+  const hasTowardsLvlSignal =
+    rootTextLower.length === 0 || /towards\s*l(?:vl|evel)?/i.test(rootTextLower);
   const hasAnyProfileSignal =
     hasTowardsLvlSignal ||
     rootTextLower.includes('streak') ||
