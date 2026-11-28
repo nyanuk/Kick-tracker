@@ -9,6 +9,8 @@ import {
   createKickWorkerManager,
   enforceWorkerAudioAndFilterState,
   isAllowedKickNavigationUrl,
+  isAllowedOAuthPopupUrl,
+  sanitizeBrowserUserAgent,
   type WorkerManagedWindow,
   type WorkerWindowLike,
 } from '../src/main/kickWorker.js';
@@ -172,7 +174,7 @@ describe('enforceWorkerAudioAndFilterState', () => {
   });
 });
 
-describe('isAllowedKickNavigationUrl', () => {
+describe('isAllowedKickNavigationUrl and OAuth domains', () => {
   it('allows kick.com and auth challenge domains while blocking unrelated sites and schemes', () => {
     expect(isAllowedKickNavigationUrl('https://kick.com/xqc')).toBe(true);
     expect(isAllowedKickNavigationUrl('https://www.kick.com/')).toBe(true);
@@ -189,6 +191,51 @@ describe('isAllowedKickNavigationUrl', () => {
     expect(isAllowedKickNavigationUrl('https://evil.example.com/phish')).toBe(false);
     expect(isAllowedKickNavigationUrl('file:///C:/Windows/System32/calc.exe')).toBe(false);
     expect(isAllowedKickNavigationUrl('javascript:alert(1)')).toBe(false);
+  });
+
+  it('allows Google and Apple OAuth identity provider domains for sign-in', () => {
+    expect(
+      isAllowedKickNavigationUrl(
+        'https://accounts.google.com/o/oauth2/v2/auth?client_id=123&response_type=code',
+      ),
+    ).toBe(true);
+    expect(
+      isAllowedKickNavigationUrl('https://appleid.apple.com/auth/authorize?client_id=kick'),
+    ).toBe(true);
+    expect(isAllowedKickNavigationUrl('https://ssl.gstatic.com/accounts/ui/avatar_2x.png')).toBe(
+      true,
+    );
+  });
+});
+
+describe('sanitizeBrowserUserAgent and isAllowedOAuthPopupUrl', () => {
+  it('strips Electron and KickTracker app tokens to prevent Google 403 disallowed_useragent block', () => {
+    const rawElectronUa =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) KickTracker/0.1.0 Chrome/130.0.6723.137 Electron/33.2.1 Safari/537.36';
+    const cleanUa = sanitizeBrowserUserAgent(rawElectronUa);
+
+    expect(cleanUa).not.toContain('Electron');
+    expect(cleanUa).not.toContain('KickTracker');
+    expect(cleanUa).toContain('Chrome/130.0.6723.137');
+    expect(cleanUa).toContain('Safari/537.36');
+    expect(cleanUa).toBe(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.6723.137 Safari/537.36',
+    );
+  });
+
+  it('identifies permitted OAuth popup URLs for Google, Apple, and Kick login', () => {
+    expect(
+      isAllowedOAuthPopupUrl(
+        'https://accounts.google.com/o/oauth2/v2/auth?client_id=kick&response_type=code',
+      ),
+    ).toBe(true);
+    expect(
+      isAllowedOAuthPopupUrl('https://appleid.apple.com/auth/authorize?client_id=com.kick.app'),
+    ).toBe(true);
+    expect(isAllowedOAuthPopupUrl('https://kick.com/auth/login')).toBe(true);
+
+    expect(isAllowedOAuthPopupUrl('https://evil.example.com/login')).toBe(false);
+    expect(isAllowedOAuthPopupUrl('https://recaptcha.net/recaptcha/api2/bframe')).toBe(false);
   });
 });
 
@@ -274,6 +321,12 @@ describe('createKickWorkerManager', () => {
       setUrl: (url: string) => void;
       emitWebContentsEvent: (event: string, ...args: unknown[]) => void;
       emitWindowEvent: (event: string, ...args: unknown[]) => void;
+      getWindowOpenHandler: () =>
+        | ((details: { url: string }) => {
+            action: 'deny' | 'allow';
+            overrideBrowserWindowOptions?: BrowserWindowConstructorOptions;
+          })
+        | null;
     }> = [];
 
     const createWindow = (options: BrowserWindowConstructorOptions) => {
@@ -285,6 +338,12 @@ describe('createKickWorkerManager', () => {
       const setFrameRateCalls: number[] = [];
       const winListeners = new Map<string, Array<(...args: unknown[]) => void>>();
       const wcListeners = new Map<string, Array<(...args: unknown[]) => void>>();
+      let windowOpenHandler:
+        | ((details: { url: string }) => {
+            action: 'deny' | 'allow';
+            overrideBrowserWindowOptions?: BrowserWindowConstructorOptions;
+          })
+        | null = null;
 
       const emit = (
         map: Map<string, Array<(...args: unknown[]) => void>>,
@@ -314,6 +373,9 @@ describe('createKickWorkerManager', () => {
         },
         emitWindowEvent(event: string, ...args: unknown[]) {
           emit(winListeners, event, ...args);
+        },
+        getWindowOpenHandler() {
+          return windowOpenHandler;
         },
         win: null as unknown as WorkerManagedWindow,
       };
@@ -360,7 +422,12 @@ describe('createKickWorkerManager', () => {
           setFrameRate: (fps: number) => {
             setFrameRateCalls.push(fps);
           },
-          setWindowOpenHandler: () => {},
+          setWindowOpenHandler: (handler: (details: { url: string }) => {
+            action: 'deny' | 'allow';
+            overrideBrowserWindowOptions?: BrowserWindowConstructorOptions;
+          }) => {
+            windowOpenHandler = handler;
+          },
           on: (event: string, listener: (...args: unknown[]) => void) => {
             const list = wcListeners.get(event) ?? [];
             list.push(listener);
@@ -375,13 +442,25 @@ describe('createKickWorkerManager', () => {
       return win;
     };
 
+    let currentSessionUserAgent =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) KickTracker/0.1.0 Chrome/130.0.6723.137 Electron/33.2.1 Safari/537.36';
+
     const fakeSession: ResourceFilterSession = {
       webRequest: {
         onBeforeRequest: () => {},
       },
+      getUserAgent: () => currentSessionUserAgent,
+      setUserAgent: (ua: string) => {
+        currentSessionUserAgent = ua;
+      },
     };
 
-    return { createdWindows, createWindow, getSession: () => fakeSession };
+    return {
+      createdWindows,
+      createWindow,
+      getSession: () => fakeSession,
+      getSessionUserAgent: () => currentSessionUserAgent,
+    };
   }
 
   it('loads https://kick.com/ when setKickWindowVisible(true) is called before any URL is loaded', async () => {
@@ -612,5 +691,53 @@ describe('createKickWorkerManager', () => {
           (m.payload as { type?: string })?.type === 'APPLY_ECO_QUALITY',
       ),
     ).toBe(false);
+  });
+
+  it('sanitizes session user-agent and configures setWindowOpenHandler to allow Google/Apple OAuth popups while denying others', async () => {
+    const harness = createFakeWindowHarness();
+    const manager = createKickWorkerManager({
+      preloadPath: 'kickPreload.cjs',
+      initialConfig: createDefaultDesktopConfig(),
+      notify: async () => {},
+      isAppQuitting: () => false,
+      createWindow: harness.createWindow,
+      getSession: harness.getSession,
+    });
+
+    await manager.actions.navigateWorker('https://kick.com/');
+
+    // 1. Session User-Agent is sanitized (no Electron, no KickTracker)
+    expect(harness.getSessionUserAgent()).not.toContain('Electron');
+    expect(harness.getSessionUserAgent()).not.toContain('KickTracker');
+    expect(harness.getSessionUserAgent()).toContain('Chrome');
+
+    // 2. setWindowOpenHandler allows Google OAuth popup with persist:kick session partition
+    const handler = harness.createdWindows[0].getWindowOpenHandler();
+    expect(handler).not.toBeNull();
+
+    const googleOAuthDecision = handler!({
+      url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=kick&response_type=code',
+    });
+    expect(googleOAuthDecision.action).toBe('allow');
+    expect(googleOAuthDecision.overrideBrowserWindowOptions).toMatchObject({
+      width: 500,
+      height: 650,
+      frame: true,
+      webPreferences: {
+        partition: 'persist:kick',
+      },
+    });
+
+    // 3. Apple OAuth popup is allowed
+    const appleDecision = handler!({
+      url: 'https://appleid.apple.com/auth/authorize?client_id=kick',
+    });
+    expect(appleDecision.action).toBe('allow');
+
+    // 4. Untrusted external URLs are denied
+    const evilDecision = handler!({
+      url: 'https://evil.example.com/login',
+    });
+    expect(evilDecision.action).toBe('deny');
   });
 });

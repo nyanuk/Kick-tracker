@@ -41,7 +41,12 @@ export interface WorkerManagedWebContents {
   getURL(): string;
   getOSProcessId(): number;
   isDestroyed(): boolean;
-  setWindowOpenHandler(handler: (details: { url: string }) => { action: 'deny' | 'allow' }): void;
+  setWindowOpenHandler(
+    handler: (details: { url: string }) => {
+      action: 'deny' | 'allow';
+      overrideBrowserWindowOptions?: BrowserWindowConstructorOptions;
+    },
+  ): void;
   on(event: string, listener: (...args: any[]) => void): unknown;
   once?(event: string, listener: (...args: any[]) => void): unknown;
   removeListener?(event: string, listener: (...args: any[]) => void): unknown;
@@ -64,10 +69,49 @@ const ALLOWED_EXACT_OR_SUBDOMAINS: readonly string[] = [
   'hcaptcha.com',
   'recaptcha.net',
   'arkoselabs.com',
+  'google.com',
+  'gstatic.com',
+  'appleid.apple.com',
 ];
 
 function hostMatches(hostname: string, domain: string): boolean {
   return hostname === domain || hostname.endsWith(`.${domain}`);
+}
+
+/**
+ * Strip Electron and application tokens from the User-Agent so that Google
+ * OAuth does not block the login with `403 disallowed_useragent`.
+ */
+export function sanitizeBrowserUserAgent(rawUserAgent: string): string {
+  if (typeof rawUserAgent !== 'string') {
+    return '';
+  }
+  return rawUserAgent
+    .replace(/Electron\/\S+\s?/g, '')
+    .replace(/KickTracker\/\S+\s?/g, '')
+    .trim();
+}
+
+/**
+ * Determine whether a popup URL (requested via window.open) is an approved OAuth
+ * or Kick authentication endpoint.
+ */
+export function isAllowedOAuthPopupUrl(rawUrl: string): boolean {
+  if (!isAllowedKickNavigationUrl(rawUrl)) {
+    return false;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  return (
+    hostMatches(hostname, 'kick.com') ||
+    hostMatches(hostname, 'google.com') ||
+    hostMatches(hostname, 'appleid.apple.com')
+  );
 }
 
 /**
@@ -413,6 +457,18 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     if (filterInstalled) return;
     filterInstalled = true;
     const kickSession = getSessionImpl();
+
+    // Sanitize user agent on session so Google OAuth does not block with disallowed_useragent
+    if (
+      typeof kickSession.getUserAgent === 'function' &&
+      typeof kickSession.setUserAgent === 'function'
+    ) {
+      const currentUa = kickSession.getUserAgent();
+      if (currentUa) {
+        kickSession.setUserAgent(sanitizeBrowserUserAgent(currentUa));
+      }
+    }
+
     installResourceFilter(kickSession, () => ({
       config,
       isKickWindowVisible: isVisible,
@@ -500,7 +556,27 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
       }
     });
 
-    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    win.webContents.setWindowOpenHandler((details: { url: string }) => {
+      if (isAllowedOAuthPopupUrl(details.url)) {
+        return {
+          action: 'allow',
+          overrideBrowserWindowOptions: {
+            width: 500,
+            height: 650,
+            show: true,
+            frame: true,
+            autoHideMenuBar: true,
+            webPreferences: {
+              partition: KICK_WORKER_PARTITION,
+              contextIsolation: true,
+              nodeIntegration: false,
+              sandbox: false,
+            },
+          },
+        };
+      }
+      return { action: 'deny' };
+    });
 
     win.webContents.on('did-finish-load', () => {
       applyEnforcement();
