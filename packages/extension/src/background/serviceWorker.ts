@@ -1,1 +1,540 @@
-export {};
+import {
+  appendHealthLog,
+  parseKickApiPayload,
+  type AppState,
+  type ChannelLiveInfo,
+} from '@kick-tracker/core';
+import type { ExtensionRuntimeMessage, ExtensionRuntimeResponse } from '../shared/messages.js';
+import { storageClient, type StorageAreaLike } from '../shared/storageClient.js';
+import {
+  applyRuntimeMessage,
+  dispatchCycleNotifications,
+  pruneClosedTabWatchdog,
+  runKeeperPollCycle,
+  runWatchdogCheck,
+  type KeeperActions,
+} from './keeperEngine.js';
+import { defaultNotifier, type NotificationDispatcher } from './notifier.js';
+
+export const ALARM_KEEPER_POLL = 'keeper-poll';
+export const ALARM_WATCHDOG_CHECK = 'watchdog-check';
+export const LIVE_CACHE_STORAGE_KEY = 'kickTrackerLiveCacheV1';
+
+const LIVE_CACHE_TTL_MS = 5 * 60_000;
+const CHANNEL_FETCH_TIMEOUT_MS = 8_000;
+
+interface CachedLiveEntry {
+  info: ChannelLiveInfo;
+  observedAtMs: number;
+}
+
+function normalizeSlug(slug: string | null | undefined): string | null {
+  if (typeof slug !== 'string') return null;
+  const trimmed = slug.trim().toLowerCase();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function resolveLocalStorage(): StorageAreaLike | null {
+  const area = globalThis.chrome?.storage?.local as StorageAreaLike | undefined;
+  return area ?? null;
+}
+
+async function readCachedLiveMap(nowMs = Date.now()): Promise<Record<string, ChannelLiveInfo>> {
+  const area = resolveLocalStorage();
+  if (!area) return {};
+  try {
+    const raw = await area.get(LIVE_CACHE_STORAGE_KEY);
+    const entries = raw?.[LIVE_CACHE_STORAGE_KEY];
+    if (typeof entries !== 'object' || entries === null || Array.isArray(entries)) {
+      return {};
+    }
+    const cutoff = nowMs - LIVE_CACHE_TTL_MS;
+    const out: Record<string, ChannelLiveInfo> = {};
+    for (const [slug, val] of Object.entries(entries)) {
+      if (val && typeof val === 'object' && !Array.isArray(val)) {
+        const entry = val as Partial<CachedLiveEntry>;
+        if (
+          entry.info &&
+          typeof entry.observedAtMs === 'number' &&
+          Number.isFinite(entry.observedAtMs) &&
+          entry.observedAtMs >= cutoff
+        ) {
+          out[slug] = entry.info;
+        }
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+async function mergeIntoCachedLiveMap(
+  incoming: Record<string, ChannelLiveInfo>,
+  nowMs = Date.now(),
+): Promise<void> {
+  const area = resolveLocalStorage();
+  if (!area) return;
+  try {
+    const raw = await area.get(LIVE_CACHE_STORAGE_KEY);
+    const existing =
+      raw?.[LIVE_CACHE_STORAGE_KEY] &&
+      typeof raw[LIVE_CACHE_STORAGE_KEY] === 'object' &&
+      !Array.isArray(raw[LIVE_CACHE_STORAGE_KEY])
+        ? (raw[LIVE_CACHE_STORAGE_KEY] as Record<string, CachedLiveEntry>)
+        : {};
+
+    const cutoff = nowMs - LIVE_CACHE_TTL_MS;
+    const next: Record<string, CachedLiveEntry> = {};
+    for (const [slug, entry] of Object.entries(existing)) {
+      if (entry && typeof entry.observedAtMs === 'number' && entry.observedAtMs >= cutoff) {
+        next[slug] = entry;
+      }
+    }
+    for (const [slug, info] of Object.entries(incoming)) {
+      const normalized = normalizeSlug(info.slug || slug);
+      if (normalized) {
+        next[normalized] = { info: { ...info, slug: normalized }, observedAtMs: nowMs };
+      }
+    }
+    await area.set({ [LIVE_CACHE_STORAGE_KEY]: next });
+  } catch {
+    // Ignore storage cache errors cleanly.
+  }
+}
+
+async function fetchSingleChannelLiveInfo(
+  slug: string,
+  fetchFn: typeof fetch,
+  nowIso: string,
+  cached?: ChannelLiveInfo,
+): Promise<ChannelLiveInfo> {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer =
+    controller !== null ? setTimeout(() => controller.abort(), CHANNEL_FETCH_TIMEOUT_MS) : null;
+
+  try {
+    const response = await fetchFn(
+      `https://kick.com/api/v2/channels/${encodeURIComponent(slug)}`,
+      {
+        method: 'GET',
+        credentials: 'omit',
+        headers: { Accept: 'application/json' },
+        ...(controller ? { signal: controller.signal } : {}),
+      },
+    );
+
+    if (!response.ok) {
+      return {
+        slug,
+        isLive: false,
+        hasError: true,
+        ...(cached?.isFollowed !== undefined ? { isFollowed: cached.isFollowed } : {}),
+      };
+    }
+
+    const contentType = response.headers?.get?.('content-type') ?? '';
+    if (contentType && !contentType.toLowerCase().includes('json')) {
+      return {
+        slug,
+        isLive: false,
+        hasError: true,
+        ...(cached?.isFollowed !== undefined ? { isFollowed: cached.isFollowed } : {}),
+      };
+    }
+
+    const payload = (await response.json()) as unknown;
+    const parsed = parseKickApiPayload(`/api/v2/channels/${slug}`, payload, nowIso);
+    const channelInfo = parsed.channels?.find((ch) => ch.slug === slug) ?? parsed.channels?.[0];
+    if (!channelInfo) {
+      return {
+        slug,
+        isLive: false,
+        ...(cached?.isFollowed !== undefined ? { isFollowed: cached.isFollowed } : {}),
+      };
+    }
+
+    return {
+      ...channelInfo,
+      slug,
+      ...(channelInfo.isFollowed === undefined && cached?.isFollowed !== undefined
+        ? { isFollowed: cached.isFollowed }
+        : {}),
+    };
+  } catch {
+    return {
+      slug,
+      isLive: false,
+      hasError: true,
+      ...(cached?.isFollowed !== undefined ? { isFollowed: cached.isFollowed } : {}),
+    };
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+/**
+ * Fetch public Kick channel live statuses for configured priority and fallback
+ * channels while preserving cached followed/category metadata and never throwing.
+ */
+export async function fetchChannelLiveMap(
+  state: AppState,
+  cachedLiveChannels: Record<string, ChannelLiveInfo> = {},
+  fetchImpl: typeof fetch | undefined = globalThis.fetch,
+  nowMs = Date.now(),
+): Promise<Record<string, ChannelLiveInfo>> {
+  const liveMap: Record<string, ChannelLiveInfo> = {};
+  for (const [key, info] of Object.entries(cachedLiveChannels)) {
+    const slug = normalizeSlug(info?.slug || key);
+    if (slug && info) {
+      liveMap[slug] = { ...info, slug };
+    }
+  }
+
+  const slugsToFetch = new Set<string>();
+  for (const raw of state.keeperConfig.priorityChannels) {
+    const slug = normalizeSlug(raw);
+    if (slug) slugsToFetch.add(slug);
+  }
+  for (const raw of state.keeperConfig.fallbackChannels) {
+    const slug = normalizeSlug(raw);
+    if (slug) slugsToFetch.add(slug);
+  }
+  const activeSlug = normalizeSlug(state.keeperRuntime.activeChannelSlug);
+  if (activeSlug) slugsToFetch.add(activeSlug);
+
+  if (typeof fetchImpl !== 'function' || slugsToFetch.size === 0) {
+    return liveMap;
+  }
+
+  const nowIso = new Date(nowMs).toISOString();
+  const slugList = Array.from(slugsToFetch);
+  const batchSize = 3;
+
+  for (let i = 0; i < slugList.length; i += batchSize) {
+    const batch = slugList.slice(i, i + batchSize);
+    const results = await Promise.all(
+      batch.map((slug) => fetchSingleChannelLiveInfo(slug, fetchImpl, nowIso, liveMap[slug])),
+    );
+    for (const info of results) {
+      liveMap[info.slug] = info;
+    }
+  }
+
+  return liveMap;
+}
+
+/**
+ * Build the MV3 `chrome.*` implementation of `KeeperActions`.
+ */
+export function createChromeKeeperActions(
+  notifier: NotificationDispatcher = defaultNotifier,
+): KeeperActions {
+  return {
+    async createKeeperSurface(mode, url, muted) {
+      if (mode === 'compact_window' && globalThis.chrome?.windows) {
+        const win = await chrome.windows.create({
+          url,
+          type: 'normal',
+          width: 440,
+          height: 320,
+          state: 'normal',
+          focused: false,
+        });
+        const firstTab = win?.tabs?.[0];
+        if (firstTab?.id !== undefined) {
+          if (muted) {
+            try {
+              await chrome.tabs.update(firstTab.id, { muted: true });
+            } catch {
+              // Ignore tab mute errors during early creation.
+            }
+          }
+          return { tabId: firstTab.id, windowId: win?.id ?? null };
+        }
+      }
+
+      const tab = await chrome.tabs.create({
+        url,
+        pinned: mode === 'pinned_tab',
+        active: false,
+      });
+      if (tab.id === undefined) {
+        throw new Error('Failed to create Keeper tab');
+      }
+      if (muted) {
+        try {
+          await chrome.tabs.update(tab.id, { muted: true });
+        } catch {
+          // Ignore tab mute errors during early creation.
+        }
+      }
+      return { tabId: tab.id, windowId: tab.windowId ?? null };
+    },
+
+    async updateTabUrl(tabId, url) {
+      await chrome.tabs.update(tabId, { url });
+    },
+
+    async setTabMuted(tabId, muted) {
+      try {
+        await chrome.tabs.update(tabId, { muted });
+      } catch {
+        // Ignore if tab was closed concurrently.
+      }
+    },
+
+    async reloadTab(tabId) {
+      try {
+        await chrome.tabs.reload(tabId);
+      } catch {
+        // Ignore if tab was closed concurrently.
+      }
+    },
+
+    async removeTab(tabId) {
+      try {
+        await chrome.tabs.remove(tabId);
+      } catch {
+        // Ignore if tab is already closed.
+      }
+    },
+
+    async sendTabCommand(tabId, command) {
+      try {
+        await chrome.tabs.sendMessage(tabId, command);
+      } catch {
+        // Content script may still be initializing; ignore transient errors.
+      }
+    },
+
+    async notify(key, title, message) {
+      await notifier.notifyOnce(key, title, message, Date.now());
+    },
+
+    async openDashboard() {
+      const dashboardUrl = chrome.runtime.getURL('dashboard.html');
+      try {
+        const existingTabs = await chrome.tabs.query({ url: dashboardUrl });
+        const existing = existingTabs[0];
+        if (existing?.id !== undefined) {
+          await chrome.tabs.update(existing.id, { active: true });
+          if (existing.windowId !== undefined) {
+            await chrome.windows.update(existing.windowId, { focused: true });
+          }
+          return;
+        }
+      } catch {
+        // Fall through to opening a fresh dashboard tab.
+      }
+      await chrome.tabs.create({ url: dashboardUrl });
+    },
+  };
+}
+
+function isExtensionRuntimeMessage(value: unknown): value is ExtensionRuntimeMessage {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const type = (value as { type?: unknown }).type;
+  return typeof type === 'string' && type.length > 0;
+}
+
+let serviceWorkerInitialized = false;
+
+/**
+ * Register MV3 background service worker alarms, runtime message routing, and
+ * tab lifecycle listeners. Idempotent when invoked repeatedly.
+ */
+export function initServiceWorker(): void {
+  if (serviceWorkerInitialized) return;
+  if (typeof globalThis.chrome === 'undefined' || !globalThis.chrome.runtime?.onMessage) {
+    return;
+  }
+  serviceWorkerInitialized = true;
+
+  const actions = createChromeKeeperActions(defaultNotifier);
+  let workQueue: Promise<unknown> = Promise.resolve();
+
+  function enqueueBackgroundTask<T>(task: () => Promise<T>): Promise<T> {
+    const result = workQueue.then(task, task);
+    workQueue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  async function ensureAlarms(): Promise<void> {
+    if (!chrome.alarms?.create) return;
+    try {
+      await chrome.alarms.create(ALARM_KEEPER_POLL, { periodInMinutes: 1 });
+      await chrome.alarms.create(ALARM_WATCHDOG_CHECK, { periodInMinutes: 1 });
+    } catch {
+      // Ignore alarm registration failures in constrained test mocks.
+    }
+  }
+
+  async function runPollAlarmCycle(): Promise<void> {
+    const nowMs = Date.now();
+    const initialState = await storageClient.loadState();
+    let liveMap: Record<string, ChannelLiveInfo> = {};
+
+    if (
+      initialState.keeperConfig.enabled &&
+      initialState.keeperRuntime.playbackState !== 'auth_blocked'
+    ) {
+      const cached = await readCachedLiveMap(nowMs);
+      liveMap = await fetchChannelLiveMap(initialState, cached, globalThis.fetch, nowMs);
+      await mergeIntoCachedLiveMap(liveMap, nowMs);
+    }
+
+    const finalState = await enqueueBackgroundTask(async () => {
+      const latest = await storageClient.loadState();
+      if (!latest.keeperConfig.enabled) {
+        return latest;
+      }
+      const next = await runKeeperPollCycle(latest, liveMap, Date.now(), actions);
+      if (next !== latest) {
+        await storageClient.updateState(() => next);
+      }
+      return next;
+    });
+
+    await dispatchCycleNotifications(finalState, Date.now(), actions.notify);
+  }
+
+  chrome.runtime.onInstalled?.addListener(() => {
+    void ensureAlarms();
+  });
+
+  chrome.runtime.onStartup?.addListener(() => {
+    void ensureAlarms();
+  });
+
+  chrome.alarms?.onAlarm?.addListener((alarm) => {
+    if (alarm.name === ALARM_KEEPER_POLL) {
+      void runPollAlarmCycle();
+    } else if (alarm.name === ALARM_WATCHDOG_CHECK) {
+      void enqueueBackgroundTask(async () => {
+        const latest = await storageClient.loadState();
+        const next = await runWatchdogCheck(latest, Date.now(), actions);
+        if (next !== latest) {
+          await storageClient.updateState(() => next);
+        }
+      });
+    }
+  });
+
+  chrome.tabs?.onUpdated?.addListener((tabId, changeInfo) => {
+    if (changeInfo.status !== 'complete') return;
+    void enqueueBackgroundTask(async () => {
+      const state = await storageClient.loadState();
+      if (state.keeperRuntime.keeperTabId !== tabId) return;
+      await actions.setTabMuted(tabId, state.keeperConfig.tabMute);
+      if (
+        state.keeperConfig.ecoMode160p &&
+        state.keeperRuntime.playbackState !== 'auth_blocked'
+      ) {
+        await actions.sendTabCommand(tabId, { type: 'APPLY_ECO_QUALITY' });
+      }
+    });
+  });
+
+  chrome.tabs?.onRemoved?.addListener((tabId) => {
+    void enqueueBackgroundTask(async () => {
+      await pruneClosedTabWatchdog(tabId);
+      const latest = await storageClient.loadState();
+      if (latest.keeperRuntime.keeperTabId !== tabId) return;
+      const stopped = appendHealthLog(
+        {
+          ...latest,
+          keeperConfig: {
+            ...latest.keeperConfig,
+            enabled: false,
+          },
+          keeperRuntime: {
+            ...latest.keeperRuntime,
+            keeperTabId: null,
+            keeperWindowId: null,
+            activeChannelSlug: null,
+            activeSource: 'none',
+            playbackState: 'idle',
+            consecutiveReloads: 0,
+          },
+        },
+        {
+          timestamp: new Date().toISOString(),
+          event: 'stopped',
+          channelSlug: latest.keeperRuntime.activeChannelSlug,
+          detail: 'Keeper tab was closed; Keeper stopped.',
+        },
+      );
+      await storageClient.updateState(() => stopped);
+    });
+  });
+
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (!isExtensionRuntimeMessage(message)) {
+      return false;
+    }
+
+    void enqueueBackgroundTask(async (): Promise<ExtensionRuntimeResponse> => {
+      const nowMs = Date.now();
+      const latest = await storageClient.loadState();
+      const result = await applyRuntimeMessage(
+        latest,
+        message,
+        nowMs,
+        actions,
+        sender.tab?.id ?? null,
+      );
+
+      if (result.state !== latest) {
+        await storageClient.updateState(() => result.state);
+      }
+
+      if (
+        message.type === 'TAP_API_PAYLOAD' &&
+        result.response?.ok &&
+        result.response.liveChannels
+      ) {
+        await mergeIntoCachedLiveMap(result.response.liveChannels, nowMs);
+      }
+
+      if (
+        message.type === 'PLAYBACK_HEARTBEAT' ||
+        message.type === 'TAP_API_PAYLOAD' ||
+        message.type === 'DOM_PROFILE_SNAPSHOT' ||
+        message.type === 'DOM_REWARDS_SNAPSHOT' ||
+        message.type === 'LOG_MANUAL_REWARD'
+      ) {
+        await dispatchCycleNotifications(result.state, nowMs, actions.notify);
+      }
+
+      if (message.type === 'GET_STATE') {
+        const liveChannels = await readCachedLiveMap(nowMs);
+        return { ok: true, state: result.state, liveChannels };
+      }
+
+      if (message.type === 'KEEPER_START') {
+        void runPollAlarmCycle();
+      }
+
+      return result.response ?? { ok: true, state: result.state };
+    })
+      .then((res) => sendResponse(res))
+      .catch((err) => {
+        const errorMsg = err instanceof Error ? err.message : 'Background worker error';
+        sendResponse({ ok: false, error: errorMsg } satisfies ExtensionRuntimeResponse);
+      });
+
+    return true;
+  });
+
+  void ensureAlarms();
+}
+
+initServiceWorker();
