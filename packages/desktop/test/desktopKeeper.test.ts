@@ -2305,4 +2305,79 @@ describe('desktopKeeperEngine', () => {
       syncing: false,
     });
   });
+
+  it('ingests collectibles & rewards via handleApiTap (/api/v1/gamification/collectibles, /dom/collectibles, /api/v1/rewards) and backlogs unlocked items', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const mock = createMockActions();
+    mock.actions.openCollectiblesPage = vi.fn(async () => ({}));
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+
+    const tapSnap = await engine.handleApiTap(
+      '/api/v1/gamification/collectibles',
+      {
+        data: {
+          legendary: [
+            {
+              id: 'col-goldenk',
+              code: 'GOLDENK',
+              type: 'badge',
+              owned: true,
+              unlocked_at: '2026-09-10T10:00:00Z',
+              image_url: 'https://ext.cdn.kick.com/badges/goldenk.png',
+            },
+          ],
+          mythic: [
+            {
+              id: 'col-crown',
+              code: 'KICKCROWN',
+              type: 'badge',
+              owned: false,
+              image_url: 'https://ext.cdn.kick.com/badges/crown.png',
+            },
+          ],
+        },
+      },
+      '2026-11-29T18:00:00.000Z',
+    );
+
+    expect(tapSnap.appState.collectiblesCatalog).toHaveLength(2);
+    expect(
+      tapSnap.appState.rewardUnpacks.some(
+        (r) =>
+          r.dedupeKey === 'kick:collectible:col-goldenk' &&
+          r.itemName === 'GOLDENK' &&
+          r.rarity === 'legendary',
+      ),
+    ).toBe(true);
+    expect(
+      tapSnap.appState.rewardUnpacks.some((r) => r.collectibleId === 'col-crown'),
+    ).toBe(false);
+
+    const domTapSnap = await engine.handleApiTap(
+      '/dom/collectibles',
+      {
+        data: [
+          {
+            id: 'dom-emote-alien',
+            name: 'ALIEN',
+            rarity: 'epic',
+            type: 'emote',
+            unlocked: true,
+            image_url: 'https://ext.cdn.kick.com/emotes/alien.png',
+          },
+        ],
+      },
+      '2026-11-29T18:05:00.000Z',
+    );
+    expect(domTapSnap.appState.collectiblesCatalog).toHaveLength(3);
+    expect(
+      domTapSnap.appState.rewardUnpacks.some((r) => r.collectibleId === 'dom-emote-alien'),
+    ).toBe(true);
+
+    const openPageRes = await engine.dispatchAction({ type: 'OPEN_COLLECTIBLES_PAGE' });
+    expect(openPageRes.ok).toBe(true);
+    expect(mock.actions.openCollectiblesPage).toHaveBeenCalledTimes(1);
+    expect(openPageRes.snapshot.status.isKickWindowVisible).toBe(true);
+  });
 });

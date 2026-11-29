@@ -6,6 +6,7 @@ import {
 } from 'electron';
 import {
   extractClaimedDropRewards,
+  mergeCollectiblesCatalog,
   normalizeCategorySlug,
   parseChallengeClaimResponse,
   parseCollectiblesInventoryPayload,
@@ -500,7 +501,10 @@ const GAMIFICATION_LEVEL_URL = 'https://web.kick.com/api/v1/gamification/user/le
 const GAMIFICATION_STREAK_URL = 'https://web.kick.com/api/v1/gamification/streak?window_size=7';
 const GAMIFICATION_CHALLENGES_URL = 'https://web.kick.com/api/v1/gamification/challenges';
 const GAMIFICATION_COLLECTIBLES_URL = 'https://web.kick.com/api/v1/gamification/collectibles';
+const KICK_COLLECTIBLES_FALLBACK_URL = 'https://kick.com/api/v1/gamification/collectibles';
+const KICK_COLLECTIBLES_PAGE_URL = 'https://kick.com/collectibles';
 const USER_REWARDS_V2_URL = 'https://web.kick.com/api/v2/rewards';
+const USER_REWARDS_V1_URL = 'https://web.kick.com/api/v1/rewards';
 const BOXED_REWARDS_URL = 'https://web.kick.com/api/v1/rewards/boxed';
 const MARK_REWARDS_UNBOXED_URL = 'https://web.kick.com/api/v1/rewards/mark-unboxed';
 const DROPS_CLAIM_URL = 'https://web.kick.com/api/v1/drops/claim';
@@ -577,9 +581,168 @@ async function fetchJsonWithTimeout(
   }
 }
 
+function isAllowedKickApiUrl(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return null;
+    const host = parsed.hostname.toLowerCase();
+    if (host !== 'kick.com' && host !== 'web.kick.com') return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function asPlainObj(val: unknown): Record<string, unknown> | null {
+  return typeof val === 'object' && val !== null && !Array.isArray(val)
+    ? (val as Record<string, unknown>)
+    : null;
+}
+
+function extractNextPageUrl(data: unknown, currentUrl: string): string | null {
+  const root = asPlainObj(data);
+  if (!root) return null;
+  const dataObj = asPlainObj(root.data);
+  const rootLinks = asPlainObj(root.links);
+  const dataLinks = dataObj ? asPlainObj(dataObj.links) : null;
+  const rootMeta = asPlainObj(root.meta) ?? asPlainObj(root.pagination);
+  const dataMeta = dataObj ? asPlainObj(dataObj.meta) ?? asPlainObj(dataObj.pagination) : null;
+
+  const rawNextUrl =
+    (typeof root.next_page_url === 'string' && root.next_page_url) ||
+    (rootLinks && typeof rootLinks.next === 'string' && rootLinks.next) ||
+    (dataObj && typeof dataObj.next_page_url === 'string' && dataObj.next_page_url) ||
+    (dataLinks && typeof dataLinks.next === 'string' && dataLinks.next) ||
+    null;
+
+  if (rawNextUrl) {
+    try {
+      const resolved = new URL(rawNextUrl, currentUrl).toString();
+      const safe = isAllowedKickApiUrl(resolved);
+      if (safe && safe !== currentUrl) {
+        return safe;
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  }
+
+  const nextCursor =
+    (typeof root.next_cursor === 'string' && root.next_cursor) ||
+    (dataObj && typeof dataObj.next_cursor === 'string' && dataObj.next_cursor) ||
+    (rootMeta && typeof rootMeta.next_cursor === 'string' && rootMeta.next_cursor) ||
+    (dataMeta && typeof dataMeta.next_cursor === 'string' && dataMeta.next_cursor) ||
+    null;
+  if (nextCursor) {
+    try {
+      const next = new URL(currentUrl);
+      next.searchParams.set('cursor', nextCursor);
+      const nextStr = next.toString();
+      if (nextStr !== currentUrl) return nextStr;
+    } catch {
+      // ignore
+    }
+  }
+
+  const meta = dataMeta ?? rootMeta ?? dataObj ?? root;
+  const currentPage =
+    typeof meta.current_page === 'number'
+      ? meta.current_page
+      : typeof meta.currentPage === 'number'
+        ? meta.currentPage
+        : null;
+  const lastPage =
+    typeof meta.last_page === 'number'
+      ? meta.last_page
+      : typeof meta.lastPage === 'number'
+        ? meta.lastPage
+        : typeof meta.total_pages === 'number'
+          ? meta.total_pages
+          : null;
+
+  if (
+    currentPage !== null &&
+    lastPage !== null &&
+    Number.isFinite(currentPage) &&
+    Number.isFinite(lastPage) &&
+    currentPage < lastPage
+  ) {
+    try {
+      const next = new URL(currentUrl);
+      next.searchParams.set('page', String(Math.floor(currentPage) + 1));
+      const nextStr = next.toString();
+      if (nextStr !== currentUrl) return nextStr;
+    } catch {
+      // ignore
+    }
+  }
+
+  return null;
+}
+
+async function fetchPaginatedJson(
+  fetchFn: typeof fetch,
+  startUrl: string,
+  init: RequestInit,
+  maxPages = 12,
+): Promise<{ ok: boolean; status: number; pages: unknown[] }> {
+  const visited = new Set<string>();
+  const pages: unknown[] = [];
+  let nextUrl: string | null = startUrl;
+  let firstStatus = 0;
+  let anyOk = false;
+
+  while (nextUrl && pages.length < maxPages && !visited.has(nextUrl)) {
+    visited.add(nextUrl);
+    const res = await fetchJsonWithTimeout(fetchFn, nextUrl, init);
+    if (pages.length === 0) {
+      firstStatus = res.status;
+    }
+    if (!res.ok || res.data === null || res.data === undefined) {
+      break;
+    }
+    anyOk = true;
+    pages.push(res.data);
+    nextUrl = extractNextPageUrl(res.data, nextUrl);
+  }
+
+  return { ok: anyOk, status: firstStatus, pages };
+}
+
+/**
+ * Summarize ONLY structural keys/lengths of JSON for diagnostics; never emit field values or PII.
+ */
+function summarizeSanitizedJsonShape(data: unknown, depth = 0): string {
+  if (data === null) return 'null';
+  if (data === undefined) return 'undefined';
+  if (Array.isArray(data)) {
+    const firstObj = data.find((el) => asPlainObj(el) !== null);
+    const sampleKeys = firstObj
+      ? Object.keys(firstObj as Record<string, unknown>).slice(0, 8).join(',')
+      : '';
+    return `arr(${data.length})${sampleKeys ? `[${sampleKeys}]` : ''}`;
+  }
+  const obj = asPlainObj(data);
+  if (!obj) return typeof data;
+  const keys = Object.keys(obj);
+  if (depth >= 2) {
+    return `obj(${keys.slice(0, 8).join(',')})`;
+  }
+  const summaryParts: string[] = [];
+  for (const k of keys.slice(0, 8)) {
+    const v = obj[k];
+    if (Array.isArray(v) || asPlainObj(v)) {
+      summaryParts.push(`${k}:${summarizeSanitizedJsonShape(v, depth + 1)}`);
+    } else {
+      summaryParts.push(k);
+    }
+  }
+  return `{${summaryParts.join(',')}}`;
+}
+
 /**
  * Fetch comprehensive Kick account state (profile, level/XP, streak/freezes,
- * daily & watch-case challenges, collectibles, v2 rewards, boxed rewards,
+ * daily & watch-case challenges, collectibles, v1/v2 rewards, boxed rewards,
  * claimed drops, and followed channels) using the Chromium `fetch` stack and Bearer token.
  */
 export async function fetchKickAccountAndInventory(options: {
@@ -588,6 +751,7 @@ export async function fetchKickAccountAndInventory(options: {
   existingDropsCampaigns?: readonly DropCampaignProgress[];
   currentCycleKey: string;
   nowMs?: number;
+  logDiagnostic?: (line: string) => void;
 }): Promise<AccountSyncPayload> {
   const fetchFn = options.fetchImpl ?? globalThis.fetch;
   const nowMs = options.nowMs ?? Date.now();
@@ -639,8 +803,9 @@ export async function fetchKickAccountAndInventory(options: {
     levelRes,
     streakRes,
     challengesRes,
-    collectiblesRes,
-    rewardsRes,
+    collectiblesPagesRes,
+    rewardsV2PagesRes,
+    rewardsV1PagesRes,
     boxedRes,
     followedRes,
     dropsCampaigns,
@@ -649,8 +814,9 @@ export async function fetchKickAccountAndInventory(options: {
     fetchJsonWithTimeout(fetchFn, GAMIFICATION_LEVEL_URL, authGetInit),
     fetchJsonWithTimeout(fetchFn, GAMIFICATION_STREAK_URL, authGetInit),
     fetchJsonWithTimeout(fetchFn, GAMIFICATION_CHALLENGES_URL, authGetInit),
-    fetchJsonWithTimeout(fetchFn, GAMIFICATION_COLLECTIBLES_URL, authGetInit),
-    fetchJsonWithTimeout(fetchFn, USER_REWARDS_V2_URL, authGetInit),
+    fetchPaginatedJson(fetchFn, GAMIFICATION_COLLECTIBLES_URL, authGetInit),
+    fetchPaginatedJson(fetchFn, USER_REWARDS_V2_URL, authGetInit),
+    fetchPaginatedJson(fetchFn, USER_REWARDS_V1_URL, authGetInit),
     fetchJsonWithTimeout(fetchFn, BOXED_REWARDS_URL, authGetInit),
     fetchJsonWithTimeout(fetchFn, KICK_FOLLOWED_CHANNELS_URL, authGetInit),
     options.existingDropsCampaigns
@@ -658,8 +824,64 @@ export async function fetchKickAccountAndInventory(options: {
       : fetchDropsCampaignsAndProgress({ fetchImpl: fetchFn, sessionToken: token, nowMs }),
   ]);
 
+  let collectiblesCatalog: CollectibleCatalogItem[] = [];
+  const collectibleRewardsByKey = new Map<string, RewardUnpackRecord>();
+  let collectiblesDiagnosticStatus = collectiblesPagesRes.status;
+  let collectiblesDiagnosticShape =
+    collectiblesPagesRes.pages.length > 0
+      ? summarizeSanitizedJsonShape(collectiblesPagesRes.pages[0])
+      : 'empty';
+
+  const absorbCollectiblesPages = (pages: readonly unknown[]): void => {
+    for (const pageData of pages) {
+      const parsed = parseCollectiblesInventoryPayload(pageData, nowIso);
+      if (parsed.catalog.length > 0) {
+        collectiblesCatalog = mergeCollectiblesCatalog(collectiblesCatalog, parsed.catalog);
+      }
+      for (const reward of parsed.rewards) {
+        if (!collectibleRewardsByKey.has(reward.dedupeKey)) {
+          collectibleRewardsByKey.set(reward.dedupeKey, reward);
+        }
+      }
+    }
+  };
+
+  if (collectiblesPagesRes.ok) {
+    absorbCollectiblesPages(collectiblesPagesRes.pages);
+  }
+
+  // Fallback query parameters & kick.com origin if primary collectibles returned 400/422 or 0 items
+  if (collectiblesCatalog.length === 0) {
+    const fallbackCollectiblesUrls = [
+      `${GAMIFICATION_COLLECTIBLES_URL}?sort=rarity`,
+      `${GAMIFICATION_COLLECTIBLES_URL}?limit=300`,
+      KICK_COLLECTIBLES_FALLBACK_URL,
+    ];
+    for (const altUrl of fallbackCollectiblesUrls) {
+      const altRes = await fetchPaginatedJson(fetchFn, altUrl, authGetInit);
+      if (altRes.ok && altRes.pages.length > 0) {
+        absorbCollectiblesPages(altRes.pages);
+        if (collectiblesCatalog.length > 0) {
+          collectiblesDiagnosticStatus = altRes.status;
+          collectiblesDiagnosticShape = summarizeSanitizedJsonShape(altRes.pages[0]);
+          break;
+        }
+      }
+    }
+  }
+
   const coreAuthResults = [userRes, levelRes, streakRes, challengesRes];
-  const anyOk = [userRes, levelRes, streakRes, challengesRes, collectiblesRes, rewardsRes, boxedRes, followedRes].some((r) => r.ok);
+  const anyOk = [
+    userRes,
+    levelRes,
+    streakRes,
+    challengesRes,
+    collectiblesPagesRes,
+    rewardsV2PagesRes,
+    rewardsV1PagesRes,
+    boxedRes,
+    followedRes,
+  ].some((r) => r.ok);
   const allCoreUnauthorized = coreAuthResults.every((r) => r.status === 401 || r.status === 403);
   const authenticated = anyOk && !allCoreUnauthorized;
 
@@ -673,15 +895,31 @@ export async function fetchKickAccountAndInventory(options: {
   const challengesParsed = challengesRes.ok
     ? parseGamificationChallengesPayload(challengesRes.data, nowIso, options.currentCycleKey)
     : { challenges: [], claimedRewards: [] };
-  const collectibles = collectiblesRes.ok
-    ? parseCollectiblesInventoryPayload(collectiblesRes.data, nowIso)
-    : { totalCount: 0, ownedCount: 0, catalog: [], rewards: [] };
-  const userRewards = rewardsRes.ok
-    ? parseUserRewardsInventoryPayload(rewardsRes.data, nowIso, { boxed: false })
-    : { totalCount: 0, boxedIds: [], rewards: [] };
+
+  const userRewardsByKey = new Map<string, RewardUnpackRecord>();
+  const absorbRewardsPages = (pages: readonly unknown[]): void => {
+    for (const pageData of pages) {
+      const parsed = parseUserRewardsInventoryPayload(pageData, nowIso, { boxed: false });
+      for (const reward of parsed.rewards) {
+        if (!userRewardsByKey.has(reward.dedupeKey)) {
+          userRewardsByKey.set(reward.dedupeKey, reward);
+        }
+      }
+      if (parsed.catalog.length > 0) {
+        collectiblesCatalog = mergeCollectiblesCatalog(collectiblesCatalog, parsed.catalog);
+      }
+    }
+  };
+  if (rewardsV2PagesRes.ok) {
+    absorbRewardsPages(rewardsV2PagesRes.pages);
+  }
+  if (rewardsV1PagesRes.ok) {
+    absorbRewardsPages(rewardsV1PagesRes.pages);
+  }
+
   const boxedRewards = boxedRes.ok
     ? parseUserRewardsInventoryPayload(boxedRes.data, nowIso, { boxed: true })
-    : { totalCount: 0, boxedIds: [], rewards: [] };
+    : { totalCount: 0, boxedIds: [], rewards: [], catalog: [] };
   const claimedDropRewards = extractClaimedDropRewards(dropsCampaigns, nowIso);
 
   const followedChannels = followedRes.ok
@@ -697,9 +935,22 @@ export async function fetchKickAccountAndInventory(options: {
     };
   }
 
+  const collectiblesOwnedCount = collectiblesCatalog.filter((c) => c.unlocked).length;
+  const collectiblesTotalCount = collectiblesCatalog.length;
+  const collectibleRewardsList = Array.from(collectibleRewardsByKey.values());
+  const userRewardsList = Array.from(userRewardsByKey.values());
+
+  options.logDiagnostic?.(
+    `account-sync userStatus=${userRes.status} challengesStatus=${challengesRes.status} ` +
+      `collectibles=${collectiblesDiagnosticStatus}(${collectiblesOwnedCount}/${collectiblesTotalCount},${collectiblesDiagnosticShape}) ` +
+      `rewardsV2=${rewardsV2PagesRes.status}(pages=${rewardsV2PagesRes.pages.length},${rewardsV2PagesRes.pages[0] ? summarizeSanitizedJsonShape(rewardsV2PagesRes.pages[0]) : 'empty'}) ` +
+      `rewardsV1=${rewardsV1PagesRes.status}(pages=${rewardsV1PagesRes.pages.length},${rewardsV1PagesRes.pages[0] ? summarizeSanitizedJsonShape(rewardsV1PagesRes.pages[0]) : 'empty'}) ` +
+      `boxed=${boxedRes.status}(${boxedRewards.totalCount}) parsedRewards=${userRewardsList.length}`,
+  );
+
   const inventoryRewards: RewardUnpackRecord[] = [
-    ...collectibles.rewards,
-    ...userRewards.rewards,
+    ...collectibleRewardsList,
+    ...userRewardsList,
     ...boxedRewards.rewards,
     ...challengesParsed.claimedRewards,
     ...claimedDropRewards,
@@ -716,7 +967,7 @@ export async function fetchKickAccountAndInventory(options: {
     ...(streakPatch ? { streakPatch } : {}),
     challenges: challengesParsed.challenges,
     boxedRewardIds: boxedRewards.boxedIds,
-    collectiblesCatalog: collectibles.catalog,
+    collectiblesCatalog,
     inventoryRewards,
     dropsCampaigns,
     followedChannels,
@@ -729,9 +980,9 @@ export async function fetchKickAccountAndInventory(options: {
       challengesCount: challengesParsed.challenges.length,
       claimableChallengesCount,
       boxedRewardsCount: boxedRewards.boxedIds.length,
-      collectiblesOwnedCount: collectibles.ownedCount,
-      collectiblesTotalCount: collectibles.totalCount,
-      rewardsInventoryCount: userRewards.totalCount,
+      collectiblesOwnedCount,
+      collectiblesTotalCount,
+      rewardsInventoryCount: userRewardsList.length,
       claimedDropsCount: claimedDropRewards.length,
       followedChannelsCount: followedChannels.length,
     },
@@ -1911,8 +2162,31 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
         fetchImpl: resolveSessionFetch(),
         sessionToken,
         currentCycleKey,
+        logDiagnostic: options.logDiagnostic,
         ...(existingDropsCampaigns ? { existingDropsCampaigns } : {}),
       });
+    },
+
+    async openCollectiblesPage(): Promise<{ loadError?: string }> {
+      isVisible = true;
+      if (
+        config.workerMode !== 'hidden' &&
+        workerWindow &&
+        !workerWindow.isDestroyed() &&
+        !isWindowPromotedForPreview
+      ) {
+        const prev = workerWindow;
+        workerWindow = null;
+        prev.destroy();
+      }
+      const win = ensureWorkerWindow();
+      win.show();
+      win.focus();
+      currentUrl = KICK_COLLECTIBLES_PAGE_URL;
+      applyEnforcement();
+      const navResult = await safeLoadUrl(win, KICK_COLLECTIBLES_PAGE_URL, getSessionImpl());
+      applyEnforcement();
+      return navResult.ok ? {} : { loadError: navResult.error };
     },
 
     async claimChallenge(

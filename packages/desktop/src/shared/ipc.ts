@@ -82,6 +82,7 @@ export type DesktopRendererAction =
   | { type: 'SCAN_DROPS_NOW' }
   | { type: 'SYNC_ACCOUNT_NOW' }
   | { type: 'DOWNLOAD_COLLECTIBLES_LIBRARY' }
+  | { type: 'OPEN_COLLECTIBLES_PAGE' }
   | { type: 'CLAIM_READY_NOW' }
   | { type: 'CLEAR_AUTH_BLOCKED' };
 

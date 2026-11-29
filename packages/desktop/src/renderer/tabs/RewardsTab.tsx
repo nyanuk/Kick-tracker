@@ -42,6 +42,7 @@ export interface RewardsTabProps {
   onUpdateKeeperConfig?: (patch: Partial<KeeperConfig>) => Promise<DesktopActionOutcome>;
   onSyncAccountNow?: () => Promise<DesktopActionOutcome>;
   onDownloadCollectiblesLibrary?: () => Promise<DesktopActionOutcome>;
+  onOpenCollectiblesPage?: () => Promise<DesktopActionOutcome>;
   onClaimReadyNow?: () => Promise<DesktopActionOutcome>;
   onLogReward: (record: ManualRewardPayload) => Promise<DesktopActionOutcome>;
   onUpdateReward: (
@@ -196,6 +197,7 @@ export function RewardsTab({
   onUpdateKeeperConfig,
   onSyncAccountNow,
   onDownloadCollectiblesLibrary,
+  onOpenCollectiblesPage,
   onClaimReadyNow,
   onLogReward,
   onUpdateReward,
@@ -368,9 +370,35 @@ export function RewardsTab({
       if (!res.ok) {
         setAutomationFeedback({ tone: 'error', message: res.error });
       } else {
+        const snapCatalog = res.snapshot?.appState.collectiblesCatalog ?? [];
+        const unlockedCount = snapCatalog.filter((c) => c.unlocked).length;
+        const cached = res.snapshot?.status.collectiblesCacheStats?.cachedCount ?? 0;
         setAutomationFeedback({
           tone: 'success',
-          message: 'Downloaded Kick Collectibles library and cached item artwork locally.',
+          message:
+            snapCatalog.length > 0
+              ? `Downloaded ${unlockedCount} of ${snapCatalog.length} collectibles and cached ${cached} artwork images locally.`
+              : 'Downloaded Kick Collectibles library and cached item artwork locally.',
+        });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleOpenCollectiblesPage = async (): Promise<void> => {
+    if (!onOpenCollectiblesPage) return;
+    setBusy(true);
+    setAutomationFeedback(null);
+    try {
+      const res = await onOpenCollectiblesPage();
+      if (!res.ok) {
+        setAutomationFeedback({ tone: 'error', message: res.error });
+      } else {
+        setAutomationFeedback({
+          tone: 'success',
+          message:
+            'Opened Kick Collectibles page in-app — scrolling or browsing it will automatically capture and backlog your full collectibles library.',
         });
       }
     } finally {
@@ -569,10 +597,24 @@ export function RewardsTab({
       if (!res.ok) {
         setAutomationFeedback({ tone: 'error', message: res.error });
       } else {
-        setAutomationFeedback({
-          tone: 'success',
-          message: 'Kick profile, cases, inventory collectibles, and drops history synced.',
-        });
+        const sync = res.snapshot?.status.accountSync;
+        const catalogCount = res.snapshot?.appState.collectiblesCatalog?.length ?? 0;
+        if (sync && sync.collectiblesTotalCount === 0 && catalogCount === 0) {
+          setAutomationFeedback({
+            tone: 'success',
+            message: `Synced ${sync.username || 'account'}: ${sync.rewardsInventoryCount} rewards, ${sync.claimedDropsCount} drops (${sync.newlyImportedRewardsCount} backlogged). Direct collectibles endpoint returned 0 items — click "Scan from Kick Collectibles Page" below to capture your full library.`,
+          });
+        } else if (sync) {
+          setAutomationFeedback({
+            tone: 'success',
+            message: `Synced ${sync.username || 'account'}: ${sync.collectiblesOwnedCount}/${sync.collectiblesTotalCount ?? 0} collectibles, ${sync.rewardsInventoryCount} rewards, ${sync.claimedDropsCount} drops (+${sync.newlyImportedRewardsCount} backlogged).`,
+          });
+        } else {
+          setAutomationFeedback({
+            tone: 'success',
+            message: 'Kick profile, cases, inventory collectibles, and drops history synced.',
+          });
+        }
       }
     } finally {
       setBusy(false);
@@ -821,14 +863,26 @@ export function RewardsTab({
             </p>
           </div>
 
-          <button
-            type="button"
-            className="kd-btn kd-btn-primary"
-            disabled={busy || !onDownloadCollectiblesLibrary}
-            onClick={() => void handleDownloadLibrary()}
-          >
-            {busy ? 'Downloading...' : 'Download Library'}
-          </button>
+          <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+            {onOpenCollectiblesPage && (
+              <button
+                type="button"
+                className="kd-btn"
+                disabled={busy}
+                onClick={() => void handleOpenCollectiblesPage()}
+              >
+                Scan from Kick Collectibles Page
+              </button>
+            )}
+            <button
+              type="button"
+              className="kd-btn kd-btn-primary"
+              disabled={busy || !onDownloadCollectiblesLibrary}
+              onClick={() => void handleDownloadLibrary()}
+            >
+              {busy ? 'Downloading...' : 'Download Library'}
+            </button>
+          </div>
         </div>
 
         <div className="kd-row" style={{ flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>

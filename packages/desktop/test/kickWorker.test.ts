@@ -1653,5 +1653,118 @@ describe('createKickWorkerManager', () => {
       await manager.actions.restoreSavedCookies?.();
       expect(harness.storedCookies.find((c) => c.name === 'session_token')?.httpOnly).toBe(false);
     });
+
+    it('paginates collectibles + v1/v2 rewards, tries fallback collectibles params, and emits token-free diagnostics', async () => {
+      const diagnostics: string[] = [];
+      const fetchedUrls: string[] = [];
+      const secretToken = '999|SUPER_SECRET_TOKEN_XYZ';
+
+      const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        fetchedUrls.push(url);
+        const jsonRes = (body: unknown, status = 200) =>
+          new Response(JSON.stringify(body), {
+            status,
+            headers: { 'content-type': 'application/json' },
+          });
+
+        if (url === 'https://kick.com/api/v1/user') {
+          return jsonRes({ id: 77, username: 'nanuk007' });
+        }
+        if (url === 'https://web.kick.com/api/v1/gamification/user/level') {
+          return jsonRes({ data: { level: 64, progress_xp: 100, xp_to_next_level: 900 } });
+        }
+        if (url.startsWith('https://web.kick.com/api/v1/gamification/streak')) {
+          return jsonRes({ data: { current_streak: 12, recharge: { balance: 1 } } });
+        }
+        if (url === 'https://web.kick.com/api/v1/gamification/challenges') {
+          return jsonRes({ data: [] });
+        }
+        if (url === 'https://web.kick.com/api/v1/gamification/collectibles') {
+          return jsonRes({ data: [] });
+        }
+        if (url === 'https://web.kick.com/api/v1/gamification/collectibles?sort=rarity') {
+          return jsonRes({
+            data: {
+              current_page: 1,
+              last_page: 2,
+              collectibles: [
+                {
+                  id: 'col-1',
+                  name: 'GOLDENK',
+                  rarity: 'legendary',
+                  type: 'badge',
+                  unlocked: true,
+                  image_url: 'https://ext.cdn.kick.com/badges/goldenk.png',
+                },
+              ],
+            },
+          });
+        }
+        if (url === 'https://web.kick.com/api/v1/gamification/collectibles?sort=rarity&page=2') {
+          return jsonRes({
+            data: {
+              current_page: 2,
+              last_page: 2,
+              collectibles: [
+                {
+                  id: 'col-2',
+                  name: 'KICKCROWN',
+                  rarity: 'mythic',
+                  type: 'badge',
+                  unlocked: false,
+                  image_url: 'https://ext.cdn.kick.com/badges/crown.png',
+                },
+              ],
+            },
+          });
+        }
+        if (url === 'https://web.kick.com/api/v2/rewards') {
+          return jsonRes({ data: [] });
+        }
+        if (url === 'https://web.kick.com/api/v1/rewards') {
+          return jsonRes({
+            data: [
+              {
+                id: 'v1-rw-1',
+                name: 'Legacy Emote',
+                rarity: 'rare',
+                reward_type: 'emote',
+                claimed_at: '2026-10-15T10:00:00Z',
+              },
+            ],
+          });
+        }
+        if (url === 'https://web.kick.com/api/v1/rewards/boxed') {
+          return jsonRes({ data: [] });
+        }
+        if (url.includes('drops/campaigns') || url.includes('drops/progress') || url.includes('followed')) {
+          return jsonRes({ data: [] });
+        }
+        return jsonRes({}, 404);
+      }) as unknown as typeof fetch;
+
+      const payload = await fetchKickAccountAndInventory({
+        fetchImpl: mockFetch,
+        sessionToken: encodeURIComponent(secretToken),
+        currentCycleKey: '2026-11-29',
+        existingDropsCampaigns: [],
+        logDiagnostic: (line) => diagnostics.push(line),
+      });
+
+      expect(payload.authenticated).toBe(true);
+      expect(payload.summary.collectiblesTotalCount).toBe(2);
+      expect(payload.summary.collectiblesOwnedCount).toBe(1);
+      expect(payload.summary.rewardsInventoryCount).toBe(1);
+      expect(payload.collectiblesCatalog?.map((c) => c.id)).toEqual(['col-1', 'col-2']);
+      expect(payload.inventoryRewards.some((r) => r.id === 'kick-reward:v1-rw-1')).toBe(true);
+      expect(fetchedUrls).toContain('https://web.kick.com/api/v1/rewards');
+      expect(fetchedUrls).toContain(
+        'https://web.kick.com/api/v1/gamification/collectibles?sort=rarity&page=2',
+      );
+      expect(diagnostics.length).toBeGreaterThan(0);
+      expect(diagnostics.join('\n')).not.toContain('SUPER_SECRET_TOKEN_XYZ');
+      expect(diagnostics.join('\n')).not.toContain('999|');
+    });
   });
 });

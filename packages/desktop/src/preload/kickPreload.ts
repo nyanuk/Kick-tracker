@@ -237,10 +237,10 @@ function buildMainWorldTapScript(): string {
     }
     function classifyPayload(raw, endpointPath) {
       if (raw === null || typeof raw !== 'object') return null;
+      if (/\\/(?:api\\/)?v\\d+\\/(?:gamification\\/(?:user\\/level|streak|challenges|collectibles)|rewards(?:\\/boxed)?|drops\\/(?:campaigns|progress))|\\/(?:collectibles|inventory)\\b/i.test(endpointPath)) {
+        return endpointPath.includes('user/level') ? 'progression' : 'rewards';
+      }
       if (isRecord(raw)) {
-        if (/^\\/v1\\/gamification\\/(?:user\\/level|streak|challenges)|^\\/v[12]\\/rewards(?:\\/boxed)?/i.test(endpointPath)) {
-          return endpointPath.includes('user/level') ? 'progression' : 'rewards';
-        }
         const candidates = collectCandidates(raw);
         const hasRewardUnpack = candidates.some((obj) => hasAnyDefinedKey(obj, REWARD_UNPACK_KEYS) || (isRecord(obj.item) && (typeof obj.item.name === 'string' || typeof obj.item.title === 'string') && (hasAnyDefinedKey(obj, ['rarity', 'rarity_tier', 'case_type', 'case_name']) || /(reward|unpack|case)/i.test(endpointPath))));
         if (hasRewardUnpack) return 'rewards';
@@ -1519,6 +1519,154 @@ function isWorkerCommand(value: unknown): value is DesktopWorkerCommand {
   );
 }
 
+const COLLECTIBLES_RARITY_HEADING_RE = /^(Mythic|Legendary|Epic|Rare|Uncommon|Common)$/i;
+const COLLECTIBLES_CATEGORY_LABEL_RE = /^(?:EMOTE|BADGE|STREAK|RECHARGE|COLLECTIBLE|PRIZE|XP)$/i;
+
+export interface DomCollectibleItemPayload {
+  id: string;
+  name: string;
+  rarity: string;
+  type: string;
+  unlocked: boolean;
+  image_url: string;
+}
+
+/**
+ * Passively scrape collectible cards rendered on `https://kick.com/collectibles`.
+ * Uses document DOM headings (Mythic -> Common) and card `<img>` elements to reconstruct
+ * unlocked vs. locked status, rarity, category, and artwork URLs without touching page state.
+ */
+export function scrapeDomCollectiblesSnapshot(doc: Document): DomCollectibleItemPayload[] {
+  const pathname = (doc.location?.pathname ?? '').toLowerCase();
+  if (!pathname.startsWith('/collectibles')) {
+    return [];
+  }
+
+  const root = doc.body ?? doc.documentElement;
+  if (!root || typeof root.querySelectorAll !== 'function') {
+    return [];
+  }
+
+  const sectionMarkers: { el: Element; rarity: string }[] = [];
+  const headingNodes = root.querySelectorAll('h1, h2, h3, h4, h5, h6, p, span, div');
+  for (const node of Array.from(headingNodes)) {
+    if (sectionMarkers.length >= 24) break;
+    if (node.children && node.children.length > 0) continue;
+    const text = (node.textContent ?? '').trim();
+    if (COLLECTIBLES_RARITY_HEADING_RE.test(text)) {
+      sectionMarkers.push({ el: node, rarity: text.toLowerCase() });
+    }
+  }
+
+  const resolveRarityForCard = (card: Element): string => {
+    let matchedRarity = 'common';
+    if (typeof card.compareDocumentPosition === 'function') {
+      for (const marker of sectionMarkers) {
+        const pos = marker.el.compareDocumentPosition(card);
+        if (pos & (typeof Node !== 'undefined' ? Node.DOCUMENT_POSITION_FOLLOWING : 4)) {
+          matchedRarity = marker.rarity;
+        }
+      }
+      if (matchedRarity !== 'common' || sectionMarkers.length > 0) {
+        return matchedRarity;
+      }
+    }
+    const ownText = (card.textContent ?? '').toLowerCase();
+    for (const r of ['mythic', 'legendary', 'epic', 'rare', 'uncommon', 'common']) {
+      if (ownText.includes(r)) return r;
+    }
+    return matchedRarity;
+  };
+
+  const out: DomCollectibleItemPayload[] = [];
+  const seen = new Set<string>();
+  const images = Array.from(root.querySelectorAll('img'));
+
+  for (const img of images) {
+    if (out.length >= 600) break;
+    const src = (img.getAttribute('src') ?? img.src ?? '').trim();
+    if (!src.startsWith('https://')) continue;
+    if (/avatar|profile|logo|banner/i.test(src)) continue;
+
+    // Walk up 2-5 ancestors to locate the individual card container (holding 1 collectible image).
+    let card: Element | null = img.parentElement;
+    let bestCard: Element | null = null;
+    for (let step = 0; step < 5 && card; step += 1) {
+      const imgsInside = card.querySelectorAll('img').length;
+      if (imgsInside === 1) {
+        bestCard = card;
+      } else if (imgsInside > 1) {
+        break;
+      }
+      card = card.parentElement;
+    }
+    if (!bestCard) continue;
+
+    const rawLines = (bestCard.textContent ?? '')
+      .split(/\r?\n+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    // Split inline concatenated labels if textContent has spaces instead of newlines
+    const tokens =
+      rawLines.length > 1
+        ? rawLines
+        : (bestCard.textContent ?? '')
+            .trim()
+            .split(/\s{2,}/)
+            .map((s) => s.trim())
+            .filter((s) => s.length > 0);
+
+    let category = 'collectible';
+    for (const tok of tokens) {
+      if (COLLECTIBLES_CATEGORY_LABEL_RE.test(tok)) {
+        const lower = tok.toLowerCase();
+        category = lower === 'streak' || lower === 'recharge' ? 'collectible' : lower;
+        break;
+      }
+    }
+
+    const alt = (img.getAttribute('alt') ?? '').trim();
+    const labelCandidates = tokens.filter(
+      (t) =>
+        !COLLECTIBLES_CATEGORY_LABEL_RE.test(t) &&
+        !COLLECTIBLES_RARITY_HEADING_RE.test(t) &&
+        t.length <= 80,
+    );
+    const name = labelCandidates[labelCandidates.length - 1] || alt;
+    if (!name || /^(?:kick|logo|avatar)$/i.test(name)) continue;
+
+    const classStr = `${bestCard.getAttribute('class') ?? ''} ${img.getAttribute('class') ?? ''}`.toLowerCase();
+    const ariaLabel = `${bestCard.getAttribute('aria-label') ?? ''} ${bestCard.getAttribute('data-state') ?? ''}`.toLowerCase();
+    const hasLockIcon = Boolean(
+      bestCard.querySelector('[data-testid*="lock" i], [aria-label*="locked" i], svg[class*="lock" i], [class*="lock-icon" i]') ||
+        bestCard.querySelector('svg[data-icon="lock"]'),
+    );
+    const hasLockedStyle =
+      hasLockIcon ||
+      /\blocked\b|\bunowned\b|\bopacity-(?:30|40|50)\b|\bgrayscale\b/i.test(classStr) ||
+      /\blocked\b/i.test(ariaLabel);
+    const unlocked = !hasLockedStyle;
+
+    const idSlug = name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    if (!idSlug || seen.has(idSlug)) continue;
+    seen.add(idSlug);
+
+    out.push({
+      id: `dom-${category}-${idSlug}`,
+      name,
+      rarity: resolveRarityForCard(bestCard),
+      type: category,
+      unlocked,
+      image_url: src,
+    });
+  }
+
+  return out;
+}
+
 function startKickPreload(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     return;
@@ -1528,6 +1676,7 @@ function startKickPreload(): void {
   let autoClaimInFlight = false;
   let lastProfileKey: string | null = null;
   let lastRewardsKey: string | null = null;
+  let lastCollectiblesKey: string | null = null;
   let lastScanAt = 0;
   let pendingScanTimer: ReturnType<typeof setTimeout> | null = null;
   const abortController = typeof AbortController === 'function' ? new AbortController() : null;
@@ -1625,6 +1774,19 @@ function startKickPreload(): void {
         lastRewardsKey = key;
         ipcRenderer.send(WORKER_IPC_CHANNELS.DOM_REWARDS, {
           snapshot: rewards,
+          capturedAt: new Date().toISOString(),
+        });
+      }
+    }
+
+    const domCollectibles = scrapeDomCollectiblesSnapshot(document);
+    if (domCollectibles.length > 0) {
+      const key = `${domCollectibles.length}:${domCollectibles.filter((c) => c.unlocked).length}:${domCollectibles[0]?.id ?? ''}`;
+      if (key !== lastCollectiblesKey) {
+        lastCollectiblesKey = key;
+        ipcRenderer.send(WORKER_IPC_CHANNELS.API_TAP, {
+          endpointPath: '/dom/collectibles',
+          payload: sanitizeDebugPayload({ data: domCollectibles }),
           capturedAt: new Date().toISOString(),
         });
       }

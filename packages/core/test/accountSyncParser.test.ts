@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildBacklogRewardsFromCatalog,
   extractClaimedDropRewards,
   formatWatchMinutes,
   formatWatchMinutesText,
@@ -319,5 +320,186 @@ describe('accountSyncParser', () => {
       '2026-11-29',
     );
     expect(sixHourClaim?.itemName).toBe('+6h Watch Time XP');
+  });
+
+  it('parses rarity-grouped, unlock-split, Laravel paginated, nested code/emote/badge collectibles and backlogs unlocked items', () => {
+    // 1) Rarity-grouped + meta block + nested emote/badge + unlocked_at: null locked items
+    const grouped = parseCollectiblesInventoryPayload(
+      {
+        meta: { total: 4, unlocked: 2 },
+        data: {
+          mythic: [
+            {
+              uuid: 'm-1',
+              code: 'KICKCROWN',
+              badge: { id: 'b-1', name: 'KICK Crown', asset_url: 'https://ext.cdn.kick.com/badges/crown.png' },
+              unlocked_at: null,
+            },
+          ],
+          legendary: [
+            {
+              id: 'l-1',
+              code: 'GOLDENK',
+              type: 'badge',
+              status: 'unlocked',
+              collected_at: '2026-10-01T12:00:00Z',
+              urls: { large: 'https://ext.cdn.kick.com/badges/goldenk.png' },
+            },
+          ],
+          epic: [
+            {
+              emote: {
+                id: 'e-1',
+                emote_code: 'GOLDENCLAP',
+                preview_url: 'https://ext.cdn.kick.com/emotes/goldenclap.gif',
+              },
+              count: 1,
+            },
+          ],
+          common: [
+            {
+              id: 's-1',
+              name: 'RECHARGE',
+              type: 'streak_recharge',
+              locked: true,
+            },
+          ],
+        },
+      },
+      NOW_ISO,
+    );
+
+    expect(grouped.totalCount).toBe(4);
+    expect(grouped.ownedCount).toBe(2);
+    expect(grouped.catalog.find((c) => c.id === 'm-1')).toMatchObject({
+      name: 'KICKCROWN',
+      rarity: 'mythic',
+      itemCategory: 'badge',
+      unlocked: false,
+      unlockedAt: null,
+      imageUrl: 'https://ext.cdn.kick.com/badges/crown.png',
+    });
+    expect(grouped.catalog.find((c) => c.id === 'l-1')).toMatchObject({
+      name: 'GOLDENK',
+      rarity: 'legendary',
+      itemCategory: 'badge',
+      unlocked: true,
+      unlockedAt: '2026-10-01T12:00:00.000Z',
+      imageUrl: 'https://ext.cdn.kick.com/badges/goldenk.png',
+    });
+    expect(grouped.catalog.find((c) => c.id === 'e-1')).toMatchObject({
+      name: 'GOLDENCLAP',
+      rarity: 'epic',
+      itemCategory: 'emote',
+      unlocked: true,
+      imageUrl: 'https://ext.cdn.kick.com/emotes/goldenclap.gif',
+    });
+    expect(grouped.catalog.find((c) => c.id === 's-1')).toMatchObject({
+      name: 'RECHARGE',
+      rarity: 'common',
+      itemCategory: 'collectible',
+      unlocked: false,
+    });
+
+    // 2) Unlock-split + Laravel paginated data.data + numeric/object rarity
+    const splitPaginated = parseCollectiblesInventoryPayload(
+      {
+        data: {
+          current_page: 1,
+          last_page: 2,
+          unlocked: {
+            data: [
+              { id: 'u1', display_name: 'ALIEN', rarity: { name: 'Rare' }, category: 'emote' },
+            ],
+          },
+          locked: {
+            data: [
+              { id: 'u2', display_name: 'GOAT', rarity: 4, category: 'badge' },
+            ],
+          },
+        },
+      },
+      NOW_ISO,
+    );
+    expect(splitPaginated.totalCount).toBe(2);
+    expect(splitPaginated.ownedCount).toBe(1);
+    expect(splitPaginated.catalog.find((c) => c.id === 'u2')).toMatchObject({
+      rarity: 'legendary',
+      unlocked: false,
+    });
+
+    // 3) parseUserRewardsInventoryPayload with challenge-style winner / consolation / watch_time
+    const v1Rewards = parseUserRewardsInventoryPayload(
+      {
+        data: {
+          current_page: 1,
+          data: [
+            {
+              reward_id: 'rw-hist-1',
+              challenge_name: 'Daily Reward',
+              rarity: 'uncommon',
+              winner: { name: 'KEKWait', type: 'emote', image_url: 'https://ext.cdn.kick.com/emotes/kek.png' },
+              consolation: { watch_time_minutes: 45 },
+              claimed_at: '2026-11-15T10:00:00Z',
+            },
+            {
+              reward_id: 'rw-hist-2',
+              challenge_name: 'Sunset Reward Case',
+              winner: { rarity: 'common', watch_time: { watch_time_minutes: 360 } },
+              claimed_at: '2026-11-16T10:00:00Z',
+            },
+          ],
+        },
+      },
+      NOW_ISO,
+    );
+    expect(v1Rewards.totalCount).toBe(2);
+    expect(v1Rewards.rewards[0]).toMatchObject({
+      id: 'kick-reward:rw-hist-1',
+      caseType: 'daily',
+      itemName: 'KEKWait',
+      itemCategory: 'emote',
+      rarity: 'uncommon',
+      isDuplicate: true,
+      bonusWatchMinutes: 45,
+      notes: 'Duplicate consolation (+45m)',
+    });
+    expect(v1Rewards.rewards[1]).toMatchObject({
+      id: 'kick-reward:rw-hist-2',
+      caseType: 'watch_event',
+      itemName: '+6h Watch Time XP',
+      itemCategory: 'xp',
+      bonusWatchMinutes: 360,
+    });
+    expect(v1Rewards.catalog).toHaveLength(0);
+
+    // 4) buildBacklogRewardsFromCatalog skips existing collectibleId / dedupeKey and creates missing unlocked entries
+    const backlog = buildBacklogRewardsFromCatalog(
+      grouped.catalog,
+      [
+        {
+          id: 'existing-1',
+          dedupeKey: 'other',
+          openedAt: NOW_ISO,
+          caseType: 'daily',
+          caseName: 'Daily Reward',
+          itemName: 'GOLDENK',
+          itemCategory: 'badge',
+          rarity: 'legendary',
+          isDuplicate: false,
+          bonusWatchMinutes: 0,
+          source: 'auto_api',
+          collectibleId: 'l-1',
+        },
+      ],
+      NOW_ISO,
+    );
+    expect(backlog).toHaveLength(1);
+    expect(backlog[0]).toMatchObject({
+      id: 'kick-collectible:e-1',
+      collectibleId: 'e-1',
+      itemName: 'GOLDENCLAP',
+      rarity: 'epic',
+    });
   });
 });

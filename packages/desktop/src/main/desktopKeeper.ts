@@ -2,6 +2,7 @@ import {
   appendDebugCapture,
   appendHealthLog,
   appendXpSample,
+  buildBacklogRewardsFromCatalog,
   buildRewardDedupeKey,
   computeStreakTimers,
   extractClaimedDropRewards,
@@ -9,9 +10,12 @@ import {
   isAutoClaimCutoffReached,
   importStateFromJson,
   mergeCollectiblesCatalog,
+  parseCollectiblesInventoryPayload,
   parseDomProfileSnapshot,
   parseDomRewardsModalSnapshot,
+  parseGamificationChallengesPayload,
   parseKickApiPayload,
+  parseUserRewardsInventoryPayload,
   recordWatchHeartbeat,
   resolveTargetChannel,
   sanitizeDebugPayload,
@@ -77,6 +81,7 @@ export interface DesktopKeeperActions {
   sendWorkerCommand(command: DesktopWorkerCommand): Promise<void>;
   notify(key: string, title: string, message: string): Promise<void>;
   setKickWindowVisible?(visible: boolean): Promise<{ loadError?: string } | void>;
+  openCollectiblesPage?(): Promise<{ loadError?: string }>;
   clearSessionStorage?(): Promise<void>;
   importKickCookie?(rawCookie: string): Promise<CookieImportOutcome | void>;
   importStructuredKickCookies?(
@@ -731,6 +736,18 @@ export function createDesktopKeeperEngine(
     }
 
     if ((nextState.collectiblesCatalog ?? []).length > 0) {
+      const backlogRewards = buildBacklogRewardsFromCatalog(
+        nextState.collectiblesCatalog ?? [],
+        rewardUnpacks,
+        nowIso,
+      );
+      for (const extra of backlogRewards) {
+        const res = upsertRewardUnpack(rewardUnpacks, extra);
+        rewardUnpacks = res.records;
+        if (res.inserted) {
+          newlyImportedRewardsCount += 1;
+        }
+      }
       rewardUnpacks = rewardUnpacks.map((rec) =>
         enrichRewardWithCatalog(rec, nextState.collectiblesCatalog ?? []),
       );
@@ -2627,7 +2644,7 @@ export function createDesktopKeeperEngine(
               applied.nextState,
               'account_synced',
               applied.nextState.keeperRuntime.activeChannelSlug,
-              `Synced ${syncPayload.username || 'account'}: ${syncPayload.summary.collectiblesOwnedCount} collectibles, ${syncPayload.summary.rewardsInventoryCount} rewards, ${syncPayload.summary.claimedDropsCount} claimed drops (+${applied.newlyImportedRewardsCount} new).`,
+              `Synced ${syncPayload.username || 'account'}: ${syncPayload.summary.collectiblesOwnedCount}/${syncPayload.summary.collectiblesTotalCount ?? 0} collectibles, ${syncPayload.summary.rewardsInventoryCount} rewards, ${syncPayload.summary.claimedDropsCount} claimed drops (+${applied.newlyImportedRewardsCount} new).`,
               nowMs,
             );
             const claimRes = await runAutoClaimPass(nextState, nowMs);
@@ -2692,6 +2709,42 @@ export function createDesktopKeeperEngine(
                 ok: false,
                 error:
                   'No Kick Collectibles found yet. Sign in to Kick first so Kick Tracker can download your library.',
+                snapshot: buildSnapshot(saved, desktopConfig),
+              };
+            }
+            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
+          }
+
+          case 'OPEN_COLLECTIBLES_PAGE': {
+            if (!actions.openCollectiblesPage && !actions.setKickWindowVisible) {
+              return {
+                ok: false,
+                error: 'Collectibles page viewer is unavailable.',
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            runtimeStatus.isKickWindowVisible = true;
+            await actions.setWorkerMuted(computeWorkerMuted());
+            let loadError: string | undefined;
+            if (actions.openCollectiblesPage) {
+              const res = await actions.openCollectiblesPage();
+              loadError = res?.loadError;
+            } else {
+              await actions.navigateWorker('https://kick.com/collectibles');
+              await actions.setKickWindowVisible?.(true);
+            }
+            const nextState = addHealthEntry(
+              state,
+              'account_synced',
+              state.keeperRuntime.activeChannelSlug,
+              'Opened Kick Collectibles page for automatic library scan.',
+              nowMs,
+            );
+            const saved = await persistIfChanged(state, nextState);
+            if (loadError) {
+              return {
+                ok: false,
+                error: `Opened Kick Collectibles window, but loading failed (${loadError}).`,
                 snapshot: buildSnapshot(saved, desktopConfig),
               };
             }
@@ -2837,6 +2890,140 @@ export function createDesktopKeeperEngine(
             source: 'api',
             isDuplicateBoost,
           });
+        }
+
+        if (/collectibles/i.test(endpointPath)) {
+          const collectiblesParsed = parseCollectiblesInventoryPayload(payload, capturedAtIso);
+          if (collectiblesParsed.catalog.length > 0) {
+            const mergedCatalog = mergeCollectiblesCatalog(
+              nextState.collectiblesCatalog ?? [],
+              collectiblesParsed.catalog,
+            );
+            let rewardUnpacks = nextState.rewardUnpacks;
+            for (const rw of collectiblesParsed.rewards) {
+              rewardUnpacks = upsertRewardUnpack(rewardUnpacks, rw).records;
+            }
+            const backlogRewards = buildBacklogRewardsFromCatalog(
+              mergedCatalog,
+              rewardUnpacks,
+              capturedAtIso,
+            );
+            for (const rw of backlogRewards) {
+              rewardUnpacks = upsertRewardUnpack(rewardUnpacks, rw).records;
+            }
+            rewardUnpacks = rewardUnpacks.map((rec) =>
+              enrichRewardWithCatalog(rec, mergedCatalog),
+            );
+            nextState = {
+              ...nextState,
+              collectiblesCatalog: mergedCatalog,
+              rewardUnpacks,
+            };
+            const stats = computeCatalogStats(mergedCatalog, runtimeStatus.collectiblesAssetMap);
+            runtimeStatus.collectiblesCacheStats = {
+              ...runtimeStatus.collectiblesCacheStats,
+              totalWithImages: stats.totalWithImages,
+              cachedCount: stats.cachedCount,
+            };
+            const ownedInCatalog = mergedCatalog.filter((c) => c.unlocked).length;
+            runtimeStatus.accountSync = runtimeStatus.accountSync
+              ? {
+                  ...runtimeStatus.accountSync,
+                  syncedAt: capturedAtIso,
+                  collectiblesOwnedCount: Math.max(
+                    runtimeStatus.accountSync.collectiblesOwnedCount,
+                    ownedInCatalog,
+                  ),
+                  collectiblesTotalCount: Math.max(
+                    runtimeStatus.accountSync.collectiblesTotalCount ?? 0,
+                    mergedCatalog.length,
+                  ),
+                }
+              : null;
+            if (actions.syncCollectiblesCache && stats.cachedCount < stats.totalWithImages) {
+              void actions
+                .syncCollectiblesCache(mergedCatalog)
+                .then((cacheRes) => {
+                  runtimeStatus.collectiblesAssetMap = { ...cacheRes.cachedMap };
+                  runtimeStatus.collectiblesCacheStats = {
+                    totalWithImages: cacheRes.totalWithImages,
+                    cachedCount: cacheRes.cachedCount,
+                    syncing: false,
+                  };
+                })
+                .catch(() => {});
+            }
+          }
+        }
+
+        if (!parsed.reward && /\/v[12]\/rewards(?:\/boxed)?\/?$/i.test(endpointPath)) {
+          const isBoxedEndpoint = /\/boxed\b/i.test(endpointPath);
+          const rewardsParsed = parseUserRewardsInventoryPayload(payload, capturedAtIso, {
+            boxed: isBoxedEndpoint,
+          });
+          if (rewardsParsed.rewards.length > 0 || rewardsParsed.catalog.length > 0) {
+            const mergedCatalog =
+              rewardsParsed.catalog.length > 0
+                ? mergeCollectiblesCatalog(
+                    nextState.collectiblesCatalog ?? [],
+                    rewardsParsed.catalog,
+                  )
+                : nextState.collectiblesCatalog ?? [];
+            let rewardUnpacks = nextState.rewardUnpacks;
+            for (const rw of rewardsParsed.rewards) {
+              const enriched = enrichRewardWithCatalog(rw, mergedCatalog);
+              rewardUnpacks = upsertRewardUnpack(rewardUnpacks, enriched).records;
+            }
+            nextState = {
+              ...nextState,
+              ...(rewardsParsed.catalog.length > 0 ? { collectiblesCatalog: mergedCatalog } : {}),
+              rewardUnpacks,
+            };
+            if (isBoxedEndpoint && rewardsParsed.boxedIds.length > 0) {
+              runtimeStatus.boxedRewardIds = [...rewardsParsed.boxedIds];
+            }
+          }
+        }
+
+        if (/\/gamification\/challenges/i.test(endpointPath)) {
+          const cycleKey = computeStreakTimers(
+            nextState.streakState,
+            nextState.uiPrefs.notifications.streakWarningHoursBeforeReset,
+            nowMs,
+          ).cycleKey;
+          const challengesParsed = parseGamificationChallengesPayload(
+            payload,
+            capturedAtIso,
+            cycleKey,
+          );
+          if (challengesParsed.challenges.length > 0) {
+            runtimeStatus.kickChallenges = challengesParsed.challenges;
+          }
+          if (challengesParsed.streakPatch) {
+            nextState = {
+              ...nextState,
+              streakState: mergeStreakUpdate(
+                nextState.streakState,
+                challengesParsed.streakPatch,
+                nextState.uiPrefs.notifications.streakWarningHoursBeforeReset,
+                nowMs,
+              ),
+            };
+          }
+          if (challengesParsed.claimedRewards.length > 0) {
+            let rewardUnpacks = nextState.rewardUnpacks;
+            let streakState = nextState.streakState;
+            for (const rw of challengesParsed.claimedRewards) {
+              const enriched = enrichRewardWithCatalog(rw, nextState.collectiblesCatalog ?? []);
+              rewardUnpacks = upsertRewardUnpack(rewardUnpacks, enriched).records;
+              streakState = mergeRewardClaimState({ ...nextState, streakState }, enriched, nowMs);
+            }
+            nextState = {
+              ...nextState,
+              rewardUnpacks,
+              streakState,
+            };
+          }
         }
 
         if (parsed.channels && parsed.channels.length > 0) {

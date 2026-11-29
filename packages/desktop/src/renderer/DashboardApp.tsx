@@ -189,7 +189,7 @@ export function DashboardApp({
         return { ok: false, error: res.error };
       }
       setSnapshot(res.snapshot);
-      return { ok: true };
+      return { ok: true, snapshot: res.snapshot };
     } catch (err) {
       return {
         ok: false,
@@ -680,6 +680,7 @@ export function DashboardApp({
             onDownloadCollectiblesLibrary={() =>
               dispatch({ type: 'DOWNLOAD_COLLECTIBLES_LIBRARY' })
             }
+            onOpenCollectiblesPage={() => dispatch({ type: 'OPEN_COLLECTIBLES_PAGE' })}
             onClaimReadyNow={() => dispatch({ type: 'CLAIM_READY_NOW' })}
             onLogReward={(record: ManualRewardPayload) =>
               dispatch({ type: 'LOG_MANUAL_REWARD', record })

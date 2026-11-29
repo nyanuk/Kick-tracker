@@ -246,15 +246,15 @@ export function classifyTapPayload(raw: unknown, endpointPath: string): TapPaylo
     return null;
   }
 
-  if (isRecord(raw)) {
-    if (
-      /^\/v1\/gamification\/(?:user\/level|streak|challenges)|^\/v[12]\/rewards(?:\/boxed)?/i.test(
-        endpointPath,
-      )
-    ) {
-      return endpointPath.includes('user/level') ? 'progression' : 'rewards';
-    }
+  if (
+    /\/(?:api\/)?v\d+\/(?:gamification\/(?:user\/level|streak|challenges|collectibles)|rewards(?:\/boxed)?|drops\/(?:campaigns|progress))|\/(?:collectibles|inventory)\b/i.test(
+      endpointPath,
+    )
+  ) {
+    return endpointPath.includes('user/level') ? 'progression' : 'rewards';
+  }
 
+  if (isRecord(raw)) {
     const candidates = collectCandidateObjects(raw);
 
     const hasRewardUnpack = candidates.some(

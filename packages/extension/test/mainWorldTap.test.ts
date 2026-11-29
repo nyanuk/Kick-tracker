@@ -8,6 +8,8 @@ describe('mainWorldTap', () => {
     );
     expect(classifyTapPayload({ data: [] }, '/v1/gamification/challenges')).toBe('rewards');
     expect(classifyTapPayload({ data: { rewards: [] } }, '/v2/rewards')).toBe('rewards');
+    expect(classifyTapPayload([], '/api/v1/gamification/collectibles')).toBe('rewards');
+    expect(classifyTapPayload({ data: [] }, '/api/v1/rewards')).toBe('rewards');
   });
 
   it('forwards web.kick.com JSON responses while stripping sensitive keys', async () => {

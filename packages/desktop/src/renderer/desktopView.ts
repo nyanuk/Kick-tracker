@@ -19,7 +19,9 @@ declare global {
   }
 }
 
-export type DesktopActionOutcome = { ok: true } | { ok: false; error: string };
+export type DesktopActionOutcome =
+  | { ok: true; snapshot?: DesktopStateSnapshot }
+  | { ok: false; error: string };
 
 export type StatusTone = 'accent' | 'info' | 'danger' | 'warning' | 'muted';
 

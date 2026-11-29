@@ -121,6 +121,7 @@ export {
   parseChallengeClaimResponse,
   parseCollectiblesInventoryPayload,
   mergeCollectiblesCatalog,
+  buildBacklogRewardsFromCatalog,
   parseUserRewardsInventoryPayload,
   extractClaimedDropRewards,
 } from './parsers/accountSyncParser.js';

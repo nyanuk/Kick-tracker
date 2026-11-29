@@ -1,8 +1,10 @@
 import type {
   CollectibleCatalogItem,
   DropCampaignProgress,
+  ItemCategory,
   KickChallengeStatus,
   ProfileProgress,
+  RarityTier,
   RewardUnpackRecord,
   StreakState,
 } from '../storage/schema.js';
@@ -120,6 +122,24 @@ const IMAGE_URL_STRING_KEYS = [
   'mediaUrl',
   'emote_url',
   'badge_url',
+  'src_url',
+  'image_src',
+  'preview_url',
+  'artwork_url',
+  'card_image_url',
+  'card_url',
+  'sprite_url',
+  'gif_url',
+  'webp_url',
+  'png_url',
+  'svg_url',
+  'large',
+  'medium',
+  'small',
+  'original',
+  'default',
+  '2x',
+  '1x',
   'image',
   'icon',
   'src',
@@ -128,15 +148,29 @@ const IMAGE_URL_STRING_KEYS = [
 
 const IMAGE_URL_NESTED_KEYS = [
   'emote',
+  'chat_emote',
+  'global_emote',
   'badge',
+  'global_badge',
   'collectible',
   'reward',
+  'streak_recharge',
+  'recharge',
+  'streak',
+  'winner',
   'item',
   'media',
   'asset',
   'assets',
+  'metadata',
+  'details',
+  'urls',
+  'images',
+  'thumbnails',
+  'sprites',
   'icon',
   'image',
+  'data',
 ] as const;
 
 function normalizeSafeHttpsImageUrl(raw: string): string | null {
@@ -165,7 +199,7 @@ export function extractImageUrl(obj: Record<string, unknown>, depth = 0): string
       if (safe) return safe;
     }
   }
-  if (depth >= 2) {
+  if (depth >= 3) {
     return null;
   }
   for (const nestedKey of IMAGE_URL_NESTED_KEYS) {
@@ -176,6 +210,506 @@ export function extractImageUrl(obj: Record<string, unknown>, depth = 0): string
     }
   }
   return null;
+}
+
+const INVENTORY_META_SKIP_KEYS = new Set([
+  'meta',
+  'pagination',
+  'links',
+  'page_info',
+  'pageinfo',
+  'cursor',
+  'summary',
+  'stats',
+  'counts',
+  'total_counts',
+  'filters',
+]);
+
+const INVENTORY_CONTAINER_KEYS = new Set([
+  'data',
+  'items',
+  'collectibles',
+  'rewards',
+  'inventory',
+  'results',
+  'records',
+  'entries',
+  'list',
+  'catalog',
+  'boxed',
+  'unboxed',
+  'groups',
+  'categories',
+  'tiers',
+  'rarities',
+  'sections',
+  'rows',
+  'history',
+  'unlocked',
+  'owned',
+  'claimed',
+  'collected',
+  'locked',
+  'unowned',
+  'unclaimed',
+  'emotes',
+  'badges',
+  'streaks',
+  'recharges',
+  'prizes',
+  'mythic',
+  'legendary',
+  'epic',
+  'rare',
+  'uncommon',
+  'common',
+]);
+
+const RARITY_GROUP_KEYS: Record<string, RarityTier> = {
+  mythic: 'mythic',
+  legendary: 'legendary',
+  epic: 'epic',
+  rare: 'rare',
+  uncommon: 'uncommon',
+  common: 'common',
+};
+
+const CATEGORY_GROUP_KEYS: Record<string, ItemCategory> = {
+  emotes: 'emote',
+  emote: 'emote',
+  badges: 'badge',
+  badge: 'badge',
+  streaks: 'collectible',
+  recharges: 'collectible',
+  collectibles: 'collectible',
+  prizes: 'prize',
+  prize: 'prize',
+};
+
+const NESTED_METADATA_WRAPPER_KEYS = [
+  'collectible',
+  'reward',
+  'winner',
+  'consolation',
+  'emote',
+  'chat_emote',
+  'global_emote',
+  'badge',
+  'global_badge',
+  'streak',
+  'streak_recharge',
+  'recharge',
+  'item',
+  'asset',
+  'media',
+  'metadata',
+  'details',
+  'data',
+  'watch_time',
+] as const;
+
+interface CollectedInventoryEntry {
+  item: Record<string, unknown>;
+  inheritedRarity?: RarityTier;
+  inheritedUnlocked?: boolean;
+  inheritedCategory?: ItemCategory;
+  inheritedId?: string;
+}
+
+interface InventoryContextHint {
+  rarity?: RarityTier;
+  unlocked?: boolean;
+  category?: ItemCategory;
+  id?: string;
+}
+
+function getKeyContextPatch(rawKey: string): InventoryContextHint {
+  const lower = rawKey.trim().toLowerCase();
+  const patch: InventoryContextHint = {};
+  if (RARITY_GROUP_KEYS[lower]) {
+    patch.rarity = RARITY_GROUP_KEYS[lower];
+  }
+  if (lower === 'unlocked' || lower === 'owned' || lower === 'claimed' || lower === 'collected') {
+    patch.unlocked = true;
+  } else if (lower === 'locked' || lower === 'unowned' || lower === 'unclaimed') {
+    patch.unlocked = false;
+  }
+  if (CATEGORY_GROUP_KEYS[lower]) {
+    patch.category = CATEGORY_GROUP_KEYS[lower];
+  }
+  return patch;
+}
+
+function hasDirectContainerArray(obj: Record<string, unknown>): boolean {
+  for (const key of Object.keys(obj)) {
+    const lower = key.toLowerCase();
+    if (INVENTORY_META_SKIP_KEYS.has(lower)) continue;
+    const val = obj[key];
+    if (Array.isArray(val) && INVENTORY_CONTAINER_KEYS.has(lower)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasRarityOrGroupMapChild(obj: Record<string, unknown>): boolean {
+  for (const key of Object.keys(obj)) {
+    const lower = key.toLowerCase();
+    if (
+      RARITY_GROUP_KEYS[lower] ||
+      lower === 'unlocked' ||
+      lower === 'locked' ||
+      lower === 'owned' ||
+      lower === 'unowned' ||
+      lower === 'emotes' ||
+      lower === 'badges' ||
+      lower === 'streaks' ||
+      lower === 'collectibles' ||
+      lower === 'rewards'
+    ) {
+      const val = obj[key];
+      if (Array.isArray(val) || isRecord(val)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isInventoryLeafCandidate(obj: Record<string, unknown>): boolean {
+  if (hasDirectContainerArray(obj) || hasRarityOrGroupMapChild(obj)) {
+    return false;
+  }
+  const idSignals = [
+    'id',
+    'uuid',
+    'collectible_id',
+    'collectibleId',
+    'reward_id',
+    'rewardId',
+    'user_reward_id',
+    'emote_id',
+    'emoteId',
+    'badge_id',
+    'badgeId',
+    'item_id',
+    'itemId',
+    'slug',
+    'code',
+    'key',
+  ];
+  const nameSignals = [
+    'name',
+    'title',
+    'label',
+    'display_name',
+    'displayName',
+    'code',
+    'emote_name',
+    'emote_code',
+    'badge_name',
+    'badge_type',
+    'item_name',
+    'itemName',
+    'reward_name',
+    'rewardName',
+  ];
+  const hasId = idSignals.some((k) => obj[k] !== undefined && obj[k] !== null && obj[k] !== '');
+  const hasName = nameSignals.some((k) => typeof obj[k] === 'string' && obj[k].trim().length > 0);
+  const hasNestedLeaf = NESTED_METADATA_WRAPPER_KEYS.some(
+    (k) => k !== 'data' && isRecord(obj[k]),
+  );
+  const hasUnlockOrArt =
+    extractImageUrl(obj) !== null ||
+    'owned' in obj ||
+    'is_owned' in obj ||
+    'unlocked' in obj ||
+    'is_unlocked' in obj ||
+    'unlocked_at' in obj ||
+    'collected_at' in obj;
+
+  return hasName || (hasId && hasUnlockOrArt) || hasNestedLeaf;
+}
+
+function readRarityValue(
+  candidates: readonly Record<string, unknown>[],
+  inheritedRarity?: RarityTier,
+): RarityTier {
+  const keys = ['rarity', 'rarity_tier', 'rarityTier', 'tier'] as const;
+  for (const obj of candidates) {
+    for (const key of keys) {
+      const val = obj[key];
+      if (typeof val === 'string' && val.trim().length > 0) {
+        return normalizeRarityTier(val);
+      }
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        return normalizeRarityTier(val);
+      }
+      if (isRecord(val)) {
+        const nestedLabel =
+          readString(val, ['name', 'label', 'slug', 'tier']) ??
+          readNumber(val, ['id', 'tier', 'level', 'order']);
+        if (nestedLabel !== null) {
+          return normalizeRarityTier(nestedLabel);
+        }
+      }
+    }
+  }
+  return inheritedRarity ?? 'common';
+}
+
+/**
+ * Recursively collect collectible/reward leaf records from flat arrays, Laravel paginated
+ * wrappers, rarity-keyed objects, unlock-split objects, group arrays, and ID-keyed maps.
+ */
+function collectInventoryEntries(
+  raw: unknown,
+  ctx: InventoryContextHint = {},
+  depth = 0,
+  out: CollectedInventoryEntry[] = [],
+): CollectedInventoryEntry[] {
+  if (depth > 6 || out.length >= 2_000 || raw === null || raw === undefined) {
+    return out;
+  }
+
+  if (Array.isArray(raw)) {
+    for (const entry of raw) {
+      if (out.length >= 2_000) break;
+      if (isRecord(entry)) {
+        collectInventoryEntries(entry, ctx, depth + 1, out);
+      }
+    }
+    return out;
+  }
+
+  if (!isRecord(raw)) {
+    return out;
+  }
+
+  if (isInventoryLeafCandidate(raw)) {
+    out.push({
+      item: raw,
+      ...(ctx.rarity !== undefined ? { inheritedRarity: ctx.rarity } : {}),
+      ...(ctx.unlocked !== undefined ? { inheritedUnlocked: ctx.unlocked } : {}),
+      ...(ctx.category !== undefined ? { inheritedCategory: ctx.category } : {}),
+      ...(ctx.id !== undefined ? { inheritedId: ctx.id } : {}),
+    });
+    return out;
+  }
+
+  // Group object inside a list (e.g., { rarity: 'epic', items: [...] } or { title: 'Mythic', collectibles: [...] })
+  const groupRarityRaw =
+    readString(raw, ['rarity', 'rarity_tier', 'tier']) ??
+    readString(raw, ['name', 'title', 'label']);
+  const groupRarityHint =
+    groupRarityRaw && RARITY_GROUP_KEYS[groupRarityRaw.trim().toLowerCase()]
+      ? RARITY_GROUP_KEYS[groupRarityRaw.trim().toLowerCase()]
+      : undefined;
+  const groupUnlockedBool = readBoolean(raw, ['unlocked', 'is_unlocked', 'owned', 'is_owned']);
+  const groupCategoryRaw = readString(raw, ['type', 'category', 'kind']);
+  const groupCategoryHint =
+    groupCategoryRaw && CATEGORY_GROUP_KEYS[groupCategoryRaw.trim().toLowerCase()]
+      ? CATEGORY_GROUP_KEYS[groupCategoryRaw.trim().toLowerCase()]
+      : undefined;
+
+  const baseCtx: InventoryContextHint = {
+    ...ctx,
+    ...(groupRarityHint !== undefined ? { rarity: groupRarityHint } : {}),
+    ...(groupUnlockedBool !== null ? { unlocked: groupUnlockedBool } : {}),
+    ...(groupCategoryHint !== undefined ? { category: groupCategoryHint } : {}),
+  };
+
+  for (const [key, val] of Object.entries(raw)) {
+    if (out.length >= 2_000) break;
+    const lower = key.toLowerCase();
+    if (INVENTORY_META_SKIP_KEYS.has(lower)) continue;
+    if (val === null || val === undefined || typeof val !== 'object') continue;
+
+    const patch = getKeyContextPatch(key);
+    const isIdKeyMapEntry =
+      isRecord(val) &&
+      !INVENTORY_CONTAINER_KEYS.has(lower) &&
+      isInventoryLeafCandidate(val);
+
+    const nextCtx: InventoryContextHint = {
+      ...baseCtx,
+      ...patch,
+      ...(isIdKeyMapEntry ? { id: key } : {}),
+    };
+
+    if (
+      Array.isArray(val) ||
+      INVENTORY_CONTAINER_KEYS.has(lower) ||
+      isIdKeyMapEntry ||
+      isRecord(val)
+    ) {
+      // Only descend into non-container records if they actually contain sub-collections/leaves
+      if (isRecord(val) && !INVENTORY_CONTAINER_KEYS.has(lower) && !isIdKeyMapEntry) {
+        if (!hasDirectContainerArray(val) && !hasRarityOrGroupMapChild(val)) {
+          continue;
+        }
+      }
+      collectInventoryEntries(val, nextCtx, depth + 1, out);
+    }
+  }
+
+  return out;
+}
+
+function collectCandidateMetadata(item: Record<string, unknown>): Record<string, unknown>[] {
+  const candidates: Record<string, unknown>[] = [item];
+  for (const key of NESTED_METADATA_WRAPPER_KEYS) {
+    const val = item[key];
+    if (isRecord(val)) {
+      candidates.push(val);
+    }
+  }
+  return candidates;
+}
+
+function normalizeCollectibleCategory(
+  rawCategory: string | null,
+  candidates: readonly Record<string, unknown>[],
+  inheritedCategory?: ItemCategory,
+): ItemCategory {
+  if (rawCategory) {
+    const lower = rawCategory.trim().toLowerCase();
+    if (lower.includes('streak') || lower.includes('recharge')) {
+      return 'collectible';
+    }
+    const normalized = normalizeItemCategory(rawCategory);
+    if (normalized !== 'other') {
+      return normalized;
+    }
+  }
+  if (inheritedCategory) {
+    return inheritedCategory;
+  }
+  for (const obj of candidates) {
+    if (isRecord(obj.emote) || isRecord(obj.chat_emote) || isRecord(obj.global_emote)) {
+      return 'emote';
+    }
+    if (isRecord(obj.badge) || isRecord(obj.global_badge)) {
+      return 'badge';
+    }
+    if (isRecord(obj.watch_time) || readNumber(obj, ['watch_time_minutes', 'bonus_watch_minutes']) !== null) {
+      return 'xp';
+    }
+  }
+  return 'collectible';
+}
+
+function resolveCollectibleUnlockState(
+  candidates: readonly Record<string, unknown>[],
+  inheritedUnlocked?: boolean,
+): { unlocked: boolean; unlockedAt: string | null } {
+  const unlockTimestampKeys = [
+    'unlocked_at',
+    'collected_at',
+    'acquired_at',
+    'claimed_at',
+    'owned_at',
+    'earned_at',
+    'user_unlocked_at',
+    'unlockedAt',
+    'collectedAt',
+    'acquiredAt',
+    'claimedAt',
+  ] as const;
+
+  let unlockedAt: string | null = null;
+  let sawUnlockTimestampField = false;
+
+  for (const obj of candidates) {
+    for (const key of unlockTimestampKeys) {
+      if (key in obj) {
+        sawUnlockTimestampField = true;
+        const val = obj[key];
+        if (typeof val === 'string') {
+          const iso = toIsoOrNull(val);
+          if (iso && !unlockedAt) {
+            unlockedAt = iso;
+          }
+        }
+      }
+    }
+  }
+
+  for (const obj of candidates) {
+    const explicitPositive = readBoolean(obj, [
+      'owned',
+      'is_owned',
+      'isOwned',
+      'unlocked',
+      'is_unlocked',
+      'isUnlocked',
+      'claimed',
+      'is_claimed',
+      'isClaimed',
+      'acquired',
+      'is_acquired',
+      'has_item',
+      'user_owns',
+    ]);
+    if (explicitPositive !== null) {
+      return { unlocked: explicitPositive, unlockedAt: explicitPositive ? unlockedAt : null };
+    }
+    const explicitLocked = readBoolean(obj, ['locked', 'is_locked', 'isLocked']);
+    if (explicitLocked !== null) {
+      const unlocked = !explicitLocked;
+      return { unlocked, unlockedAt: unlocked ? unlockedAt : null };
+    }
+  }
+
+  for (const obj of candidates) {
+    const statusStr = readString(obj, ['status', 'state', 'unlock_status']);
+    if (statusStr) {
+      const lower = statusStr.toLowerCase();
+      if (
+        lower === 'unlocked' ||
+        lower === 'owned' ||
+        lower === 'claimed' ||
+        lower === 'collected' ||
+        lower === 'acquired' ||
+        lower === 'unboxed'
+      ) {
+        return { unlocked: true, unlockedAt };
+      }
+      if (
+        lower === 'locked' ||
+        lower === 'unowned' ||
+        lower === 'unclaimed' ||
+        lower === 'available'
+      ) {
+        return { unlocked: false, unlockedAt: null };
+      }
+    }
+  }
+
+  if (sawUnlockTimestampField) {
+    return {
+      unlocked: unlockedAt !== null,
+      unlockedAt,
+    };
+  }
+
+  for (const obj of candidates) {
+    const count = readNumber(obj, ['count', 'quantity', 'amount', 'times_unlocked', 'owned_count']);
+    if (count !== null) {
+      const unlocked = count > 0;
+      return { unlocked, unlockedAt: unlocked ? unlockedAt : null };
+    }
+  }
+
+  if (inheritedUnlocked !== undefined) {
+    return {
+      unlocked: inheritedUnlocked,
+      unlockedAt: inheritedUnlocked ? unlockedAt : null,
+    };
+  }
+
+  return { unlocked: true, unlockedAt };
 }
 
 function unwrapDataObject(raw: unknown): Record<string, unknown> | null {
@@ -634,6 +1168,58 @@ export function parseChallengeClaimResponse(
   };
 }
 
+function readFirstStringFromCandidates(
+  candidates: readonly Record<string, unknown>[],
+  keys: readonly string[],
+): string | null {
+  for (const obj of candidates) {
+    const val = readString(obj, keys);
+    if (val) return val;
+  }
+  return null;
+}
+
+function readFirstIdFromCandidates(
+  candidates: readonly Record<string, unknown>[],
+  keys: readonly string[],
+): string | null {
+  for (const obj of candidates) {
+    const val = readIdString(obj, keys);
+    if (val) return val;
+  }
+  return null;
+}
+
+function readFirstNumberFromCandidates(
+  candidates: readonly Record<string, unknown>[],
+  keys: readonly string[],
+): number | null {
+  for (const obj of candidates) {
+    const val = readNumber(obj, keys);
+    if (val !== null) return val;
+  }
+  return null;
+}
+
+function readFirstBooleanFromCandidates(
+  candidates: readonly Record<string, unknown>[],
+  keys: readonly string[],
+): boolean | null {
+  for (const obj of candidates) {
+    const val = readBoolean(obj, keys);
+    if (val !== null) return val;
+  }
+  return null;
+}
+
+function normalizeFallbackId(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
 /**
  * Parse `GET https://web.kick.com/api/v1/gamification/collectibles` into the full catalog
  * (both unlocked and locked collectibles with artwork URLs) plus owned inventory records.
@@ -647,48 +1233,74 @@ export function parseCollectiblesInventoryPayload(
   catalog: CollectibleCatalogItem[];
   rewards: RewardUnpackRecord[];
 } {
-  const items = unwrapDataArray(raw, ['collectibles', 'items', 'inventory']);
+  const entries = collectInventoryEntries(raw);
   const catalog: CollectibleCatalogItem[] = [];
   const rewards: RewardUnpackRecord[] = [];
   const seenIds = new Set<string>();
 
-  for (const item of items) {
-    const nestedMeta =
-      (isRecord(item.collectible) ? item.collectible : null) ??
-      (isRecord(item.emote) ? item.emote : null) ??
-      (isRecord(item.badge) ? item.badge : null);
+  for (const entry of entries) {
+    const { item, inheritedRarity, inheritedUnlocked, inheritedCategory, inheritedId } = entry;
+    const candidates = collectCandidateMetadata(item);
 
+    const name = readFirstStringFromCandidates(candidates, [
+      'name',
+      'title',
+      'label',
+      'display_name',
+      'displayName',
+      'code',
+      'emote_name',
+      'emote_code',
+      'badge_name',
+      'badge_type',
+      'item_name',
+      'itemName',
+      'reward_name',
+      'rewardName',
+      'key',
+      'slug',
+    ]);
     const id =
-      readIdString(item, ['id', 'collectible_id', 'collectibleId', 'slug', 'name']) ??
-      (nestedMeta ? readIdString(nestedMeta, ['id', 'slug', 'name']) : null);
-    const name =
-      readString(item, ['name', 'title', 'label']) ??
-      (nestedMeta ? readString(nestedMeta, ['name', 'title', 'label']) : null);
+      readFirstIdFromCandidates(candidates, [
+        'id',
+        'uuid',
+        'collectible_id',
+        'collectibleId',
+        'reward_id',
+        'rewardId',
+        'emote_id',
+        'emoteId',
+        'badge_id',
+        'badgeId',
+        'item_id',
+        'itemId',
+        'slug',
+        'code',
+        'key',
+        'name',
+      ]) ??
+      inheritedId ??
+      (name ? normalizeFallbackId(name) : null);
+
     if (!id || !name || seenIds.has(id)) continue;
     seenIds.add(id);
 
-    const explicitOwned =
-      readBoolean(item, ['owned', 'is_owned', 'isOwned', 'unlocked', 'is_unlocked', 'isUnlocked']) ??
-      (nestedMeta ? readBoolean(nestedMeta, ['owned', 'unlocked']) : null);
-    const explicitUnlockedAt = toIsoOrNull(
-      readString(item, ['collected_at', 'unlocked_at', 'acquired_at', 'created_at', 'updated_at']),
-    );
-    const unlocked = explicitOwned !== null ? explicitOwned : true;
-
-    const rarity = normalizeRarityTier(
-      readString(item, ['rarity', 'rarity_tier', 'tier']) ??
-        (nestedMeta ? readString(nestedMeta, ['rarity', 'rarity_tier', 'tier']) : null),
-    );
-    const itemCategory = normalizeItemCategory(
-      readString(item, ['type', 'category', 'kind']) ??
-        (nestedMeta ? readString(nestedMeta, ['type', 'category', 'kind']) : null) ??
-        'collectible',
-    );
-    const imageUrl =
-      extractImageUrl(item) ?? (nestedMeta ? extractImageUrl(nestedMeta) : null);
-    const description =
-      readString(item, ['description', 'subtitle']) ??
-      (nestedMeta ? readString(nestedMeta, ['description']) : null);
+    const { unlocked, unlockedAt } = resolveCollectibleUnlockState(candidates, inheritedUnlocked);
+    const rarity = readRarityValue(candidates, inheritedRarity);
+    const rawCat = readFirstStringFromCandidates(candidates, [
+      'type',
+      'category',
+      'kind',
+      'item_type',
+      'reward_type',
+    ]);
+    const itemCategory = normalizeCollectibleCategory(rawCat, candidates, inheritedCategory);
+    const imageUrl = extractImageUrl(item);
+    const description = readFirstStringFromCandidates(candidates, [
+      'description',
+      'subtitle',
+      'tooltip',
+    ]);
 
     catalog.push({
       id,
@@ -696,7 +1308,7 @@ export function parseCollectiblesInventoryPayload(
       itemCategory,
       rarity,
       unlocked,
-      unlockedAt: unlocked ? (explicitUnlockedAt ?? null) : null,
+      unlockedAt: unlocked ? unlockedAt : null,
       imageUrl,
       ...(description ? { description } : {}),
     });
@@ -706,7 +1318,7 @@ export function parseCollectiblesInventoryPayload(
     rewards.push({
       id: `kick-collectible:${id}`,
       dedupeKey: `kick:collectible:${id}`,
-      openedAt: explicitUnlockedAt ?? capturedAtIso,
+      openedAt: unlockedAt ?? capturedAtIso,
       caseType: 'other',
       caseName: 'Kick Inventory (Collectible)',
       itemName: name,
@@ -774,24 +1386,149 @@ export function mergeCollectiblesCatalog(
 }
 
 /**
- * Parse `GET https://web.kick.com/api/v2/rewards` or `GET https://web.kick.com/api/v1/rewards/boxed`.
+ * Create missing RewardUnpackRecord entries for every unlocked item in the Collectibles Catalog
+ * so historical collectibles always appear in Unpack History & Rarity Distribution.
+ */
+export function buildBacklogRewardsFromCatalog(
+  catalog: readonly CollectibleCatalogItem[],
+  existingRewards: readonly RewardUnpackRecord[],
+  capturedAtIso: string,
+): RewardUnpackRecord[] {
+  const existingCollectibleIds = new Set<string>();
+  const existingDedupeKeys = new Set<string>();
+  for (const r of existingRewards) {
+    if (r.collectibleId) existingCollectibleIds.add(r.collectibleId);
+    if (r.dedupeKey) existingDedupeKeys.add(r.dedupeKey);
+  }
+
+  const out: RewardUnpackRecord[] = [];
+  for (const item of catalog) {
+    if (!item || !item.id || !item.name || !item.unlocked) continue;
+    const dedupeKey = `kick:collectible:${item.id}`;
+    if (existingCollectibleIds.has(item.id) || existingDedupeKeys.has(dedupeKey)) {
+      continue;
+    }
+    existingCollectibleIds.add(item.id);
+    existingDedupeKeys.add(dedupeKey);
+    out.push({
+      id: `kick-collectible:${item.id}`,
+      dedupeKey,
+      openedAt: item.unlockedAt ?? capturedAtIso,
+      caseType: 'other',
+      caseName: 'Kick Inventory (Collectible)',
+      itemName: item.name,
+      itemCategory: item.itemCategory,
+      rarity: item.rarity,
+      isDuplicate: false,
+      bonusWatchMinutes: 0,
+      source: 'auto_api',
+      ...(item.imageUrl ? { imageUrl: item.imageUrl } : {}),
+      collectibleId: item.id,
+      notes: 'Synced from Kick Inventory',
+    });
+  }
+  return out;
+}
+
+/**
+ * Parse `GET https://web.kick.com/api/v2/rewards`, `GET https://web.kick.com/api/v1/rewards`,
+ * or `GET https://web.kick.com/api/v1/rewards/boxed`.
  */
 export function parseUserRewardsInventoryPayload(
   raw: unknown,
   capturedAtIso: string,
   opts?: { boxed?: boolean },
-): { totalCount: number; boxedIds: string[]; rewards: RewardUnpackRecord[] } {
-  const items = unwrapDataArray(raw, ['rewards', 'items']);
+): {
+  totalCount: number;
+  boxedIds: string[];
+  rewards: RewardUnpackRecord[];
+  catalog: CollectibleCatalogItem[];
+} {
+  const entries = collectInventoryEntries(raw);
   const boxedIds: string[] = [];
   const rewards: RewardUnpackRecord[] = [];
+  const catalog: CollectibleCatalogItem[] = [];
   const seenIds = new Set<string>();
+  const seenCatalogIds = new Set<string>();
 
-  for (const item of items) {
-    const id = readIdString(item, ['id', 'reward_id', 'rewardId', 'user_reward_id']);
-    const nestedReward = isRecord(item.reward) ? item.reward : null;
+  for (const entry of entries) {
+    const { item, inheritedRarity, inheritedCategory, inheritedId } = entry;
+    const candidates = collectCandidateMetadata(item);
+
+    const watchTimeObj = isRecord(item.watch_time)
+      ? item.watch_time
+      : isRecord(item.winner) && isRecord(item.winner.watch_time)
+        ? item.winner.watch_time
+        : null;
+    const consolationBonusMin = isRecord(item.consolation)
+      ? readNumber(item.consolation, ['watch_time_minutes', 'bonus_watch_minutes', 'minutes'])
+      : null;
+    const bonusWatchMinutes = Math.max(
+      0,
+      Math.floor(
+        consolationBonusMin ??
+          (watchTimeObj ? readNumber(watchTimeObj, ['watch_time_minutes', 'minutes']) : null) ??
+          readFirstNumberFromCandidates(candidates, [
+            'bonus_watch_minutes',
+            'bonusWatchMinutes',
+            'watch_time_minutes',
+            'watchTimeMinutes',
+            'minutes',
+          ]) ??
+          0,
+      ),
+    );
+    const isDuplicate =
+      (consolationBonusMin !== null && consolationBonusMin > 0) ||
+      (readFirstBooleanFromCandidates(candidates, [
+        'is_duplicate',
+        'isDuplicate',
+        'duplicate',
+      ]) ??
+        false);
+
+    const explicitItemName = readFirstStringFromCandidates(candidates, [
+      'name',
+      'title',
+      'label',
+      'display_name',
+      'displayName',
+      'item_name',
+      'itemName',
+      'reward_name',
+      'rewardName',
+      'code',
+      'emote_name',
+      'emote_code',
+      'badge_name',
+      'badge_type',
+    ]);
     const itemName =
-      readString(item, ['name', 'title', 'item_name', 'reward_name']) ??
-      (nestedReward ? readString(nestedReward, ['name', 'title']) : null);
+      explicitItemName ??
+      (watchTimeObj && bonusWatchMinutes > 0
+        ? `+${formatWatchMinutes(bonusWatchMinutes)} Watch Time XP`
+        : bonusWatchMinutes > 0
+          ? `+${formatWatchMinutes(bonusWatchMinutes)} Watch Time`
+          : null);
+
+    const id =
+      readFirstIdFromCandidates(candidates, [
+        'id',
+        'uuid',
+        'reward_id',
+        'rewardId',
+        'user_reward_id',
+        'userRewardId',
+        'unpack_id',
+        'collectible_id',
+        'collectibleId',
+        'challenge_id',
+        'slug',
+        'code',
+      ]) ??
+      inheritedId ??
+      (itemName ? normalizeFallbackId(itemName) : null);
+
     if (!id || !itemName || seenIds.has(id)) continue;
     seenIds.add(id);
 
@@ -800,35 +1537,65 @@ export function parseUserRewardsInventoryPayload(
     }
 
     const rewardType =
-      readString(item, ['reward_type', 'rewardType', 'type']) ??
-      (nestedReward ? readString(nestedReward, ['reward_type', 'type']) : null) ??
-      '';
+      readFirstStringFromCandidates(candidates, [
+        'reward_type',
+        'rewardType',
+        'case_type',
+        'caseType',
+        'type',
+        'source',
+      ]) ?? '';
     const caseName =
-      readString(item, ['case_name', 'caseName', 'source_name', 'campaign_name']) ??
-      (opts?.boxed ? 'Boxed Kick Reward' : rewardType ? `Kick Reward (${rewardType})` : 'Kick Rewards Inventory');
+      readFirstStringFromCandidates(candidates, [
+        'case_name',
+        'caseName',
+        'challenge_name',
+        'challengeName',
+        'source_name',
+        'sourceName',
+        'campaign_name',
+        'campaignName',
+      ]) ??
+      (opts?.boxed
+        ? 'Boxed Kick Reward'
+        : rewardType
+          ? `Kick Reward (${rewardType})`
+          : 'Kick Rewards Inventory');
     const caseType = normalizeCaseType(caseName || rewardType);
-    const itemCategory = normalizeItemCategory(
-      readString(item, ['item_type', 'category', 'reward_type']) ??
-        (nestedReward ? readString(nestedReward, ['category', 'type']) : null) ??
-        'prize',
-    );
-    const rarity = normalizeRarityTier(
-      readString(item, ['rarity', 'tier']) ??
-        (nestedReward ? readString(nestedReward, ['rarity', 'tier']) : null),
-    );
-    const isDuplicate = readBoolean(item, ['is_duplicate', 'duplicate']) ?? false;
-    const bonusWatchMinutes = Math.max(
-      0,
-      Math.floor(readNumber(item, ['bonus_watch_minutes', 'watch_time_minutes']) ?? 0),
-    );
+
+    const winnerObj = isRecord(item.winner) ? item.winner : null;
+    const rawCategory =
+      readFirstStringFromCandidates(candidates, ['item_type', 'itemType', 'category', 'kind']) ??
+      (winnerObj ? readString(winnerObj, ['type']) : null) ??
+      readFirstStringFromCandidates(candidates, ['reward_type', 'type']);
+    const itemCategory: ItemCategory = watchTimeObj
+      ? 'xp'
+      : rawCategory
+        ? normalizeCollectibleCategory(rawCategory, candidates, inheritedCategory ?? 'prize')
+        : inheritedCategory ?? 'prize';
+
+    const rarity = readRarityValue(candidates, inheritedRarity);
     const openedAt =
-      toIsoOrNull(readString(item, ['claimed_at', 'unlocked_at', 'created_at', 'updated_at'])) ??
-      capturedAtIso;
-    const imageUrl =
-      extractImageUrl(item) ?? (nestedReward ? extractImageUrl(nestedReward) : null);
-    const collectibleId =
-      readIdString(item, ['collectible_id', 'collectibleId']) ??
-      (nestedReward ? readIdString(nestedReward, ['collectible_id', 'collectibleId']) : null);
+      toIsoOrNull(
+        readFirstStringFromCandidates(candidates, [
+          'claimed_at',
+          'opened_at',
+          'unlocked_at',
+          'collected_at',
+          'acquired_at',
+          'created_at',
+          'updated_at',
+        ]),
+      ) ?? capturedAtIso;
+    const imageUrl = extractImageUrl(item);
+    const collectibleId = readFirstIdFromCandidates(candidates, [
+      'collectible_id',
+      'collectibleId',
+      'emote_id',
+      'emoteId',
+      'badge_id',
+      'badgeId',
+    ]);
 
     rewards.push({
       id: `kick-reward:${id}`,
@@ -844,14 +1611,38 @@ export function parseUserRewardsInventoryPayload(
       source: 'auto_api',
       ...(imageUrl ? { imageUrl } : {}),
       ...(collectibleId ? { collectibleId } : {}),
-      notes: opts?.boxed ? 'Boxed Kick Reward' : 'Synced from Kick Rewards',
+      notes: opts?.boxed
+        ? 'Boxed Kick Reward'
+        : isDuplicate && bonusWatchMinutes > 0
+          ? `Duplicate consolation (+${formatWatchMinutes(bonusWatchMinutes)})`
+          : 'Synced from Kick Rewards',
     });
+
+    if (
+      collectibleId &&
+      (itemCategory === 'emote' || itemCategory === 'badge' || itemCategory === 'collectible') &&
+      !opts?.boxed
+    ) {
+      if (!seenCatalogIds.has(collectibleId)) {
+        seenCatalogIds.add(collectibleId);
+        catalog.push({
+          id: collectibleId,
+          name: itemName,
+          itemCategory,
+          rarity,
+          unlocked: true,
+          unlockedAt: openedAt,
+          imageUrl,
+        });
+      }
+    }
   }
 
   return {
     totalCount: rewards.length,
     boxedIds,
     rewards,
+    catalog,
   };
 }
 
