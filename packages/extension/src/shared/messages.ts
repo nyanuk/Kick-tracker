@@ -57,15 +57,23 @@ export type TabCommandMessage =
   | { type: 'APPLY_ECO_QUALITY' }
   | { type: 'TRIGGER_AUTO_CLAIM'; cycleKey: string };
 
+export type DesktopAuthSyncStatus =
+  | 'connected'
+  | 'waiting_login'
+  | 'processing'
+  | 'expired'
+  | 'unreachable';
+
 export type ExtensionRuntimeResponse =
   | {
       ok: true;
       state?: AppState;
       liveChannels?: Record<string, ChannelLiveInfo>;
-      desktopAuthStatus?: 'connected' | 'waiting_login' | 'expired';
+      desktopAuthStatus?: DesktopAuthSyncStatus;
+      username?: string;
     }
   | {
       ok: false;
       error: string;
-      desktopAuthStatus?: 'connected' | 'waiting_login' | 'expired';
+      desktopAuthStatus?: DesktopAuthSyncStatus;
     };

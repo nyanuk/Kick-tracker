@@ -451,6 +451,11 @@ export function DashboardApp({
               challenge detected. Automatic reloads, channel switching, and auto-claim are halted
               until you click <strong>Sign in via Browser</strong> or{' '}
               <strong>Show Kick Window</strong> and complete verification.
+              {status.browserAuth?.phase === 'waiting' && (
+                <div style={{ marginTop: '4px', color: '#FDE68A', fontSize: '12px' }}>
+                  Waiting for you to finish signing in on Kick.com in your browser...
+                </div>
+              )}
             </div>
             <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
               <button
@@ -483,6 +488,111 @@ export function DashboardApp({
           </div>
         </div>
       )}
+
+      {!status.hasSavedSessionCookie &&
+        !appState.profileProgress &&
+        appState.keeperRuntime.playbackState !== 'auth_blocked' && (
+          <section
+            className="kd-card"
+            style={{
+              background: KICK_THEME.card,
+              borderColor: 'rgba(83, 252, 24, 0.45)',
+              marginBottom: '12px',
+            }}
+          >
+            <div className="kd-row" style={{ flexWrap: 'wrap', gap: '12px' }}>
+              <div style={{ flex: '1 1 320px' }}>
+                <div style={{ fontSize: '15px', fontWeight: 700, color: KICK_THEME.accent }}>
+                  Connect Your Kick Account
+                </div>
+                <div className="kd-muted" style={{ fontSize: '12px', marginTop: '4px' }}>
+                  Sign in once with Opera GX or Chrome to sync your Kick level, daily streak, drops,
+                  and automatic case claims.
+                </div>
+                {status.browserAuth?.phase === 'waiting' && (
+                  <div
+                    style={{
+                      marginTop: '8px',
+                      padding: '6px 10px',
+                      borderRadius: '6px',
+                      background: 'rgba(245, 158, 11, 0.12)',
+                      border: '1px solid rgba(245, 158, 11, 0.35)',
+                      color: '#FDE68A',
+                      fontSize: '12px',
+                    }}
+                  >
+                    Browser opened — finish signing in on Kick.com and Kick Tracker will connect
+                    automatically.
+                  </div>
+                )}
+                {(status.browserAuth?.phase === 'expired' ||
+                  status.browserAuth?.phase === 'error') &&
+                  status.browserAuth.message && (
+                    <div
+                      style={{
+                        marginTop: '8px',
+                        padding: '6px 10px',
+                        borderRadius: '6px',
+                        background: 'rgba(239, 68, 68, 0.12)',
+                        border: '1px solid rgba(239, 68, 68, 0.35)',
+                        color: '#FCA5A5',
+                        fontSize: '12px',
+                      }}
+                    >
+                      {status.browserAuth.message}
+                    </div>
+                  )}
+              </div>
+              <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+                {status.browserAuth?.phase === 'waiting' ? (
+                  <>
+                    <button
+                      type="button"
+                      className="kd-btn kd-btn-primary"
+                      disabled={busyWorkerControl}
+                      onClick={() => void runHeaderAction({ type: 'START_BROWSER_LOGIN' })}
+                    >
+                      Open Browser Again
+                    </button>
+                    <button
+                      type="button"
+                      className="kd-btn"
+                      disabled={busyWorkerControl}
+                      onClick={() => void runHeaderAction({ type: 'CANCEL_BROWSER_LOGIN' })}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="kd-btn"
+                      onClick={() => handleSelectTab('settings')}
+                    >
+                      Extension Setup Help
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="kd-btn kd-btn-primary"
+                      disabled={busyWorkerControl}
+                      onClick={() => void runHeaderAction({ type: 'START_BROWSER_LOGIN' })}
+                    >
+                      Sign in with Browser
+                    </button>
+                    <button
+                      type="button"
+                      className="kd-btn"
+                      onClick={() => handleSelectTab('settings')}
+                    >
+                      Setup Guide
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
 
       {headerError && <div className="kd-alert">{headerError}</div>}
 

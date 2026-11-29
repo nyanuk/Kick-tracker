@@ -22,7 +22,7 @@ describe('createBrowserAuthBridge', () => {
       },
       onCookiesReceived: async (cookies) => {
         receivedBatches.push(cookies);
-        return { ok: true };
+        return { ok: true, username: 'nanuk007' };
       },
       onStatusChanged: (st) => {
         statuses.push(st.phase);
@@ -82,7 +82,9 @@ describe('createBrowserAuthBridge', () => {
       }),
     });
     expect(validRes.status).toBe(200);
+    await expect(validRes.json()).resolves.toEqual({ ok: true, username: 'nanuk007' });
     expect(bridge.getStatus().phase).toBe('connected');
+    expect(bridge.getStatus().message).toContain('@nanuk007');
     expect(receivedBatches).toHaveLength(1);
     expect(receivedBatches[0].map((c) => c.name)).toEqual(['session_token', 'XSRF-TOKEN']);
     expect(statuses).toContain('connected');
@@ -133,5 +135,73 @@ describe('createBrowserAuthBridge', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('returns 202 processing while callback is in-flight and keeps server open on retryable error', async () => {
+    let openedUrl = '';
+    let attempt = 0;
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+
+    const bridge = createBrowserAuthBridge({
+      openExternalUrl: (url) => {
+        openedUrl = url;
+      },
+      onCookiesReceived: async () => {
+        attempt += 1;
+        if (attempt === 1) {
+          await firstGate;
+          return { ok: false, error: 'Transient error' };
+        }
+        return { ok: true, username: 'nanuk007' };
+      },
+    });
+    bridges.push(bridge);
+
+    await bridge.startLoginFlow();
+    const parsed = new URL(openedUrl);
+    const port = parsed.searchParams.get('kt_desktop_port')!;
+    const state = parsed.searchParams.get('kt_desktop_state')!;
+    const callbackUrl = `http://127.0.0.1:${port}/auth/callback`;
+    const body = JSON.stringify({
+      state,
+      cookies: [{ name: 'session_token', value: '123456%7Csome-token', domain: '.kick.com', httpOnly: false }],
+    });
+
+    const firstReq = fetch(callbackUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+    });
+
+    await vi.waitFor(() => expect(attempt).toBe(1));
+
+    // Concurrent poll while first import is running receives 202 processing without double-importing.
+    const secondReq = await fetch(callbackUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+    });
+    expect(secondReq.status).toBe(202);
+    await expect(secondReq.json()).resolves.toEqual({ ok: true, status: 'processing' });
+    expect(attempt).toBe(1);
+
+    // Finish first attempt with failure; server stays alive so user can retry immediately.
+    releaseFirst();
+    const firstRes = await firstReq;
+    expect(firstRes.status).toBe(500);
+    expect(bridge.getStatus().phase).toBe('error');
+
+    const retryRes = await fetch(callbackUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+    });
+    expect(retryRes.status).toBe(200);
+    await expect(retryRes.json()).resolves.toEqual({ ok: true, username: 'nanuk007' });
+    expect(bridge.getStatus().phase).toBe('connected');
+    expect(attempt).toBe(2);
   });
 });

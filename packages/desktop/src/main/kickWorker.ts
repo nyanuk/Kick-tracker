@@ -1726,6 +1726,7 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
 
   async function importStructuredKickCookiesImpl(
     cookies: readonly PersistedKickCookie[],
+    opts: { waitForReload?: boolean } = {},
   ): Promise<CookieImportOutcome> {
     const oneYearFromNow = Math.floor(Date.now() / 1000) + 365 * 24 * 3600;
     const toPersist: PersistedKickCookie[] = [];
@@ -1775,10 +1776,20 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     currentUrl = targetUrl;
     const win = ensureWorkerWindow();
     applyEnforcement();
-    const navRes = await safeLoadUrl(win, targetUrl, kickSession);
-    applyEnforcement();
-    if (!navRes.ok) {
-      return { loadError: navRes.error };
+    const waitForReload = opts.waitForReload ?? true;
+    if (waitForReload) {
+      const navRes = await safeLoadUrl(win, targetUrl, kickSession);
+      applyEnforcement();
+      if (!navRes.ok) {
+        return { loadError: navRes.error };
+      }
+    } else {
+      // Trigger worker reload in the background so browser auth HTTP callback responds in <1s.
+      void safeLoadUrl(win, targetUrl, kickSession)
+        .then(() => {
+          applyEnforcement();
+        })
+        .catch(() => {});
     }
 
     if (!summary.hasSavedSessionCookie) {
@@ -2025,8 +2036,9 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
 
     importStructuredKickCookies(
       cookies: readonly PersistedKickCookie[],
+      opts?: { waitForReload?: boolean },
     ): Promise<CookieImportOutcome> {
-      return importStructuredKickCookiesImpl(cookies);
+      return importStructuredKickCookiesImpl(cookies, opts);
     },
 
     async setKickWindowVisible(visible: boolean): Promise<{ loadError?: string }> {

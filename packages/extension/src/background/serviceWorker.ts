@@ -358,7 +358,7 @@ export function createChromeKeeperActions(
 const DESKTOP_AUTH_STATE_RE = /^[a-f0-9]{16,128}$/i;
 const DESKTOP_SESSION_COOKIE_RE =
   /^(?:session_token|remember_web(?:_[a-z0-9]+)?|__Host-session_token)$/i;
-const DESKTOP_AUTH_CALLBACK_TIMEOUT_MS = 5_000;
+const DESKTOP_AUTH_CALLBACK_TIMEOUT_MS = 20_000;
 
 export interface DesktopAuthCookieRecord {
   name: string;
@@ -469,8 +469,20 @@ export async function handleDesktopAuthSync(
       ...(controller ? { signal: controller.signal } : {}),
     });
 
+    if (res.status === 202) {
+      return { ok: true, desktopAuthStatus: 'processing' };
+    }
     if (res.ok) {
-      return { ok: true, desktopAuthStatus: 'connected' };
+      const okBody = (await res.json().catch(() => null)) as { username?: unknown } | null;
+      const username =
+        typeof okBody?.username === 'string' && okBody.username.trim()
+          ? okBody.username.trim()
+          : undefined;
+      return {
+        ok: true,
+        desktopAuthStatus: 'connected',
+        ...(username ? { username } : {}),
+      };
     }
     if (res.status === 403 || res.status === 404) {
       return {
@@ -485,12 +497,17 @@ export async function handleDesktopAuthSync(
       error: body?.error || `Desktop callback rejected (${res.status}).`,
     };
   } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      return {
+        ok: false,
+        desktopAuthStatus: 'processing',
+        error: 'Still finishing sign-in with Kick Tracker Desktop...',
+      };
+    }
     return {
       ok: false,
-      error:
-        err instanceof Error && err.name === 'AbortError'
-          ? 'Timed out contacting Kick Tracker Desktop.'
-          : 'Could not reach Kick Tracker Desktop on localhost.',
+      desktopAuthStatus: 'unreachable',
+      error: 'Kick Tracker Desktop is not waiting for sign-in right now.',
     };
   } finally {
     if (timer !== null) {

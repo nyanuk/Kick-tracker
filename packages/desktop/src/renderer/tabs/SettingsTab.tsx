@@ -444,7 +444,7 @@ export function SettingsTab({
           className="kd-stack"
           style={{
             gap: '10px',
-            padding: '10px 12px',
+            padding: '12px',
             background: '#0B0E0F',
             borderRadius: '8px',
             border: `1px solid ${KICK_THEME.border}`,
@@ -452,12 +452,29 @@ export function SettingsTab({
         >
           <div className="kd-row" style={{ flexWrap: 'wrap', gap: '10px' }}>
             <div style={{ flex: '1 1 300px' }}>
-              <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: '2px' }}>
-                Browser Sign-In Bridge (Recommended)
+              <div style={{ fontSize: '13px', fontWeight: 700, marginBottom: '4px' }}>
+                Sign in with Browser (Recommended)
               </div>
-              <div className="kd-muted" style={{ fontSize: '11px', lineHeight: '1.4' }}>
-                Opens Kick in your default browser (Opera GX / Chrome) so Google, Apple, or 2FA
-                sign-in works normally and automatically hands your session back to Kick Tracker.
+              <div className="kd-muted" style={{ fontSize: '11px', lineHeight: '1.45' }}>
+                Uses Opera GX or Chrome so Google, Apple, Passkey, and 2FA sign-in work smoothly.
+              </div>
+              <div
+                className="kd-row"
+                style={{
+                  gap: '6px',
+                  flexWrap: 'wrap',
+                  justifyContent: 'flex-start',
+                  marginTop: '8px',
+                  fontSize: '11px',
+                }}
+              >
+                <span className="kd-badge">1. Click Sign in with Browser</span>
+                <span className="kd-muted">→</span>
+                <span className="kd-badge">2. Log in on Kick.com</span>
+                <span className="kd-muted">→</span>
+                <span className="kd-badge" style={{ color: KICK_THEME.accent }}>
+                  3. Connected automatically
+                </span>
               </div>
             </div>
             <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
@@ -467,7 +484,7 @@ export function SettingsTab({
                 disabled={busy}
                 onClick={() => void handleStartBrowserLogin()}
               >
-                Sign in via Opera GX / Chrome
+                Sign in with Browser
               </button>
               <button
                 type="button"
@@ -475,7 +492,7 @@ export function SettingsTab({
                 disabled={busy}
                 onClick={() => void handleOpenKickWindow()}
               >
-                Open Kick Login Window
+                Open Kick Window
               </button>
               <button
                 type="button"
@@ -483,7 +500,7 @@ export function SettingsTab({
                 disabled={busy}
                 onClick={() => void handleClearKickSession()}
               >
-                Log Out / Clear Session
+                Log Out
               </button>
             </div>
           </div>
@@ -533,44 +550,66 @@ export function SettingsTab({
               </div>
             )}
 
-          <div
-            className="kd-row"
+          <details
+            open={!status?.hasSavedSessionCookie}
             style={{
-              flexWrap: 'wrap',
-              gap: '8px',
               borderTop: `1px solid ${KICK_THEME.border}`,
               paddingTop: '8px',
             }}
           >
-            <div className="kd-muted" style={{ fontSize: '11px', flex: '1 1 300px' }}>
-              <strong>One-time setup (or update after upgrade):</strong> Open{' '}
-              <code>opera://extensions</code> (or <code>chrome://extensions</code>) → enable
-              Developer mode → <strong>Load unpacked</strong> (or click <strong>Reload</strong> if
-              an older version is already installed) and point to this folder.
-            </div>
-            <button
-              type="button"
-              className="kd-btn"
-              disabled={busy}
-              onClick={() => void handleOpenExtensionFolder()}
+            <summary
+              style={{
+                cursor: 'pointer',
+                fontSize: '12px',
+                fontWeight: 600,
+                color: '#E5E7EB',
+              }}
             >
-              Open Extension Folder
-            </button>
-          </div>
+              First-Time Browser Extension Setup (Opera GX / Chrome)
+            </summary>
+            <div
+              className="kd-row"
+              style={{
+                flexWrap: 'wrap',
+                gap: '10px',
+                marginTop: '8px',
+              }}
+            >
+              <ol
+                className="kd-muted"
+                style={{
+                  fontSize: '11px',
+                  lineHeight: '1.5',
+                  margin: 0,
+                  paddingLeft: '18px',
+                  flex: '1 1 300px',
+                }}
+              >
+                <li>
+                  Open <code>opera://extensions</code> (or <code>chrome://extensions</code>) and
+                  enable <strong>Developer mode</strong>.
+                </li>
+                <li>
+                  Click <strong>Load unpacked</strong> (or <strong>Reload</strong> after updating)
+                  and pick the extension folder.
+                </li>
+                <li>
+                  Come back here and click <strong>Sign in with Browser</strong>.
+                </li>
+              </ol>
+              <button
+                type="button"
+                className="kd-btn"
+                disabled={busy}
+                onClick={() => void handleOpenExtensionFolder()}
+              >
+                Open Extension Folder
+              </button>
+            </div>
+          </details>
         </div>
 
         <div style={{ borderTop: `1px solid ${KICK_THEME.border}`, paddingTop: '12px', marginTop: '12px' }}>
-          <div style={{ marginBottom: '8px' }}>
-            <h3 className="kd-section-title" style={{ fontSize: '13px', marginBottom: '3px' }}>
-              Manual Cookie Import (Opera GX / Chrome)
-            </h3>
-            <p className="kd-muted kd-subtext">
-              If Google or Apple sign-in is blocked, open Kick.com in Opera GX/Chrome (logged in) → press{' '}
-              <code>F12</code> → <strong>Application</strong> → <strong>Cookies</strong> →{' '}
-              <code>https://kick.com</code> → copy the <code>session_token</code> value (not{' '}
-              <code>kick_session</code>) or full <code>Cookie</code> header and paste it below.
-            </p>
-          </div>
           {status?.hasSavedSessionCookie ? (
             <div
               className="kd-alert"
@@ -587,7 +626,7 @@ export function SettingsTab({
               {(status.savedCookieNames ?? []).length > 4
                 ? ` +${status.savedCookieNames.length - 4} more`
                 : ''}{' '}
-              — Saved securely on this PC and restored automatically on startup. Only paste a new cookie if your Kick session expires.
+              — Saved securely on this PC and restored automatically on startup.
             </div>
           ) : (status?.savedCookieCount ?? 0) > 0 ? (
             <div
@@ -600,29 +639,50 @@ export function SettingsTab({
                 fontSize: '12px',
               }}
             >
-              Only guest cookies are saved ({(status?.savedCookieNames ?? []).slice(0, 3).join(', ')}) — paste your{' '}
-              <code>session_token</code> cookie from Opera GX/Chrome to stay logged in.
+              Only guest cookies are saved ({(status?.savedCookieNames ?? []).slice(0, 3).join(', ')}) — click{' '}
+              <strong>Sign in with Browser</strong> (or import your <code>session_token</code> below) to stay logged in.
             </div>
           ) : null}
-          <div className="kd-stack" style={{ gap: '8px' }}>
-            <textarea
-              className="kd-input kd-mono"
-              rows={2}
-              placeholder="Paste session_token value (e.g. 123456%7C...) or full Cookie header from Opera GX"
-              value={cookieDraft}
-              onChange={(e) => setCookieDraft(e.target.value)}
-            />
-            <div className="kd-row" style={{ justifyContent: 'flex-end', gap: '8px' }}>
-              <button
-                type="button"
-                className="kd-btn kd-btn-primary"
-                disabled={busy || !cookieDraft.trim()}
-                onClick={() => void handleImportCookie()}
-              >
-                Import Cookie
-              </button>
+
+          <details>
+            <summary
+              style={{
+                cursor: 'pointer',
+                fontSize: '12px',
+                fontWeight: 600,
+                color: '#9CA3AF',
+              }}
+            >
+              Advanced: Manual Cookie Import (Fallback)
+            </summary>
+            <div style={{ marginTop: '8px' }}>
+              <p className="kd-muted kd-subtext" style={{ marginBottom: '8px' }}>
+                If the browser extension cannot connect, open Kick.com in Opera GX/Chrome while logged
+                in → press <code>F12</code> → <strong>Application</strong> → <strong>Cookies</strong>{' '}
+                → <code>https://kick.com</code> → copy your <code>session_token</code> value and paste
+                it below.
+              </p>
+              <div className="kd-stack" style={{ gap: '8px' }}>
+                <textarea
+                  className="kd-input kd-mono"
+                  rows={2}
+                  placeholder="Paste session_token value (e.g. 123456%7C...) or full Cookie header from Opera GX"
+                  value={cookieDraft}
+                  onChange={(e) => setCookieDraft(e.target.value)}
+                />
+                <div className="kd-row" style={{ justifyContent: 'flex-end', gap: '8px' }}>
+                  <button
+                    type="button"
+                    className="kd-btn kd-btn-primary"
+                    disabled={busy || !cookieDraft.trim()}
+                    onClick={() => void handleImportCookie()}
+                  >
+                    Import Cookie
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
+          </details>
         </div>
       </section>
 

@@ -78,6 +78,7 @@ export interface DesktopKeeperActions {
   importKickCookie?(rawCookie: string): Promise<CookieImportOutcome | void>;
   importStructuredKickCookies?(
     cookies: readonly PersistedKickCookie[],
+    options?: { waitForReload?: boolean },
   ): Promise<CookieImportOutcome | void>;
   startBrowserLogin?(): Promise<BrowserAuthBridgeStatus>;
   cancelBrowserLogin?(): void;
@@ -165,7 +166,7 @@ export interface DesktopKeeperEngine {
   syncAccountAndInventory(nowMs?: number): Promise<DesktopStateSnapshot>;
   handleBrowserAuthCookies(
     cookies: readonly PersistedKickCookie[],
-  ): Promise<{ ok: boolean; error?: string; snapshot: DesktopStateSnapshot }>;
+  ): Promise<{ ok: boolean; error?: string; username?: string; snapshot: DesktopStateSnapshot }>;
   getRuntimeStatus(): DesktopRuntimeStatus;
 }
 
@@ -3071,7 +3072,7 @@ export function createDesktopKeeperEngine(
 
     handleBrowserAuthCookies(
       cookies: readonly PersistedKickCookie[],
-    ): Promise<{ ok: boolean; error?: string; snapshot: DesktopStateSnapshot }> {
+    ): Promise<{ ok: boolean; error?: string; username?: string; snapshot: DesktopStateSnapshot }> {
       return enqueue(async () => {
         const [state, desktopConfig] = await Promise.all([
           store.loadAppState(),
@@ -3081,7 +3082,9 @@ export function createDesktopKeeperEngine(
         let authWarning: string | undefined;
         let verifiedUsername: string | null = null;
         try {
-          const res = await actions.importStructuredKickCookies?.(cookies);
+          const res = await actions.importStructuredKickCookies?.(cookies, {
+            waitForReload: false,
+          });
           if (res && typeof res === 'object') {
             if ('loadError' in res && res.loadError) {
               loadError = res.loadError;
@@ -3129,7 +3132,11 @@ export function createDesktopKeeperEngine(
             ? `Signed in as @${verifiedUsername} and saved Kick session securely.`
             : 'Signed in via browser extension and saved Kick session securely.',
         };
-        return { ok: true, snapshot: buildSnapshot(savedState, desktopConfig) };
+        return {
+          ok: true,
+          ...(verifiedUsername ? { username: verifiedUsername } : {}),
+          snapshot: buildSnapshot(savedState, desktopConfig),
+        };
       });
     },
 

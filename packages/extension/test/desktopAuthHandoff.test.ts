@@ -83,11 +83,11 @@ describe('handleDesktopAuthSync', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('forwards authenticated session_token cookies to loopback callback and returns connected', async () => {
+  it('forwards authenticated session_token cookies to loopback callback and returns connected with username', async () => {
     const fetchMock = vi.fn(async () => ({
       ok: true,
       status: 200,
-      json: async () => ({ ok: true }),
+      json: async () => ({ ok: true, username: 'nanuk007' }),
     }));
     const validState = 'b'.repeat(48);
     const res = await handleDesktopAuthSync(45678, validState, {
@@ -98,7 +98,7 @@ describe('handleDesktopAuthSync', () => {
       fetchImpl: fetchMock as unknown as typeof fetch,
     });
 
-    expect(res).toEqual({ ok: true, desktopAuthStatus: 'connected' });
+    expect(res).toEqual({ ok: true, desktopAuthStatus: 'connected', username: 'nanuk007' });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('http://127.0.0.1:45678/auth/callback');
@@ -108,6 +108,34 @@ describe('handleDesktopAuthSync', () => {
       'session_token',
       'XSRF-TOKEN',
     ]);
+  });
+
+  it('returns processing on HTTP 202 and unreachable without localhost jargon on network failure', async () => {
+    const processingFetch = vi.fn(async () => ({
+      ok: true,
+      status: 202,
+      json: async () => ({ ok: true, status: 'processing' }),
+    }));
+    const procRes = await handleDesktopAuthSync(45678, 'b'.repeat(48), {
+      getAllCookies: async () => [
+        { name: 'session_token', value: '123456%7Ctok', domain: '.kick.com', httpOnly: false },
+      ],
+      fetchImpl: processingFetch as unknown as typeof fetch,
+    });
+    expect(procRes).toEqual({ ok: true, desktopAuthStatus: 'processing' });
+
+    const offlineFetch = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    const offlineRes = await handleDesktopAuthSync(45678, 'b'.repeat(48), {
+      getAllCookies: async () => [
+        { name: 'session_token', value: '123456%7Ctok', domain: '.kick.com', httpOnly: false },
+      ],
+      fetchImpl: offlineFetch as unknown as typeof fetch,
+    });
+    expect(offlineRes.ok).toBe(false);
+    expect(offlineRes.desktopAuthStatus).toBe('unreachable');
+    expect('error' in offlineRes ? offlineRes.error.toLowerCase() : '').not.toContain('localhost');
   });
 
   it('returns expired when callback rejects with 403', async () => {
@@ -204,5 +232,76 @@ describe('desktopAuthHandoff content script helper', () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(sent).toHaveLength(2);
     stop();
+  });
+
+  it('displays connected username and clears stale handoff after two unreachable responses', async () => {
+    const storage = createFakeStorage();
+    const { body, doc } = createFakeBannerDom();
+    const state = 'f'.repeat(48);
+    const win = {
+      location: { href: `https://kick.com/?kt_desktop_port=51236&kt_desktop_state=${state}` },
+      history: { replaceState: vi.fn() },
+      sessionStorage: storage,
+    } as unknown as Window;
+
+    let step = 0;
+    const sendMessage = vi.fn(async (): Promise<ExtensionRuntimeResponse> => {
+      step += 1;
+      if (step === 1) {
+        return { ok: true, desktopAuthStatus: 'processing' };
+      }
+      return { ok: true, desktopAuthStatus: 'connected', username: 'nanuk007' };
+    });
+
+    const stop = startDesktopAuthHandoff(win, doc, {
+      sendMessage,
+      nowMs: () => 5_000,
+      pollIntervalMs: 1_000,
+    });
+
+    await vi.waitFor(() => expect(step).toBe(1));
+    expect(body.children[0].children[1].textContent).toContain('Step 2 of 2');
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.waitFor(() => expect(step).toBe(2));
+    expect(body.children[0].children[1].textContent).toContain('@nanuk007');
+    stop();
+
+    // Unreachable recovery test
+    const storage2 = createFakeStorage();
+    const { body: body2, doc: doc2 } = createFakeBannerDom();
+    const win2 = {
+      location: { href: `https://kick.com/?kt_desktop_port=51237&kt_desktop_state=${state}` },
+      history: { replaceState: vi.fn() },
+      sessionStorage: storage2,
+    } as unknown as Window;
+
+    const sendOffline = vi.fn(async (): Promise<ExtensionRuntimeResponse> => ({
+      ok: false,
+      desktopAuthStatus: 'unreachable',
+      error: 'Kick Tracker Desktop is not waiting for sign-in right now.',
+    }));
+
+    const stop2 = startDesktopAuthHandoff(win2, doc2, {
+      sendMessage: sendOffline,
+      nowMs: () => 5_000,
+      pollIntervalMs: 1_000,
+    });
+
+    await vi.waitFor(() => expect(sendOffline).toHaveBeenCalledTimes(1));
+    expect(body2.children[0].children[1].textContent).toContain('Reconnecting to Kick Tracker Desktop');
+    expect(storage2.getItem(DESKTOP_HANDOFF_STORAGE_KEY)).not.toBeNull();
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.waitFor(() => expect(sendOffline).toHaveBeenCalledTimes(2));
+    expect(storage2.getItem(DESKTOP_HANDOFF_STORAGE_KEY)).toBeNull();
+    const endedText = body2.children[0].children[1].textContent ?? '';
+    expect(endedText).toContain('This sign-in link has ended');
+    expect(endedText.toLowerCase()).not.toContain('localhost');
+    expect(body2.children[0].children[2].children[0].style.display).toBe('none');
+
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(sendOffline).toHaveBeenCalledTimes(2);
+    stop2();
   });
 });

@@ -186,7 +186,9 @@ if (!gotSingleInstanceLock) {
           };
           void syncThenDrops().catch(() => {});
         }
-        return res.ok ? { ok: true } : { ok: false, error: res.error };
+        return res.ok
+          ? { ok: true, ...(res.username ? { username: res.username } : {}) }
+          : { ok: false, error: res.error };
       },
       onStatusChanged: (status) => {
         if (!engineRef) return;

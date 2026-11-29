@@ -3,6 +3,7 @@ import type { ExtensionRuntimeMessage, ExtensionRuntimeResponse } from '../share
 export const DESKTOP_HANDOFF_STORAGE_KEY = 'kt_desktop_handoff_v1';
 export const DESKTOP_HANDOFF_TTL_MS = 5 * 60_000;
 const DESKTOP_HANDOFF_POLL_MS = 2_000;
+const AUTO_DISMISS_CONNECTED_MS = 8_000;
 const DESKTOP_STATE_RE = /^[a-f0-9]{16,128}$/i;
 const BANNER_ELEMENT_ID = 'kick-tracker-desktop-auth-banner';
 
@@ -168,10 +169,14 @@ export function startDesktopAuthHandoff(
 
   let stopped = false;
   let inFlight = false;
+  let consecutiveUnreachable = 0;
   let pollTimer: ReturnType<typeof setInterval> | null = null;
+  let autoDismissTimer: ReturnType<typeof setTimeout> | null = null;
 
+  let titleEl: HTMLElement | null = null;
   let statusEl: HTMLElement | null = null;
   let syncBtn: HTMLButtonElement | null = null;
+  let dismissBtn: HTMLButtonElement | null = null;
   let bannerEl: HTMLElement | null = null;
 
   const ensureBanner = (): void => {
@@ -191,7 +196,7 @@ export function startDesktopAuthHandoff(
         'top:16px',
         'right:16px',
         'z-index:2147483647',
-        'max-width:340px',
+        'max-width:360px',
         'background:#14171A',
         'color:#F9FAFB',
         'border:1px solid #53FC18',
@@ -199,7 +204,7 @@ export function startDesktopAuthHandoff(
         'padding:12px 14px',
         'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif',
         'font-size:12px',
-        'line-height:1.4',
+        'line-height:1.45',
         'box-shadow:0 8px 28px rgba(0,0,0,0.65)',
         'display:flex',
         'flex-direction:column',
@@ -212,7 +217,8 @@ export function startDesktopAuthHandoff(
     title.textContent = 'Kick Tracker Desktop Sign-In';
 
     const message = doc.createElement('div');
-    message.textContent = 'Sign in to Kick here — your desktop app will connect automatically.';
+    message.textContent =
+      'Step 1 of 2: Sign in to Kick on this page — Kick Tracker Desktop will connect automatically.';
 
     const row = doc.createElement('div');
     row.setAttribute('style', 'display:flex;gap:8px;justify-content:flex-end;');
@@ -248,8 +254,10 @@ export function startDesktopAuthHandoff(
     parent.appendChild(container);
 
     bannerEl = container;
+    titleEl = title;
     statusEl = message;
     syncBtn = syncButton;
+    dismissBtn = dismissButton;
   };
 
   const stopPolling = (): void => {
@@ -259,20 +267,41 @@ export function startDesktopAuthHandoff(
     }
   };
 
+  const clearAutoDismiss = (): void => {
+    if (autoDismissTimer !== null) {
+      clearTimeout(autoDismissTimer);
+      autoDismissTimer = null;
+    }
+  };
+
   const cleanup = (): void => {
     stopped = true;
     stopPolling();
+    clearAutoDismiss();
     bannerEl?.remove?.();
     bannerEl = null;
   };
 
-  const setBannerText = (text: string, hideSyncButton = false): void => {
+  const setBannerState = (
+    text: string,
+    opts: { hideSyncButton?: boolean; tone?: 'accent' | 'warning'; dismissLabel?: string } = {},
+  ): void => {
     ensureBanner();
     if (statusEl) {
       statusEl.textContent = text;
     }
-    if (syncBtn && hideSyncButton) {
-      syncBtn.style.display = 'none';
+    if (syncBtn) {
+      syncBtn.style.display = opts.hideSyncButton ? 'none' : '';
+    }
+    if (dismissBtn && opts.dismissLabel) {
+      dismissBtn.textContent = opts.dismissLabel;
+    }
+    const accentColor = opts.tone === 'warning' ? '#F59E0B' : '#53FC18';
+    if (bannerEl) {
+      bannerEl.style.borderColor = accentColor;
+    }
+    if (titleEl) {
+      titleEl.style.color = accentColor;
     }
   };
 
@@ -281,7 +310,10 @@ export function startDesktopAuthHandoff(
     if (nowFn() - handoff.startedAt > DESKTOP_HANDOFF_TTL_MS) {
       clearStoredHandoff(win);
       stopPolling();
-      setBannerText('Desktop login request expired. Click Sign in again from Kick Tracker Desktop.', true);
+      setBannerState(
+        'Sign-in session timed out. Open Kick Tracker Desktop and click "Sign in with Browser" to try again.',
+        { hideSyncButton: true, tone: 'warning', dismissLabel: 'Close' },
+      );
       return;
     }
 
@@ -295,24 +327,70 @@ export function startDesktopAuthHandoff(
       if (stopped || !response) return;
 
       if (response.desktopAuthStatus === 'connected') {
+        consecutiveUnreachable = 0;
         clearStoredHandoff(win);
         stopPolling();
-        setBannerText('Connected to Kick Tracker Desktop! You can close this tab.', true);
+        const username =
+          'username' in response && typeof response.username === 'string' && response.username.trim()
+            ? response.username.trim()
+            : null;
+        setBannerState(
+          username
+            ? `Connected to Kick Tracker Desktop as @${username}! You can close this tab.`
+            : 'Connected to Kick Tracker Desktop! You can close this tab.',
+          { hideSyncButton: true, tone: 'accent', dismissLabel: 'Close' },
+        );
+        clearAutoDismiss();
+        autoDismissTimer = setTimeout(() => {
+          cleanup();
+        }, AUTO_DISMISS_CONNECTED_MS);
         return;
       }
 
       if (response.desktopAuthStatus === 'expired') {
+        consecutiveUnreachable = 0;
         clearStoredHandoff(win);
         stopPolling();
-        const errMsg = 'error' in response ? response.error : undefined;
-        setBannerText(errMsg ?? 'Desktop login request expired or was cancelled.', true);
+        setBannerState(
+          'Sign-in session timed out. Open Kick Tracker Desktop and click "Sign in with Browser" to try again.',
+          { hideSyncButton: true, tone: 'warning', dismissLabel: 'Close' },
+        );
         return;
       }
 
+      if (response.desktopAuthStatus === 'processing') {
+        consecutiveUnreachable = 0;
+        setBannerState('Step 2 of 2: Connecting your Kick account to Kick Tracker Desktop...', {
+          tone: 'accent',
+        });
+        return;
+      }
+
+      if (response.desktopAuthStatus === 'unreachable') {
+        consecutiveUnreachable += 1;
+        if (consecutiveUnreachable >= 2) {
+          clearStoredHandoff(win);
+          stopPolling();
+          setBannerState(
+            'This sign-in link has ended. Open Kick Tracker Desktop and click "Sign in with Browser" to start a fresh connection.',
+            { hideSyncButton: true, tone: 'warning', dismissLabel: 'Close' },
+          );
+          return;
+        }
+        setBannerState('Reconnecting to Kick Tracker Desktop...', {
+          tone: 'warning',
+        });
+        return;
+      }
+
+      consecutiveUnreachable = 0;
       if (!response.ok) {
-        setBannerText(response.error || 'Waiting for Kick login...', false);
+        setBannerState(response.error || 'Waiting for Kick sign-in...', { tone: 'warning' });
       } else {
-        setBannerText('Sign in to Kick here — your desktop app will connect automatically.', false);
+        setBannerState(
+          'Step 1 of 2: Sign in to Kick on this page — Kick Tracker Desktop will connect automatically.',
+          { tone: 'accent' },
+        );
       }
     } finally {
       inFlight = false;

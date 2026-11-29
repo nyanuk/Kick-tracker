@@ -626,12 +626,13 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(html).toContain('Import JSON');
     expect(html).toContain('Kick Account &amp; Authentication');
     expect(html).toContain('@nanuk007');
-    expect(html).toContain('Sign in via Opera GX / Chrome');
-    expect(html).toContain('Open Kick Login Window');
-    expect(html).toContain('Log Out / Clear Session');
-    expect(html).toContain('Browser Sign-In Bridge (Recommended)');
+    expect(html).toContain('Sign in with Browser');
+    expect(html).toContain('Open Kick Window');
+    expect(html).toContain('Log Out');
+    expect(html).toContain('Sign in with Browser (Recommended)');
+    expect(html).toContain('First-Time Browser Extension Setup (Opera GX / Chrome)');
     expect(html).toContain('Open Extension Folder');
-    expect(html).toContain('Manual Cookie Import (Opera GX / Chrome)');
+    expect(html).toContain('Advanced: Manual Cookie Import (Fallback)');
     expect(html).toContain('Import Cookie');
   });
 
@@ -653,7 +654,8 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
 
     expect(html).toContain('Kick Account &amp; Authentication');
     expect(html).toContain('Not Logged In');
-    expect(html).toContain('Open Kick Login Window');
+    expect(html).toContain('Sign in with Browser');
+    expect(html).toContain('Open Kick Window');
   });
 
   it('handles empty default AppState and Fallback status gracefully across all 4 tabs', () => {
@@ -987,5 +989,50 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(html).toContain('Claim Ready Now (2)');
     expect(html).toContain('Daily Reward: claimable');
     expect(html).toContain('5 collectibles • 3 rewards • 2 drops claimed');
+  });
+
+  it('renders Connect Your Kick Account onboarding banner when logged out and shows waiting status', () => {
+    const baseApp = createPopulatedAppState();
+    const loggedOutSnap = createPopulatedSnapshot({
+      appState: {
+        ...baseApp,
+        profileProgress: null,
+      },
+      status: {
+        ...createDefaultRuntimeStatus(),
+        hasSavedSessionCookie: false,
+      },
+    });
+
+    const loggedOutHtml = renderToStaticMarkup(
+      createElement(DashboardApp, {
+        initialSnapshot: loggedOutSnap,
+        initialTab: 'overview',
+        nowMsOverride: NOW_MS,
+      }),
+    );
+
+    expect(loggedOutHtml).toContain('Connect Your Kick Account');
+    expect(loggedOutHtml).toContain('Sign in with Browser');
+    expect(loggedOutHtml).toContain('Setup Guide');
+
+    const waitingSnap = createPopulatedSnapshot({
+      ...loggedOutSnap,
+      status: {
+        ...loggedOutSnap.status,
+        browserAuth: { phase: 'waiting', message: 'Waiting for Kick login in Opera GX / Chrome...' },
+      },
+    });
+    const waitingHtml = renderToStaticMarkup(
+      createElement(DashboardApp, {
+        initialSnapshot: waitingSnap,
+        initialTab: 'overview',
+        nowMsOverride: NOW_MS,
+      }),
+    );
+
+    expect(waitingHtml).toContain('Browser opened');
+    expect(waitingHtml).toContain('Open Browser Again');
+    expect(waitingHtml).toContain('Extension Setup Help');
   });
 });

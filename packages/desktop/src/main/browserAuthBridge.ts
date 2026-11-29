@@ -14,7 +14,7 @@ export interface BrowserAuthBridgeOptions {
   openExternalUrl: (url: string) => Promise<void> | void;
   onCookiesReceived: (
     cookies: PersistedKickCookie[],
-  ) => Promise<{ ok: boolean; error?: string }>;
+  ) => Promise<{ ok: boolean; error?: string; username?: string }>;
   onStatusChanged?: (status: BrowserAuthBridgeStatus) => void;
   timeoutMs?: number;
 }
@@ -48,11 +48,15 @@ function writeJsonResponse(
   statusCode: number,
   body: Record<string, unknown>,
   corsOrigin: string | null,
+  closeConnection = false,
 ): void {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
   };
+  if (closeConnection) {
+    headers.Connection = 'close';
+  }
   if (corsOrigin) {
     headers['Access-Control-Allow-Origin'] = corsOrigin;
     headers['Vary'] = 'Origin';
@@ -154,6 +158,7 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
   let activePort: number | null = null;
   let activeState: string | null = null;
   let expiryTimer: ReturnType<typeof setTimeout> | null = null;
+  let inFlightCallback = false;
   let status: BrowserAuthBridgeStatus = { phase: 'idle' };
 
   function updateStatus(next: BrowserAuthBridgeStatus): BrowserAuthBridgeStatus {
@@ -165,6 +170,7 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
   function closeServerAndResetToken(): void {
     activeState = null;
     activePort = null;
+    inFlightCallback = false;
     if (expiryTimer !== null) {
       clearTimeout(expiryTimer);
       expiryTimer = null;
@@ -230,6 +236,11 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
         return;
       }
 
+      if (inFlightCallback) {
+        writeJsonResponse(res, 202, { ok: true, status: 'processing' }, corsOrigin);
+        return;
+      }
+
       const cookies = sanitizeIncomingCookies(payload.cookies);
       if (!cookies.some((c) => isSessionCookieName(c.name))) {
         writeJsonResponse(
@@ -241,23 +252,48 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
         return;
       }
 
-      // Single-use session: consume token before running handler.
-      closeServerAndResetToken();
+      inFlightCallback = true;
 
       try {
         const importRes = await options.onCookiesReceived(cookies);
         if (!importRes.ok) {
+          inFlightCallback = false;
           const msg = importRes.error || 'Failed importing Kick session cookies.';
           updateStatus({ phase: 'error', message: msg });
           writeJsonResponse(res, 500, { ok: false, error: msg }, corsOrigin);
           return;
         }
+        // Single-use session: invalidate state immediately before replying,
+        // and close the HTTP server only after the 200 OK response finishes.
+        activeState = null;
+        const username =
+          typeof importRes.username === 'string' && importRes.username.trim()
+            ? importRes.username.trim()
+            : undefined;
         updateStatus({
           phase: 'connected',
-          message: 'Signed in via browser extension and saved Kick session securely.',
+          message: username
+            ? `Signed in as @${username} and saved Kick session securely.`
+            : 'Signed in via browser extension and saved Kick session securely.',
         });
-        writeJsonResponse(res, 200, { ok: true }, corsOrigin);
+        let closed = false;
+        const closeOnce = (): void => {
+          if (!closed) {
+            closed = true;
+            closeServerAndResetToken();
+          }
+        };
+        res.once('finish', closeOnce);
+        res.once('close', closeOnce);
+        writeJsonResponse(
+          res,
+          200,
+          { ok: true, ...(username ? { username } : {}) },
+          corsOrigin,
+          true,
+        );
       } catch (err) {
+        inFlightCallback = false;
         const msg = err instanceof Error ? err.message : 'Browser sign-in callback failed.';
         updateStatus({ phase: 'error', message: msg });
         writeJsonResponse(res, 500, { ok: false, error: msg }, corsOrigin);
