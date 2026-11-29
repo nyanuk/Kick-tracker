@@ -29,6 +29,8 @@ export {
   type NotificationPrefs,
   type UiPrefs,
   type DebugCaptureEntry,
+  type DropRewardProgress,
+  type DropCampaignProgress,
   type AppState,
 } from './storage/schema.js';
 
@@ -100,6 +102,11 @@ export {
   parseKickApiPayload,
   type ParsedApiPayload,
 } from './parsers/apiPayloadParser.js';
+
+export {
+  parseDropCampaignsAndProgress,
+  selectNextDropCampaign,
+} from './drops/dropPlanner.js';
 
 export {
   parseDomProfileSnapshot,

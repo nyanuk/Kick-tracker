@@ -342,6 +342,26 @@ export function DashboardApp({
           <span className="kd-badge kd-mono kd-muted" title="Background Kick worker memory">
             Worker RAM: {memoryBadgeText}
           </span>
+          {appState.keeperConfig.autoDropsEnabled && (() => {
+            const activeCamp = (status.dropsCampaigns ?? []).find(
+              (c) => c.id === status.activeDropCampaignId,
+            );
+            const label = activeCamp
+              ? `Auto Drops: ${activeCamp.categoryName} (${activeCamp.progressMinutes}/${activeCamp.maxRequiredMinutes}m)`
+              : 'Auto Drops: Active / Scanning';
+            return (
+              <span
+                className="kd-badge kd-mono"
+                style={{
+                  color: KICK_THEME.accent,
+                  borderColor: 'rgba(83, 252, 24, 0.35)',
+                  background: 'rgba(83, 252, 24, 0.08)',
+                }}
+              >
+                {label}
+              </span>
+            );
+          })()}
         </div>
 
         <nav className="kd-tabs" role="tablist" aria-label="Dashboard sections">
@@ -483,11 +503,15 @@ export function DashboardApp({
             state={appState}
             desktopConfig={desktopConfig}
             liveChannels={status.liveChannels}
+            dropsCampaigns={status.dropsCampaigns}
+            activeDropCampaignId={status.activeDropCampaignId}
+            dropsLastScannedAt={status.dropsLastScannedAt}
             onUpdateKeeperConfig={(patch) => dispatch({ type: 'KEEPER_UPDATE_CONFIG', patch })}
             onUpdateDesktopConfig={(patch: Partial<DesktopConfig>) =>
               dispatch({ type: 'UPDATE_DESKTOP_CONFIG', patch })
             }
             onScanCategory={(category) => dispatch({ type: 'SCAN_FALLBACK_CATEGORY', category })}
+            onScanDrops={() => dispatch({ type: 'SCAN_DROPS_NOW' })}
             onExportChannelsCsv={() => handleExportCsvDialog('channels')}
           />
         )}

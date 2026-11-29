@@ -5,6 +5,7 @@ import {
   matchesFarmingKeywords,
   type AppState,
   type ChannelLiveInfo,
+  type DropCampaignProgress,
   type FallbackMode,
   type HealthLogEntry,
   type KeeperConfig,
@@ -26,9 +27,13 @@ export interface ChannelsTabProps {
   state: AppState;
   desktopConfig: DesktopConfig;
   liveChannels: Record<string, ChannelLiveInfo>;
+  dropsCampaigns?: DropCampaignProgress[];
+  activeDropCampaignId?: string | null;
+  dropsLastScannedAt?: string | null;
   onUpdateKeeperConfig: (patch: Partial<KeeperConfig>) => Promise<DesktopActionOutcome>;
   onUpdateDesktopConfig: (patch: Partial<DesktopConfig>) => Promise<DesktopActionOutcome>;
   onScanCategory?: (category?: string) => Promise<DesktopActionOutcome>;
+  onScanDrops?: () => Promise<DesktopActionOutcome>;
   onExportChannelsCsv: () => Promise<DesktopDialogResult>;
 }
 
@@ -108,12 +113,14 @@ function getHealthEventBadgeStyle(event: HealthLogEntry['event']): {
     case 'soft_play_recovery':
     case 'tab_reload_recovery':
     case 'offline_waiting':
+    case 'stream_refreshed':
       return {
         color: KICK_THEME.colors.warning,
         borderColor: 'rgba(245, 158, 11, 0.4)',
         background: 'rgba(245, 158, 11, 0.14)',
       };
     case 'switched_priority':
+    case 'switched_drop_campaign':
     case 'started':
     case 'auto_claim_attempted':
       return {
@@ -122,6 +129,7 @@ function getHealthEventBadgeStyle(event: HealthLogEntry['event']): {
         background: 'rgba(83, 252, 24, 0.12)',
       };
     case 'switched_fallback':
+    case 'category_mismatch_hop':
       return {
         color: '#60A5FA',
         borderColor: 'rgba(59, 130, 246, 0.4)',
@@ -141,9 +149,13 @@ export function ChannelsTab({
   state,
   desktopConfig,
   liveChannels,
+  dropsCampaigns = [],
+  activeDropCampaignId = null,
+  dropsLastScannedAt = null,
   onUpdateKeeperConfig,
   onUpdateDesktopConfig,
   onScanCategory,
+  onScanDrops,
   onExportChannelsCsv,
 }: ChannelsTabProps) {
   const [newPrioritySlug, setNewPrioritySlug] = useState('');
@@ -346,9 +358,254 @@ export function ChannelsTab({
     }
   };
 
+  const handleScanDrops = async (): Promise<void> => {
+    if (!onScanDrops) return;
+    setBusy(true);
+    setChannelError(null);
+    try {
+      const res = await onScanDrops();
+      if (!res.ok) setChannelError(res.error);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleExcludedDrop = async (campaignId: string): Promise<void> => {
+    const currentExcluded = state.keeperConfig.dropsExcludedCampaignIds ?? [];
+    const exists = currentExcluded.includes(campaignId);
+    const nextExcluded = exists
+      ? currentExcluded.filter((id) => id !== campaignId)
+      : [...currentExcluded, campaignId];
+    const nextPinned =
+      !exists && state.keeperConfig.dropsPinnedCampaignId === campaignId
+        ? null
+        : state.keeperConfig.dropsPinnedCampaignId;
+    await persistKeeperConfig({
+      dropsExcludedCampaignIds: nextExcluded,
+      dropsPinnedCampaignId: nextPinned,
+    });
+  };
+
   return (
     <div className="kd-stack">
       {channelError && <div className="kd-alert">{channelError}</div>}
+
+      <section
+        className="kd-card"
+        style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+      >
+        <div className="kd-row" style={{ flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+          <div>
+            <h2 className="kd-section-title">Autonomous Drop Farming &amp; Stream Hopping</h2>
+            <p className="kd-muted kd-subtext">
+              Automatically scans active Kick Drops &amp; your progress, targets the best category
+              (and 24/7 streams), and hops channels if a streamer changes category or stalls.
+            </p>
+          </div>
+          <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+            {dropsLastScannedAt && (
+              <span className="kd-muted kd-mono" style={{ fontSize: '11px' }}>
+                Scanned {formatDateTimeCompact(dropsLastScannedAt)}
+              </span>
+            )}
+            <button
+              type="button"
+              className="kd-btn"
+              disabled={busy || !onScanDrops}
+              onClick={() => void handleScanDrops()}
+            >
+              Scan Drops Now
+            </button>
+          </div>
+        </div>
+
+        <div className="kd-grid-3" style={{ marginBottom: '12px' }}>
+          <label className="kd-toggle-row">
+            <div>
+              <div style={{ fontWeight: 600 }}>Autonomous Drop Farming</div>
+              <div className="kd-muted" style={{ fontSize: '11px' }}>
+                Pick incomplete drops and farm their category automatically
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={state.keeperConfig.autoDropsEnabled}
+              disabled={busy}
+              onChange={(e) =>
+                void persistKeeperConfig({ autoDropsEnabled: e.target.checked })
+              }
+            />
+          </label>
+
+          <label className="kd-toggle-row">
+            <div>
+              <div style={{ fontWeight: 600 }}>Hop on Category Switch</div>
+              <div className="kd-muted" style={{ fontSize: '11px' }}>
+                Switch streams immediately if channel leaves target category
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={state.keeperConfig.hopOnCategoryMismatch}
+              disabled={busy}
+              onChange={(e) =>
+                void persistKeeperConfig({ hopOnCategoryMismatch: e.target.checked })
+              }
+            />
+          </label>
+
+          <label className="kd-toggle-row">
+            <div>
+              <div style={{ fontWeight: 600 }}>Hop on Stream Refresh / Stall</div>
+              <div className="kd-muted" style={{ fontSize: '11px' }}>
+                Auto-reload restarts and hop if a stream stays stalled
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={state.keeperConfig.hopOnStreamRefresh}
+              disabled={busy}
+              onChange={(e) =>
+                void persistKeeperConfig({ hopOnStreamRefresh: e.target.checked })
+              }
+            />
+          </label>
+        </div>
+
+        {dropsCampaigns.length === 0 ? (
+          <div className="kd-empty">
+            No active Drop campaigns scanned yet. Click <strong>Scan Drops Now</strong> (ensure you
+            are signed in to fetch your personal progress).
+          </div>
+        ) : (
+          <div className="kd-stack" style={{ gap: '8px' }}>
+            {dropsCampaigns.map((camp) => {
+              const isActiveTarget = camp.id === activeDropCampaignId;
+              const isPinned = state.keeperConfig.dropsPinnedCampaignId === camp.id;
+              const isExcluded = (state.keeperConfig.dropsExcludedCampaignIds ?? []).includes(
+                camp.id,
+              );
+              const pct =
+                camp.maxRequiredMinutes > 0
+                  ? Math.min(100, Math.round((camp.progressMinutes / camp.maxRequiredMinutes) * 100))
+                  : 0;
+              const endMs = camp.endsAt ? Date.parse(camp.endsAt) : NaN;
+              const hoursLeft = Number.isFinite(endMs)
+                ? Math.max(0, Math.round((endMs - Date.now()) / 3_600_000))
+                : null;
+              const endsLabel =
+                hoursLeft === null
+                  ? null
+                  : hoursLeft >= 48
+                    ? `Ends in ${Math.round(hoursLeft / 24)}d`
+                    : `Ends in ${hoursLeft}h`;
+
+              return (
+                <div
+                  key={camp.id}
+                  className="kd-subcard"
+                  style={{
+                    borderColor: isActiveTarget ? 'rgba(83, 252, 24, 0.5)' : KICK_THEME.border,
+                    opacity: isExcluded ? 0.6 : 1,
+                  }}
+                >
+                  <div className="kd-row" style={{ flexWrap: 'wrap', gap: '8px', marginBottom: '6px' }}>
+                    <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap' }}>
+                      <strong>{camp.name}</strong>
+                      <span className="kd-badge">{camp.categoryName}</span>
+                      {isActiveTarget && (
+                        <span
+                          className="kd-badge"
+                          style={{
+                            color: KICK_THEME.accent,
+                            borderColor: 'rgba(83, 252, 24, 0.4)',
+                            background: 'rgba(83, 252, 24, 0.1)',
+                          }}
+                        >
+                          Active Target
+                        </span>
+                      )}
+                      {camp.status === 'completed' && (
+                        <span className="kd-badge" style={{ color: '#86EFAC' }}>
+                          Completed
+                        </span>
+                      )}
+                      {endsLabel && (
+                        <span className="kd-muted kd-mono" style={{ fontSize: '11px' }}>
+                          {endsLabel}
+                        </span>
+                      )}
+                    </div>
+                    <div className="kd-row" style={{ gap: '6px' }}>
+                      <span className="kd-mono" style={{ fontSize: '12px' }}>
+                        {camp.progressMinutes}m / {camp.maxRequiredMinutes}m ({pct}%)
+                      </span>
+                      <button
+                        type="button"
+                        className={isPinned ? 'kd-btn kd-btn-primary' : 'kd-btn'}
+                        style={{ padding: '4px 8px', fontSize: '11px' }}
+                        disabled={busy || camp.status === 'completed'}
+                        onClick={() =>
+                          void persistKeeperConfig({
+                            dropsPinnedCampaignId: isPinned ? null : camp.id,
+                            autoDropsEnabled: true,
+                          })
+                        }
+                      >
+                        {isPinned ? 'Pinned' : 'Pin'}
+                      </button>
+                      <button
+                        type="button"
+                        className="kd-btn"
+                        style={{ padding: '4px 8px', fontSize: '11px' }}
+                        disabled={busy}
+                        onClick={() => void handleToggleExcludedDrop(camp.id)}
+                      >
+                        {isExcluded ? 'Include' : 'Skip'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="kd-bar-track" style={{ marginBottom: '6px' }}>
+                    <div
+                      className="kd-bar-fill"
+                      style={{
+                        width: `${pct}%`,
+                        background: camp.status === 'completed' ? '#22C55E' : KICK_THEME.accent,
+                      }}
+                    />
+                  </div>
+
+                  {camp.rewards.length > 0 && (
+                    <div className="kd-row" style={{ justifyContent: 'flex-start', flexWrap: 'wrap', gap: '6px' }}>
+                      {camp.rewards.map((rew) => (
+                        <span
+                          key={rew.id}
+                          className="kd-badge kd-mono"
+                          style={{
+                            fontSize: '10px',
+                            color: rew.claimed || rew.progressMinutes >= rew.requiredMinutes
+                              ? KICK_THEME.accent
+                              : KICK_THEME.mutedText,
+                          }}
+                        >
+                          {rew.name} ({rew.requiredMinutes}m
+                          {rew.claimed
+                            ? ' ✓'
+                            : rew.readyToClaim
+                              ? ' Ready!'
+                              : ''}
+                          )
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       <div className="kd-grid-2">
         <section

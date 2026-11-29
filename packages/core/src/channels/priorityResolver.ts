@@ -1,4 +1,8 @@
-import { DEFAULT_CATEGORY_247_KEYWORDS, type KeeperConfig } from '../storage/schema.js';
+import {
+  DEFAULT_CATEGORY_247_KEYWORDS,
+  type DropCampaignProgress,
+  type KeeperConfig,
+} from '../storage/schema.js';
 
 export interface ChannelLiveInfo {
   slug: string;
@@ -9,6 +13,7 @@ export interface ChannelLiveInfo {
   categorySlug?: string | null;
   streamTitle?: string | null;
   viewerCount?: number;
+  livestreamId?: string | null;
   hasError?: boolean;
 }
 
@@ -20,6 +25,8 @@ export interface TargetResolution {
     | 'priority_selected'
     | 'priority_snapback'
     | 'fallback_selected'
+    | 'drop_campaign_selected'
+    | 'category_mismatch_hop'
     | 'all_offline';
   shouldNavigate: boolean;
 }
@@ -124,17 +131,69 @@ function pickTopByViewers(candidates: ChannelLiveInfo[]): ChannelLiveInfo | null
   return sorted[0];
 }
 
+function isChannelEligibleForDrop(
+  info: ChannelLiveInfo,
+  campaign: DropCampaignProgress,
+): boolean {
+  if (!isHealthyLive(info)) return false;
+  if (campaign.eligibleChannelSlugs.length > 0) {
+    return campaign.eligibleChannelSlugs.includes(info.slug.toLowerCase());
+  }
+  const targetCategory = campaign.categorySlug || campaign.categoryName;
+  if (targetCategory) {
+    return matchesCategoryNameOrSlug(info, targetCategory);
+  }
+  return false;
+}
+
+function selectDropEligibleChannel(
+  config: KeeperConfig,
+  liveMap: Record<string, ChannelLiveInfo>,
+  campaign: DropCampaignProgress,
+  normalizedPriorities: readonly string[],
+  excludedSlugs?: ReadonlySet<string>,
+): { slug: string; isPriority: boolean } | null {
+  const isAvailable = (info: ChannelLiveInfo | undefined): info is ChannelLiveInfo =>
+    Boolean(info && (!excludedSlugs || !excludedSlugs.has(info.slug)) && isChannelEligibleForDrop(info, campaign));
+
+  for (const prioSlug of normalizedPriorities) {
+    const info = liveMap[prioSlug];
+    if (isAvailable(info)) {
+      return { slug: prioSlug, isPriority: true };
+    }
+  }
+
+  const eligible = Object.values(liveMap).filter(isAvailable);
+  if (eligible.length === 0) return null;
+
+  if (config.prefer247InCategory) {
+    const matched247 = eligible.filter((info) =>
+      matchesFarmingKeywords(info, config.categoryMatchKeywords),
+    );
+    if (matched247.length > 0) {
+      const top247 = pickTopByViewers(matched247);
+      if (top247) return { slug: top247.slug, isPriority: false };
+    }
+  }
+
+  const top = pickTopByViewers(eligible);
+  return top ? { slug: top.slug, isPriority: false } : null;
+}
+
 function selectFallbackChannel(
   config: KeeperConfig,
   liveMap: Record<string, ChannelLiveInfo>,
+  excludedSlugs?: ReadonlySet<string>,
 ): string | null {
+  const notExcluded = (slug: string): boolean => !excludedSlugs || !excludedSlugs.has(slug);
+
   if (config.fallbackMode === 'none') {
     return null;
   }
 
   if (config.fallbackMode === 'followed') {
     const followed = Object.values(liveMap).filter(
-      (info) => isHealthyLive(info) && info.isFollowed === true,
+      (info) => isHealthyLive(info) && info.isFollowed === true && notExcluded(info.slug),
     );
     return pickTopByViewers(followed)?.slug ?? null;
   }
@@ -143,7 +202,10 @@ function selectFallbackChannel(
     const targetCategory = config.fallbackCategory?.trim() ?? '';
     if (!targetCategory) return null;
     const matched = Object.values(liveMap).filter(
-      (info) => isHealthyLive(info) && matchesCategoryNameOrSlug(info, targetCategory),
+      (info) =>
+        isHealthyLive(info) &&
+        notExcluded(info.slug) &&
+        matchesCategoryNameOrSlug(info, targetCategory),
     );
     if (config.prefer247InCategory) {
       const matched247 = matched.filter((info) =>
@@ -159,7 +221,7 @@ function selectFallbackChannel(
   if (config.fallbackMode === 'backup_list') {
     for (const rawSlug of config.fallbackChannels) {
       const slug = normalizeSlug(rawSlug);
-      if (slug && isHealthyLive(liveMap[slug])) {
+      if (slug && notExcluded(slug) && isHealthyLive(liveMap[slug])) {
         return slug;
       }
     }
@@ -170,21 +232,88 @@ function selectFallbackChannel(
 }
 
 /**
- * Resolve the next target Kick channel using priority ordering, immediate
- * snap-back on higher-priority preemption, and anti-flap fallback hysteresis.
+ * Resolve the next target Kick channel using autonomous drop targeting (when
+ * enabled), priority ordering, immediate snap-back on higher-priority
+ * preemption, category-switch hopping, and anti-flap fallback hysteresis.
  */
 export function resolveTargetChannel(
   config: KeeperConfig,
   liveMap: Record<string, ChannelLiveInfo>,
   currentSlug: string | null,
   currentSource: 'priority' | 'fallback' | 'manual' | 'none',
+  activeDropCampaign: DropCampaignProgress | null = null,
+  excludedSlugs?: ReadonlySet<string>,
 ): TargetResolution {
   const normalizedLiveMap = normalizeLiveMap(liveMap);
   const normalizedPriorities = config.priorityChannels.map(normalizeSlug).filter(Boolean);
   const normalizedCurrent = currentSlug ? normalizeSlug(currentSlug) || null : null;
+  const notExcluded = (slug: string): boolean => !excludedSlugs || !excludedSlugs.has(slug);
 
-  const bestPriorityIndex = normalizedPriorities.findIndex((slug) =>
-    isHealthyLive(normalizedLiveMap[slug]),
+  // Autonomous Drops Mode: prioritize active incomplete Drop campaign category/channels.
+  if (config.autoDropsEnabled && activeDropCampaign) {
+    const currentInfo = normalizedCurrent ? normalizedLiveMap[normalizedCurrent] : undefined;
+    const currentHealthy = Boolean(currentInfo && isHealthyLive(currentInfo) && notExcluded(currentInfo.slug));
+    const currentEligible = Boolean(
+      currentHealthy && currentInfo && isChannelEligibleForDrop(currentInfo, activeDropCampaign),
+    );
+
+    const bestDrop = selectDropEligibleChannel(
+      config,
+      normalizedLiveMap,
+      activeDropCampaign,
+      normalizedPriorities,
+      excludedSlugs,
+    );
+
+    if (currentEligible && normalizedCurrent && currentInfo) {
+      // Upgrade if a higher-priority drop-eligible priority channel came online,
+      // or if a 24/7 drop channel is preferred over a non-24/7 fallback.
+      if (bestDrop && bestDrop.slug !== normalizedCurrent) {
+        const curPrioIdx = normalizedPriorities.indexOf(normalizedCurrent);
+        const bestPrioIdx = normalizedPriorities.indexOf(bestDrop.slug);
+        const betterPriorityLive =
+          bestPrioIdx !== -1 && (curPrioIdx === -1 || bestPrioIdx < curPrioIdx);
+        const upgradeTo247 =
+          curPrioIdx === -1 &&
+          config.prefer247InCategory === true &&
+          !matchesFarmingKeywords(currentInfo, config.categoryMatchKeywords) &&
+          matchesFarmingKeywords(normalizedLiveMap[bestDrop.slug], config.categoryMatchKeywords);
+
+        if (betterPriorityLive || upgradeTo247) {
+          return {
+            targetSlug: bestDrop.slug,
+            source: bestDrop.isPriority ? 'priority' : 'fallback',
+            reason: 'drop_campaign_selected',
+            shouldNavigate: true,
+          };
+        }
+      }
+
+      return {
+        targetSlug: normalizedCurrent,
+        source: normalizedPriorities.includes(normalizedCurrent) ? 'priority' : 'fallback',
+        reason: 'stay_current',
+        shouldNavigate: false,
+      };
+    }
+
+    if (bestDrop) {
+      const switchedDueToMismatch =
+        currentHealthy &&
+        currentInfo !== undefined &&
+        !isChannelEligibleForDrop(currentInfo, activeDropCampaign) &&
+        config.hopOnCategoryMismatch !== false;
+      return {
+        targetSlug: bestDrop.slug,
+        source: bestDrop.isPriority ? 'priority' : 'fallback',
+        reason: switchedDueToMismatch ? 'category_mismatch_hop' : 'drop_campaign_selected',
+        shouldNavigate: normalizedCurrent !== bestDrop.slug,
+      };
+    }
+  }
+
+  const bestPriorityIndex = normalizedPriorities.findIndex(
+    (slug) => notExcluded(slug) && isHealthyLive(normalizedLiveMap[slug]),
   );
 
   if (bestPriorityIndex !== -1) {
@@ -215,43 +344,70 @@ export function resolveTargetChannel(
   }
 
   // Anti-flap hysteresis: stay on current healthy live fallback stream instead of channel-hopping,
-  // unless prefer247InCategory is enabled and the current fallback is non-24/7 while a 24/7 stream is live.
+  // unless category mismatch hopping applies or prefer247InCategory wants a 24/7 stream upgrade.
+  let switchedDueToCategoryMismatch = false;
   if (
     currentSource === 'fallback' &&
     config.fallbackMode !== 'none' &&
     normalizedCurrent !== null &&
+    notExcluded(normalizedCurrent) &&
     isHealthyLive(normalizedLiveMap[normalizedCurrent])
   ) {
     const currentInfo = normalizedLiveMap[normalizedCurrent];
-    const shouldUpgradeTo247 =
+    const hasCategoryMismatch =
       config.fallbackMode === 'category' &&
-      config.prefer247InCategory === true &&
-      !matchesFarmingKeywords(currentInfo, config.categoryMatchKeywords) &&
+      Boolean(config.fallbackCategory) &&
+      config.hopOnCategoryMismatch !== false &&
+      !matchesCategoryNameOrSlug(currentInfo, config.fallbackCategory!);
+
+    const replacementInCategoryExists =
+      hasCategoryMismatch &&
       Object.values(normalizedLiveMap).some(
         (info) =>
           isHealthyLive(info) &&
-          config.fallbackCategory &&
-          matchesCategoryNameOrSlug(info, config.fallbackCategory) &&
-          matchesFarmingKeywords(info, config.categoryMatchKeywords),
+          info.slug !== normalizedCurrent &&
+          notExcluded(info.slug) &&
+          matchesCategoryNameOrSlug(info, config.fallbackCategory!),
       );
 
-    if (!shouldUpgradeTo247) {
-      return {
-        targetSlug: normalizedCurrent,
-        source: 'fallback',
-        reason: 'stay_current',
-        shouldNavigate: false,
-      };
+    if (replacementInCategoryExists) {
+      switchedDueToCategoryMismatch = true;
+    } else {
+      const shouldUpgradeTo247 =
+        config.fallbackMode === 'category' &&
+        config.prefer247InCategory === true &&
+        !matchesFarmingKeywords(currentInfo, config.categoryMatchKeywords) &&
+        Object.values(normalizedLiveMap).some(
+          (info) =>
+            isHealthyLive(info) &&
+            notExcluded(info.slug) &&
+            Boolean(config.fallbackCategory) &&
+            matchesCategoryNameOrSlug(info, config.fallbackCategory!) &&
+            matchesFarmingKeywords(info, config.categoryMatchKeywords),
+        );
+
+      if (!shouldUpgradeTo247) {
+        return {
+          targetSlug: normalizedCurrent,
+          source: 'fallback',
+          reason: 'stay_current',
+          shouldNavigate: false,
+        };
+      }
     }
   }
 
-  const fallbackSlug = selectFallbackChannel(config, normalizedLiveMap);
+  const fallbackSlug = selectFallbackChannel(config, normalizedLiveMap, excludedSlugs);
   if (fallbackSlug !== null) {
     const alreadyOnTarget = normalizedCurrent === fallbackSlug;
     return {
       targetSlug: fallbackSlug,
       source: 'fallback',
-      reason: alreadyOnTarget ? 'stay_current' : 'fallback_selected',
+      reason: alreadyOnTarget
+        ? 'stay_current'
+        : switchedDueToCategoryMismatch
+          ? 'category_mismatch_hop'
+          : 'fallback_selected',
       shouldNavigate: !alreadyOnTarget,
     };
   }

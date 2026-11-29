@@ -337,6 +337,23 @@ function parseSingleChannel(
     readBoolean(source, ['is_followed', 'isFollowed', 'following']);
   const isFollowed = explicitFollowed ?? (endpointIsFollowed ? true : undefined);
 
+  const rawLivestreamId = isLive
+    ? (livestream
+        ? readNonEmptyString(livestream, ['id']) ??
+          (() => {
+            const num = readFiniteNumber(livestream, ['id']);
+            return num !== null ? String(num) : null;
+          })()
+        : null) ??
+      (nestedChannel !== null
+        ? readNonEmptyString(rawItem, ['id']) ??
+          (() => {
+            const num = readFiniteNumber(rawItem, ['id']);
+            return num !== null ? String(num) : null;
+          })()
+        : null)
+    : null;
+
   const info: ChannelLiveInfo = {
     slug: slug.toLowerCase(),
     isLive,
@@ -347,6 +364,7 @@ function parseSingleChannel(
   if (categorySlug !== null) info.categorySlug = categorySlug;
   if (streamTitle !== null) info.streamTitle = streamTitle;
   if (viewerCount !== null) info.viewerCount = Math.max(0, viewerCount);
+  if (rawLivestreamId !== null) info.livestreamId = rawLivestreamId;
 
   return info;
 }

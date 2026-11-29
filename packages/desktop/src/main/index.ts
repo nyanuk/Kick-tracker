@@ -16,6 +16,7 @@ import {
   exportChannelsToCsv,
   exportRewardsToCsv,
   exportStateToJson,
+  selectNextDropCampaign,
 } from '@kick-tracker/core';
 import {
   IPC_CHANNELS,
@@ -39,12 +40,13 @@ import {
 } from './desktopKeeper.js';
 import { createCookieVault } from './cookieVault.js';
 import { createFileStore } from './fileStore.js';
-import { createKickWorkerManager, fetchChannelLiveMap } from './kickWorker.js';
+import { createKickWorkerManager } from './kickWorker.js';
 import { createDesktopNotifier } from './notifier.js';
 import { createTrayController } from './tray.js';
 
 const POLL_INTERVAL_MS = 60_000;
 const WATCHDOG_INTERVAL_MS = 60_000;
+const DROPS_SCAN_INTERVAL_MS = 5 * 60_000;
 
 app.setName('KickTracker');
 app.commandLine.appendSwitch('disable-quic');
@@ -92,6 +94,7 @@ if (!gotSingleInstanceLock) {
   let dashboardWindow: BrowserWindow | null = null;
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   let watchdogTimer: ReturnType<typeof setInterval> | null = null;
+  let dropsTimer: ReturnType<typeof setInterval> | null = null;
 
   app.on('window-all-closed', () => {
     // Keep background Kick worker and tray alive until user chooses Quit from the tray.
@@ -174,7 +177,11 @@ if (!gotSingleInstanceLock) {
         publishSnapshot(res.snapshot);
         openDashboardRef?.();
         if (res.ok && res.snapshot.appState.keeperConfig.enabled) {
-          void runPollTickRef?.().catch(() => {});
+          void runDropsScanTick()
+            .then(() => runPollTickRef?.())
+            .catch(() => {});
+        } else {
+          void runDropsScanTick().catch(() => {});
         }
         return res.ok ? { ok: true } : { ok: false, error: res.error };
       },
@@ -261,12 +268,15 @@ if (!gotSingleInstanceLock) {
         kickWorker.syncPreviewUnmuted(result.snapshot.status.isPreviewUnmuted);
       } else if (action.type === 'KEEPER_START' && result.ok) {
         void runPollTick().catch(() => {});
+      } else if (action.type === 'SCAN_DROPS_NOW' && result.ok && result.snapshot.appState.keeperConfig.enabled) {
+        void runPollTick().catch(() => {});
       } else if (
         action.type === 'IMPORT_KICK_COOKIE' &&
-        result.ok &&
-        result.snapshot.appState.keeperConfig.enabled
+        result.ok
       ) {
-        void runPollTick().catch(() => {});
+        void runDropsScanTick()
+          .then(() => (result.snapshot.appState.keeperConfig.enabled ? runPollTick() : undefined))
+          .catch(() => {});
       } else if (
         action.type === 'KEEPER_UPDATE_CONFIG' &&
         result.ok &&
@@ -274,7 +284,10 @@ if (!gotSingleInstanceLock) {
         (action.patch.fallbackMode !== undefined ||
           action.patch.fallbackCategory !== undefined ||
           action.patch.prefer247InCategory !== undefined ||
-          action.patch.categoryMatchKeywords !== undefined)
+          action.patch.categoryMatchKeywords !== undefined ||
+          action.patch.autoDropsEnabled !== undefined ||
+          action.patch.dropsPinnedCampaignId !== undefined ||
+          action.patch.dropsExcludedCampaignIds !== undefined)
       ) {
         void runPollTick().catch(() => {});
       }
@@ -295,11 +308,22 @@ if (!gotSingleInstanceLock) {
     });
     trayRef = tray;
 
+    const runDropsScanTick = async (): Promise<void> => {
+      if (!kickWorker.actions.fetchDropsCampaigns) return;
+      const campaigns = await kickWorker.actions.fetchDropsCampaigns();
+      const snapshot = await engine.updateDropsCampaigns(campaigns);
+      publishSnapshot(snapshot);
+    };
+
     const runPollTick = async (): Promise<void> => {
       const state = await store.loadAppState();
+      const runtime = engine.getRuntimeStatus();
+      const activeDrop = state.keeperConfig.autoDropsEnabled
+        ? selectNextDropCampaign(runtime.dropsCampaigns, state.keeperConfig)
+        : null;
       const liveMap =
         state.keeperConfig.enabled && state.keeperRuntime.playbackState !== 'auth_blocked'
-          ? await fetchChannelLiveMap(state, engine.getRuntimeStatus().liveChannels)
+          ? await kickWorker.fetchChannelLiveMapForState(state, runtime.liveChannels, activeDrop)
           : {};
       const snapshot = await engine.runPollCycle(liveMap);
       publishSnapshot(snapshot);
@@ -319,6 +343,10 @@ if (!gotSingleInstanceLock) {
       if (watchdogTimer !== null) {
         clearInterval(watchdogTimer);
         watchdogTimer = null;
+      }
+      if (dropsTimer !== null) {
+        clearInterval(dropsTimer);
+        dropsTimer = null;
       }
       browserAuthBridge.destroy();
       kickWorker.destroy();
@@ -527,7 +555,11 @@ if (!gotSingleInstanceLock) {
       startupSnapshot.appState.keeperConfig.enabled &&
       startupSnapshot.appState.keeperRuntime.playbackState !== 'auth_blocked'
     ) {
-      void runPollTick().catch(() => {});
+      void runDropsScanTick()
+        .then(() => runPollTick())
+        .catch(() => {});
+    } else {
+      void runDropsScanTick().catch(() => {});
     }
 
     pollTimer = setInterval(() => {
@@ -540,5 +572,9 @@ if (!gotSingleInstanceLock) {
         .then((snap) => publishSnapshot(snap))
         .catch(() => {});
     }, WATCHDOG_INTERVAL_MS);
+
+    dropsTimer = setInterval(() => {
+      void runDropsScanTick().catch(() => {});
+    }, DROPS_SCAN_INTERVAL_MS);
   });
 }

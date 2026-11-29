@@ -1693,4 +1693,135 @@ describe('desktopKeeperEngine', () => {
     expect(pollSnap.appState.keeperRuntime.activeChannelSlug).toBe('lofi247');
     expect(mock.navigatedUrls).toContain('https://kick.com/lofi247');
   });
+
+  it('scans drops, detects livestreamId refresh, and hops away from channels that stay stalled after reload', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const mock = createMockActions();
+    mock.actions.fetchDropsCampaigns = vi.fn(async () => [
+      {
+        id: 'drop-cs2',
+        name: 'CS2 Drop',
+        organizationName: 'ESL',
+        categoryName: 'Counter-Strike 2',
+        categorySlug: 'counter-strike-2',
+        eligibleChannelSlugs: [],
+        startsAt: null,
+        endsAt: '2026-12-10T00:00:00.000Z',
+        status: 'active' as const,
+        progressMinutes: 30,
+        maxRequiredMinutes: 120,
+        remainingMinutes: 90,
+        allClaimed: false,
+        hasReadyReward: false,
+        rewards: [],
+        updatedAt: '2026-11-29T15:00:00.000Z',
+      },
+    ]);
+
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+    await engine.dispatchAction({
+      type: 'KEEPER_UPDATE_CONFIG',
+      patch: { autoDropsEnabled: true, hopOnStreamRefresh: true, hopOnCategoryMismatch: true },
+    });
+    const scanRes = await engine.dispatchAction({ type: 'SCAN_DROPS_NOW' });
+    expect(scanRes.ok).toBe(true);
+    expect(scanRes.snapshot.status.activeDropCampaignId).toBe('drop-cs2');
+
+    await engine.dispatchAction({ type: 'KEEPER_START' });
+
+    const liveMap1 = {
+      csone: {
+        slug: 'csone',
+        isLive: true,
+        category: 'Counter-Strike 2',
+        categorySlug: 'counter-strike-2',
+        livestreamId: 'stream-100',
+        viewerCount: 2_000,
+      },
+      cstwo: {
+        slug: 'cstwo',
+        isLive: true,
+        category: 'Counter-Strike 2',
+        categorySlug: 'counter-strike-2',
+        livestreamId: 'stream-200',
+        viewerCount: 900,
+      },
+    };
+
+    const t0 = Date.parse('2026-11-29T15:00:00.000Z');
+    const firstPoll = await engine.runPollCycle(liveMap1, t0);
+    expect(firstPoll.appState.keeperRuntime.activeChannelSlug).toBe('csone');
+
+    // Broadcast restart (new livestreamId on csone) triggers reloadWorker immediately
+    const reloadsBefore = mock.reloadCount;
+    await engine.runPollCycle(
+      {
+        ...liveMap1,
+        csone: { ...liveMap1.csone, livestreamId: 'stream-101' },
+      },
+      t0 + 60_000,
+    );
+    expect(mock.reloadCount).toBe(reloadsBefore + 1);
+
+    // If csone stalls through soft recovery AND 1 reload, hop automatically to cstwo
+    await engine.handleHeartbeat(
+      {
+        channelSlug: 'csone',
+        videoExists: true,
+        paused: false,
+        currentTime: 50,
+        readyState: 4,
+        isLive: true,
+        isAuthOrChallengePage: false,
+        at: new Date(t0 + 70_000).toISOString(),
+      },
+      t0 + 70_000,
+    );
+    // Still at 50s after threshold (45s): sends soft recover
+    await engine.handleHeartbeat(
+      {
+        channelSlug: 'csone',
+        videoExists: true,
+        paused: false,
+        currentTime: 50,
+        readyState: 4,
+        isLive: true,
+        isAuthOrChallengePage: false,
+        at: new Date(t0 + 120_000).toISOString(),
+      },
+      t0 + 120_000,
+    );
+    // Still at 50s >=15s after soft recover: reloads (consecutiveReloads -> 1)
+    await engine.handleHeartbeat(
+      {
+        channelSlug: 'csone',
+        videoExists: true,
+        paused: false,
+        currentTime: 50,
+        readyState: 4,
+        isLive: true,
+        isAuthOrChallengePage: false,
+        at: new Date(t0 + 140_000).toISOString(),
+      },
+      t0 + 140_000,
+    );
+    // Still stalled with consecutiveReloads >= 1 -> hops to cstwo!
+    const hoppedSnap = await engine.handleHeartbeat(
+      {
+        channelSlug: 'csone',
+        videoExists: true,
+        paused: false,
+        currentTime: 50,
+        readyState: 4,
+        isLive: true,
+        isAuthOrChallengePage: false,
+        at: new Date(t0 + 175_000).toISOString(),
+      },
+      t0 + 175_000,
+    );
+
+    expect(hoppedSnap.appState.keeperRuntime.activeChannelSlug).toBe('cstwo');
+    expect(mock.navigatedUrls[mock.navigatedUrls.length - 1]).toBe('https://kick.com/cstwo');
+  });
 });

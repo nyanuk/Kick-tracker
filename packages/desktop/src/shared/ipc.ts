@@ -1,6 +1,7 @@
 import type {
   AppState,
   ChannelLiveInfo,
+  DropCampaignProgress,
   KeeperConfig,
   RewardUnpackRecord,
   UiPrefs,
@@ -29,6 +30,9 @@ export interface DesktopRuntimeStatus {
   savedCookieCount: number;
   savedCookieNames: string[];
   browserAuth: BrowserAuthBridgeStatus;
+  dropsCampaigns: DropCampaignProgress[];
+  activeDropCampaignId: string | null;
+  dropsLastScannedAt: string | null;
 }
 
 export interface DesktopStateSnapshot {
@@ -59,7 +63,8 @@ export type DesktopRendererAction =
   | { type: 'START_BROWSER_LOGIN' }
   | { type: 'CANCEL_BROWSER_LOGIN' }
   | { type: 'OPEN_EXTENSION_FOLDER' }
-  | { type: 'SCAN_FALLBACK_CATEGORY'; category?: string };
+  | { type: 'SCAN_FALLBACK_CATEGORY'; category?: string }
+  | { type: 'SCAN_DROPS_NOW' };
 
 export const IPC_CHANNELS = {
   GET_SNAPSHOT: 'kick-desktop:get-snapshot',
@@ -108,5 +113,8 @@ export function createDefaultRuntimeStatus(): DesktopRuntimeStatus {
     savedCookieCount: 0,
     savedCookieNames: [],
     browserAuth: { phase: 'idle' },
+    dropsCampaigns: [],
+    activeDropCampaignId: null,
+    dropsLastScannedAt: null,
   };
 }

@@ -12,11 +12,13 @@ import {
   recordWatchHeartbeat,
   resolveTargetChannel,
   sanitizeDebugPayload,
+  selectNextDropCampaign,
   upsertRewardUnpack,
   type AppState,
   type ChannelLiveInfo,
   type DomProfileSnapshot,
   type DomRewardsModalSnapshot,
+  type DropCampaignProgress,
   type HealthLogEntry,
   type ProfileProgress,
   type RewardUnpackRecord,
@@ -44,6 +46,7 @@ const SOFT_RECOVER_WAIT_MS = 15_000;
 const RELOAD_BACKOFF_SCHEDULE_MS = [30_000, 60_000, 120_000, 300_000] as const;
 const MAX_CONSECUTIVE_RELOADS = 5;
 const RECOVERY_PAUSE_DURATION_MS = 300_000;
+const STALLED_CHANNEL_COOLDOWN_MS = 10 * 60_000;
 const DUPLICATE_BOOST_WINDOW_MS = 120_000;
 const MIN_POLL_INTERVAL_SECONDS = 15;
 const MIN_STALL_THRESHOLD_SECONDS = 15;
@@ -73,6 +76,7 @@ export interface DesktopKeeperActions {
   restoreSavedCookies?(): Promise<SavedCookieSummary>;
   getSavedCookieSummary?(): Promise<SavedCookieSummary>;
   scanCategoryChannels?(category: string): Promise<ChannelLiveInfo[]>;
+  fetchDropsCampaigns?(): Promise<DropCampaignProgress[]>;
   getWorkerMemoryMb?(): Promise<number | null>;
   syncKeeperConfig?(keeperConfig: Pick<AppState['keeperConfig'], 'enabled' | 'ecoMode160p'>): void;
 }
@@ -133,6 +137,10 @@ export interface DesktopKeeperEngine {
   setKickWindowVisible(visible: boolean, nowMs?: number): Promise<DesktopStateSnapshot>;
   updateSavedCookieSummary(summary: SavedCookieSummary): Promise<DesktopStateSnapshot>;
   updateBrowserAuthStatus(status: BrowserAuthBridgeStatus): Promise<DesktopStateSnapshot>;
+  updateDropsCampaigns(
+    campaigns: readonly DropCampaignProgress[],
+    nowMs?: number,
+  ): Promise<DesktopStateSnapshot>;
   handleBrowserAuthCookies(
     cookies: readonly PersistedKickCookie[],
   ): Promise<{ ok: boolean; error?: string; snapshot: DesktopStateSnapshot }>;
@@ -503,6 +511,8 @@ export function createDesktopKeeperEngine(
     lastHeartbeatAtMs: null,
   };
   let watchdog: WorkerWatchdogState = createEmptyWatchdog();
+  let activeLivestreamId: string | null = null;
+  const stalledCooldownUntilMs = new Map<string, number>();
   const stagnation: XpStagnationTracker = {
     playingSinceMs: null,
     lastXpMarker: null,
@@ -519,7 +529,41 @@ export function createDesktopKeeperEngine(
       liveChannels: { ...runtimeStatus.liveChannels },
       savedCookieNames: [...runtimeStatus.savedCookieNames],
       browserAuth: { ...runtimeStatus.browserAuth },
+      dropsCampaigns: runtimeStatus.dropsCampaigns.map((c) => ({
+        ...c,
+        eligibleChannelSlugs: [...c.eligibleChannelSlugs],
+        rewards: c.rewards.map((r) => ({ ...r })),
+      })),
     };
+  }
+
+  function getActiveCooldownSlugs(nowMs: number): Set<string> {
+    const active = new Set<string>();
+    for (const [slug, untilMs] of stalledCooldownUntilMs.entries()) {
+      if (nowMs < untilMs) {
+        active.add(slug);
+      } else {
+        stalledCooldownUntilMs.delete(slug);
+      }
+    }
+    return active;
+  }
+
+  function resolveActiveDropCampaign(
+    state: AppState,
+    nowMs: number,
+  ): DropCampaignProgress | null {
+    if (!state.keeperConfig.autoDropsEnabled) {
+      runtimeStatus.activeDropCampaignId = null;
+      return null;
+    }
+    const chosen = selectNextDropCampaign(
+      runtimeStatus.dropsCampaigns,
+      state.keeperConfig,
+      nowMs,
+    );
+    runtimeStatus.activeDropCampaignId = chosen?.id ?? null;
+    return chosen;
   }
 
   function applyCookieSummary(summary: SavedCookieSummary | null | undefined): void {
@@ -682,6 +726,60 @@ export function createDesktopKeeperEngine(
         }
       }
       return nextState;
+    }
+
+    // Autonomous stall-after-reload channel hopping: if soft recover + 1 reload failed
+    // on a channel and hopOnStreamRefresh is enabled, put this channel on 10m cooldown
+    // and switch to another live eligible channel immediately.
+    if (
+      nextState.keeperConfig.hopOnStreamRefresh !== false &&
+      channelSlug &&
+      nextState.keeperRuntime.consecutiveReloads >= 1
+    ) {
+      const normalizedStalled = normalizeSlug(channelSlug);
+      if (normalizedStalled) {
+        stalledCooldownUntilMs.set(normalizedStalled, nowMs + STALLED_CHANNEL_COOLDOWN_MS);
+        const cooldownSet = getActiveCooldownSlugs(nowMs);
+        const activeDrop = resolveActiveDropCampaign(nextState, nowMs);
+        const alt = resolveTargetChannel(
+          nextState.keeperConfig,
+          runtimeStatus.liveChannels,
+          null,
+          'none',
+          activeDrop,
+          cooldownSet,
+        );
+        if (alt.targetSlug && alt.targetSlug !== normalizedStalled && alt.source !== 'none') {
+          await actions.navigateWorker(`https://kick.com/${alt.targetSlug}`);
+          await actions.setWorkerMuted(computeWorkerMuted());
+          if (nextState.keeperConfig.ecoMode160p) {
+            await actions.sendWorkerCommand({ type: 'APPLY_ECO_QUALITY' });
+          }
+          resetWatchdogTrackers();
+          watchdog.channelSlug = alt.targetSlug;
+          activeLivestreamId = runtimeStatus.liveChannels[alt.targetSlug]?.livestreamId ?? null;
+          nextState = {
+            ...nextState,
+            keeperRuntime: {
+              ...nextState.keeperRuntime,
+              activeChannelSlug: alt.targetSlug,
+              activeSource: alt.source,
+              playbackState: 'idle',
+              consecutiveReloads: 0,
+              lastHeartbeatAt: null,
+              lastSwitchAt: nowIso,
+            },
+          };
+          nextState = addHealthEntry(
+            nextState,
+            'stream_refreshed',
+            alt.targetSlug,
+            `${normalizedStalled} stayed stalled after reload; hopped to ${alt.targetSlug} to maximize watchtime.`,
+            nowMs,
+          );
+          return nextState;
+        }
+      }
     }
 
     // Step 2: Exponential backoff reload (30s -> 60s -> 120s -> 300s)
@@ -1068,11 +1166,15 @@ export function createDesktopKeeperEngine(
     const nowIso = new Date(nowMs).toISOString();
     let nextState = state;
 
+    const activeDrop = resolveActiveDropCampaign(nextState, nowMs);
+    const cooldownSet = getActiveCooldownSlugs(nowMs);
     const resolution = resolveTargetChannel(
       nextState.keeperConfig,
       normalizedLiveChannels,
       nextState.keeperRuntime.activeChannelSlug,
       nextState.keeperRuntime.activeSource,
+      activeDrop,
+      cooldownSet,
     );
 
     const normalizedPriority0 = normalizeSlug(nextState.keeperConfig.priorityChannels[0]);
@@ -1088,6 +1190,8 @@ export function createDesktopKeeperEngine(
 
       resetWatchdogTrackers();
       watchdog.channelSlug = resolution.targetSlug;
+      activeLivestreamId = normalizedLiveChannels[resolution.targetSlug]?.livestreamId ?? null;
+      activeLivestreamId = normalizedLiveChannels[resolution.targetSlug]?.livestreamId ?? null;
 
       nextState = {
         ...nextState,
@@ -1103,13 +1207,23 @@ export function createDesktopKeeperEngine(
       };
 
       const event: HealthLogEntry['event'] =
-        resolution.source === 'priority' ? 'switched_priority' : 'switched_fallback';
+        resolution.reason === 'category_mismatch_hop'
+          ? 'category_mismatch_hop'
+          : resolution.reason === 'drop_campaign_selected'
+            ? 'switched_drop_campaign'
+            : resolution.source === 'priority'
+              ? 'switched_priority'
+              : 'switched_fallback';
       const detail =
-        resolution.reason === 'priority_snapback'
-          ? `Snapped back to priority channel ${resolution.targetSlug}.`
-          : resolution.source === 'priority'
-            ? `Switched to priority channel ${resolution.targetSlug}.`
-            : `Switched to fallback channel ${resolution.targetSlug} (${nextState.keeperConfig.fallbackMode}).`;
+        resolution.reason === 'category_mismatch_hop'
+          ? `Category switched away from target; hopped to ${resolution.targetSlug}.`
+          : resolution.reason === 'drop_campaign_selected'
+            ? `Farming Drop "${activeDrop?.name ?? 'Drops'}" on ${resolution.targetSlug} (${activeDrop?.categoryName ?? 'Drop'}).`
+            : resolution.reason === 'priority_snapback'
+              ? `Snapped back to priority channel ${resolution.targetSlug}.`
+              : resolution.source === 'priority'
+                ? `Switched to priority channel ${resolution.targetSlug}.`
+                : `Switched to fallback channel ${resolution.targetSlug} (${nextState.keeperConfig.fallbackMode}).`;
 
       nextState = addHealthEntry(nextState, event, resolution.targetSlug, detail, nowMs);
 
@@ -1168,6 +1282,7 @@ export function createDesktopKeeperEngine(
       }
       resetWatchdogTrackers();
       watchdog.channelSlug = resolution.targetSlug;
+      activeLivestreamId = normalizedLiveChannels[resolution.targetSlug]?.livestreamId ?? null;
 
       nextState = {
         ...nextState,
@@ -1202,6 +1317,49 @@ export function createDesktopKeeperEngine(
       }
       await evaluateXpStagnation(nextState, desktopConfig, nowMs);
       return nextState;
+    }
+
+    // Detect broadcast restart / stream refresh (livestreamId changed while staying on same channel)
+    if (resolution.targetSlug) {
+      const latestStreamId = normalizedLiveChannels[resolution.targetSlug]?.livestreamId ?? null;
+      if (
+        nextState.keeperConfig.hopOnStreamRefresh !== false &&
+        activeLivestreamId !== null &&
+        latestStreamId !== null &&
+        latestStreamId !== activeLivestreamId
+      ) {
+        activeLivestreamId = latestStreamId;
+        await actions.reloadWorker();
+        await actions.setWorkerMuted(computeWorkerMuted());
+        if (nextState.keeperConfig.ecoMode160p) {
+          await actions.sendWorkerCommand({ type: 'APPLY_ECO_QUALITY' });
+        }
+        resetWatchdogTrackers();
+        watchdog.channelSlug = resolution.targetSlug;
+        nextState = {
+          ...nextState,
+          keeperRuntime: {
+            ...nextState.keeperRuntime,
+            activeChannelSlug: resolution.targetSlug,
+            activeSource: resolution.source,
+            playbackState: 'idle',
+            consecutiveReloads: 0,
+            lastHeartbeatAt: null,
+            lastSwitchAt: nowIso,
+          },
+        };
+        nextState = addHealthEntry(
+          nextState,
+          'stream_refreshed',
+          resolution.targetSlug,
+          `Stream broadcast restarted on ${resolution.targetSlug}; refreshed Keeper player.`,
+          nowMs,
+        );
+        return nextState;
+      }
+      if (latestStreamId !== null) {
+        activeLivestreamId = latestStreamId;
+      }
     }
 
     if (resolution.targetSlug && nextState.keeperRuntime.activeSource !== resolution.source) {
@@ -1813,6 +1971,21 @@ export function createDesktopKeeperEngine(
             runtimeStatus.liveChannels = nextLive;
             return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
           }
+
+          case 'SCAN_DROPS_NOW': {
+            if (!actions.fetchDropsCampaigns) {
+              return {
+                ok: false,
+                error: 'Drops scanner is unavailable.',
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            const campaigns = await actions.fetchDropsCampaigns();
+            runtimeStatus.dropsCampaigns = [...campaigns];
+            runtimeStatus.dropsLastScannedAt = nowIso;
+            resolveActiveDropCampaign(state, nowMs);
+            return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
+          }
         }
       });
     },
@@ -2288,6 +2461,22 @@ export function createDesktopKeeperEngine(
           store.loadDesktopConfig(),
         ]);
         runtimeStatus.browserAuth = { ...status };
+        return buildSnapshot(state, desktopConfig);
+      });
+    },
+
+    updateDropsCampaigns(
+      campaigns: readonly DropCampaignProgress[],
+      nowMs = Date.now(),
+    ): Promise<DesktopStateSnapshot> {
+      return enqueue(async () => {
+        const [state, desktopConfig] = await Promise.all([
+          store.loadAppState(),
+          store.loadDesktopConfig(),
+        ]);
+        runtimeStatus.dropsCampaigns = [...campaigns];
+        runtimeStatus.dropsLastScannedAt = new Date(nowMs).toISOString();
+        resolveActiveDropCampaign(state, nowMs);
         return buildSnapshot(state, desktopConfig);
       });
     },

@@ -41,6 +41,9 @@ const HEALTH_EVENTS = [
   'stopped',
   'switched_priority',
   'switched_fallback',
+  'switched_drop_campaign',
+  'category_mismatch_hop',
+  'stream_refreshed',
   'soft_play_recovery',
   'tab_reload_recovery',
   'auth_blocked',
@@ -181,6 +184,11 @@ function isKeeperConfig(value: unknown): value is KeeperConfig {
     (value.prefer247InCategory === undefined || isBoolean(value.prefer247InCategory)) &&
     (value.categoryMatchKeywords === undefined || isStringArray(value.categoryMatchKeywords)) &&
     isStringArray(value.fallbackChannels) &&
+    (value.autoDropsEnabled === undefined || isBoolean(value.autoDropsEnabled)) &&
+    (value.dropsPinnedCampaignId === undefined || isNullableString(value.dropsPinnedCampaignId)) &&
+    (value.dropsExcludedCampaignIds === undefined || isStringArray(value.dropsExcludedCampaignIds)) &&
+    (value.hopOnCategoryMismatch === undefined || isBoolean(value.hopOnCategoryMismatch)) &&
+    (value.hopOnStreamRefresh === undefined || isBoolean(value.hopOnStreamRefresh)) &&
     isBoolean(value.ecoMode160p) &&
     isBoolean(value.tabMute) &&
     isBoolean(value.autoClaimEnabled) &&
@@ -267,6 +275,13 @@ function sanitizeForExport(state: AppState): AppState {
       ...kc,
       prefer247InCategory: Boolean(kc.prefer247InCategory ?? false),
       categoryMatchKeywords: keywords,
+      autoDropsEnabled: Boolean(kc.autoDropsEnabled ?? false),
+      dropsPinnedCampaignId: kc.dropsPinnedCampaignId ?? null,
+      dropsExcludedCampaignIds: Array.isArray(kc.dropsExcludedCampaignIds)
+        ? [...kc.dropsExcludedCampaignIds]
+        : [],
+      hopOnCategoryMismatch: kc.hopOnCategoryMismatch ?? true,
+      hopOnStreamRefresh: kc.hopOnStreamRefresh ?? true,
       autoClaimCutoffHourLocal: kc.autoClaimCutoffHourLocal ?? null,
     },
     xpSamples: tailSlice(state.xpSamples, MAX_XP_SAMPLES),

@@ -98,6 +98,34 @@ export type KeeperMode = 'pinned_tab' | 'compact_window';
 export type FallbackMode = 'followed' | 'category' | 'backup_list' | 'none';
 export type PlaybackState = 'idle' | 'playing' | 'stalled' | 'paused' | 'offline' | 'auth_blocked';
 
+export interface DropRewardProgress {
+  id: string;
+  name: string;
+  requiredMinutes: number;
+  progressMinutes: number;
+  claimed: boolean;
+  readyToClaim: boolean;
+}
+
+export interface DropCampaignProgress {
+  id: string;
+  name: string;
+  organizationName: string | null;
+  categoryName: string;
+  categorySlug: string;
+  eligibleChannelSlugs: string[];
+  startsAt: string | null;
+  endsAt: string | null;
+  status: 'active' | 'upcoming' | 'expired' | 'completed';
+  progressMinutes: number;
+  maxRequiredMinutes: number;
+  remainingMinutes: number;
+  allClaimed: boolean;
+  hasReadyReward: boolean;
+  rewards: DropRewardProgress[];
+  updatedAt: string;
+}
+
 export interface KeeperConfig {
   enabled: boolean;
   mode: KeeperMode;
@@ -107,6 +135,11 @@ export interface KeeperConfig {
   prefer247InCategory: boolean;
   categoryMatchKeywords: string[];
   fallbackChannels: string[];
+  autoDropsEnabled: boolean;
+  dropsPinnedCampaignId: string | null;
+  dropsExcludedCampaignIds: string[];
+  hopOnCategoryMismatch: boolean;
+  hopOnStreamRefresh: boolean;
   ecoMode160p: boolean;
   tabMute: boolean;
   autoClaimEnabled: boolean; // MUST default to false
@@ -122,6 +155,9 @@ export interface HealthLogEntry {
     | 'stopped'
     | 'switched_priority'
     | 'switched_fallback'
+    | 'switched_drop_campaign'
+    | 'category_mismatch_hop'
+    | 'stream_refreshed'
     | 'soft_play_recovery'
     | 'tab_reload_recovery'
     | 'auth_blocked'
@@ -216,6 +252,11 @@ export function createDefaultAppState(nowIso?: string): AppState {
       prefer247InCategory: false,
       categoryMatchKeywords: [...DEFAULT_CATEGORY_247_KEYWORDS],
       fallbackChannels: [],
+      autoDropsEnabled: false,
+      dropsPinnedCampaignId: null,
+      dropsExcludedCampaignIds: [],
+      hopOnCategoryMismatch: true,
+      hopOnStreamRefresh: true,
       ecoMode160p: true,
       tabMute: true,
       autoClaimEnabled: false,

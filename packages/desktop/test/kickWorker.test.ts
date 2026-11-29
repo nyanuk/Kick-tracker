@@ -10,6 +10,7 @@ import {
   enforceWorkerAudioAndFilterState,
   fetchCategoryLiveChannels,
   fetchChannelLiveMap,
+  fetchDropsCampaignsAndProgress,
   isAllowedKickNavigationUrl,
   isAllowedOAuthPopupUrl,
   sanitizeBrowserUserAgent,
@@ -1330,6 +1331,53 @@ describe('createKickWorkerManager', () => {
         category: 'Just Chatting',
         categorySlug: 'just-chatting',
         streamTitle: '24/7 Farming Beats',
+      });
+    });
+
+    it('fetchDropsCampaignsAndProgress sends Bearer session_token and merges campaign progress', async () => {
+      const seenAuthHeaders: Array<string | null> = [];
+      const mockFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input);
+        const headers = new Headers(init?.headers);
+        seenAuthHeaders.push(headers.get('Authorization'));
+        if (url.includes('/drops/campaigns')) {
+          return new Response(
+            JSON.stringify({
+              data: [
+                {
+                  id: 'c1',
+                  name: 'Test Drop',
+                  starts_at: '2026-11-01T00:00:00Z',
+                  ends_at: '2026-12-30T00:00:00Z',
+                  category: { name: 'Arkheron', slug: 'arkheron' },
+                  rewards: [{ id: 'r1', name: 'Skin', required_units: 120 }],
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            data: [{ id: 'c1', progress_units: 60 }],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }) as unknown as typeof fetch;
+
+      const campaigns = await fetchDropsCampaignsAndProgress({
+        fetchImpl: mockFetch,
+        sessionToken: '999%7Csecret-tok',
+        nowMs: Date.parse('2026-11-29T15:00:00Z'),
+      });
+
+      expect(seenAuthHeaders[1]).toBe('Bearer 999|secret-tok');
+      expect(campaigns).toHaveLength(1);
+      expect(campaigns[0]).toMatchObject({
+        id: 'c1',
+        progressMinutes: 60,
+        remainingMinutes: 60,
+        status: 'active',
       });
     });
   });

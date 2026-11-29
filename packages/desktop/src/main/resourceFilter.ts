@@ -31,6 +31,7 @@ export const CHAT_SUPPRESSION_CSS = [
 ].join('\n');
 
 export interface ResourceFilterSession {
+  fetch?: (input: string, init?: RequestInit) => Promise<Response>;
   webRequest: {
     onBeforeRequest: (
       listener: (

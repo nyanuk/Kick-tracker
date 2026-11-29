@@ -385,4 +385,108 @@ describe('resolveTargetChannel', () => {
       shouldNavigate: true,
     });
   });
+
+  it('hops automatically when category switches away from fallbackCategory or active Drop campaign, and respects stalled cooldown exclusions', () => {
+    const catConfig = makeConfig({
+      priorityChannels: [],
+      fallbackMode: 'category',
+      fallbackCategory: 'Counter-Strike 2',
+      prefer247InCategory: true,
+      hopOnCategoryMismatch: true,
+    });
+
+    const switchedMap: Record<string, ChannelLiveInfo> = {
+      streamer1: {
+        slug: 'streamer1',
+        isLive: true,
+        category: 'Just Chatting',
+        categorySlug: 'just-chatting',
+        viewerCount: 9_000,
+      },
+      cs247: {
+        slug: 'cs247',
+        isLive: true,
+        category: 'Counter-Strike 2',
+        categorySlug: 'counter-strike-2',
+        streamTitle: '24/7 CS2 Rerun',
+        viewerCount: 600,
+      },
+    };
+
+    expect(resolveTargetChannel(catConfig, switchedMap, 'streamer1', 'fallback')).toEqual({
+      targetSlug: 'cs247',
+      source: 'fallback',
+      reason: 'category_mismatch_hop',
+      shouldNavigate: true,
+    });
+
+    const autoDropConfig = makeConfig({
+      priorityChannels: [],
+      autoDropsEnabled: true,
+      prefer247InCategory: true,
+      hopOnCategoryMismatch: true,
+    });
+    const activeDrop = {
+      id: 'drop-1',
+      name: 'Arkheron Launch',
+      organizationName: null,
+      categoryName: 'Arkheron',
+      categorySlug: 'arkheron',
+      eligibleChannelSlugs: [],
+      startsAt: null,
+      endsAt: null,
+      status: 'active' as const,
+      progressMinutes: 15,
+      maxRequiredMinutes: 120,
+      remainingMinutes: 105,
+      allClaimed: false,
+      hasReadyReward: false,
+      rewards: [],
+      updatedAt: '2026-11-29T15:00:00.000Z',
+    };
+
+    const dropLiveMap: Record<string, ChannelLiveInfo> = {
+      cs247: switchedMap.cs247,
+      ark1: {
+        slug: 'ark1',
+        isLive: true,
+        category: 'Arkheron',
+        categorySlug: 'arkheron',
+        streamTitle: 'Normal gameplay',
+        viewerCount: 2_500,
+      },
+      ark247: {
+        slug: 'ark247',
+        isLive: true,
+        category: 'Arkheron',
+        categorySlug: 'arkheron',
+        streamTitle: '24/7 Drops Marathon',
+        viewerCount: 400,
+      },
+    };
+
+    expect(resolveTargetChannel(autoDropConfig, dropLiveMap, 'cs247', 'fallback', activeDrop)).toEqual({
+      targetSlug: 'ark247',
+      source: 'fallback',
+      reason: 'category_mismatch_hop',
+      shouldNavigate: true,
+    });
+
+    // Respects stalled cooldown exclusions
+    expect(
+      resolveTargetChannel(
+        autoDropConfig,
+        dropLiveMap,
+        null,
+        'none',
+        activeDrop,
+        new Set(['ark247']),
+      ),
+    ).toEqual({
+      targetSlug: 'ark1',
+      source: 'fallback',
+      reason: 'drop_campaign_selected',
+      shouldNavigate: true,
+    });
+  });
 });

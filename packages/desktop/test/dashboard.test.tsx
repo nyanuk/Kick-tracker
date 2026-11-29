@@ -852,4 +852,75 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(channelsHtml).toContain('#lofi247');
     expect(channelsHtml).toContain('24/7 Chill Vibes &amp; Subathon');
   });
+
+  it('renders Autonomous Drop Farming & Stream Hopping card with campaign progress pills', () => {
+    const baseApp = createPopulatedAppState();
+    const dropsSnap = createPopulatedSnapshot({
+      appState: {
+        ...baseApp,
+        keeperConfig: {
+          ...baseApp.keeperConfig,
+          autoDropsEnabled: true,
+          hopOnCategoryMismatch: true,
+          hopOnStreamRefresh: true,
+        },
+      },
+      status: {
+        ...createDefaultRuntimeStatus(),
+        activeDropCampaignId: 'drop-ark',
+        dropsLastScannedAt: '2026-11-29T15:00:00.000Z',
+        dropsCampaigns: [
+          {
+            id: 'drop-ark',
+            name: 'Arkheron Launch',
+            organizationName: 'ArkStudios',
+            categoryName: 'Arkheron',
+            categorySlug: 'arkheron',
+            eligibleChannelSlugs: [],
+            startsAt: '2026-11-27T15:00:00.000Z',
+            endsAt: '2026-11-30T15:00:00.000Z',
+            status: 'active',
+            progressMinutes: 60,
+            maxRequiredMinutes: 240,
+            remainingMinutes: 180,
+            allClaimed: false,
+            hasReadyReward: false,
+            rewards: [
+              {
+                id: 'r1',
+                name: 'Mask Icon',
+                requiredMinutes: 30,
+                progressMinutes: 30,
+                claimed: true,
+                readyToClaim: false,
+              },
+              {
+                id: 'r2',
+                name: 'Skin',
+                requiredMinutes: 240,
+                progressMinutes: 60,
+                claimed: false,
+                readyToClaim: false,
+              },
+            ],
+            updatedAt: '2026-11-29T15:00:00.000Z',
+          },
+        ],
+      },
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(DashboardApp, {
+        initialSnapshot: dropsSnap,
+        initialTab: 'channels',
+        nowMsOverride: NOW_MS,
+      }),
+    );
+
+    expect(html).toContain('Autonomous Drop Farming &amp; Stream Hopping');
+    expect(html).toContain('Auto Drops: Arkheron (60/240m)');
+    expect(html).toContain('Arkheron Launch');
+    expect(html).toContain('Active Target');
+    expect(html).toContain('Mask Icon (30m');
+  });
 });

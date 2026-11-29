@@ -6,9 +6,11 @@ import {
 } from 'electron';
 import {
   normalizeCategorySlug,
+  parseDropCampaignsAndProgress,
   parseKickApiPayload,
   type AppState,
   type ChannelLiveInfo,
+  type DropCampaignProgress,
 } from '@kick-tracker/core';
 import type { DesktopConfig } from '../shared/desktopConfig.js';
 import type { SavedCookieSummary } from '../shared/ipc.js';
@@ -476,6 +478,81 @@ async function fetchSingleChannelLiveInfo(
 }
 
 const CATEGORY_PAGE_LIMIT = 24;
+const DROPS_CAMPAIGNS_URL = 'https://web.kick.com/api/v1/drops/campaigns';
+const DROPS_PROGRESS_URL = 'https://web.kick.com/api/v1/drops/progress';
+
+function decodeCookieToken(raw: string | undefined | null): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    return decodeURIComponent(trimmed);
+  } catch {
+    return trimmed;
+  }
+}
+
+/**
+ * Fetch active Kick Drops campaigns and optional user drop progress using the
+ * provided Chromium-compatible `fetch` implementation and Bearer session token.
+ */
+export async function fetchDropsCampaignsAndProgress(
+  options: {
+    fetchImpl?: typeof fetch;
+    sessionToken?: string | null;
+    nowMs?: number;
+  } = {},
+): Promise<DropCampaignProgress[]> {
+  const fetchFn = options.fetchImpl ?? globalThis.fetch;
+  if (typeof fetchFn !== 'function') {
+    return [];
+  }
+
+  const nowMs = options.nowMs ?? Date.now();
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer =
+    controller !== null ? setTimeout(() => controller.abort(), CHANNEL_FETCH_TIMEOUT_MS) : null;
+
+  try {
+    const campRes = await fetchFn(DROPS_CAMPAIGNS_URL, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (!campRes.ok) {
+      return [];
+    }
+    const campPayload = (await campRes.json()) as unknown;
+
+    let progPayload: unknown = null;
+    const token = decodeCookieToken(options.sessionToken);
+    if (token) {
+      try {
+        const progRes = await fetchFn(DROPS_PROGRESS_URL, {
+          method: 'GET',
+          headers: {
+            Accept: 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          ...(controller ? { signal: controller.signal } : {}),
+        });
+        if (progRes.ok) {
+          progPayload = (await progRes.json()) as unknown;
+        }
+      } catch {
+        // Non-fatal: still return campaign catalog if user progress endpoint fails or expires.
+      }
+    }
+
+    return parseDropCampaignsAndProgress(campPayload, progPayload, nowMs);
+  } catch {
+    return [];
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+  }
+}
 
 async function fetchCategoryDirectoryPage(
   subcategorySlug: string,
@@ -572,6 +649,7 @@ export async function fetchChannelLiveMap(
   cachedLiveChannels: Record<string, ChannelLiveInfo> = {},
   fetchImpl: typeof fetch | undefined = globalThis.fetch,
   nowMs = Date.now(),
+  activeDropCampaign: DropCampaignProgress | null = null,
 ): Promise<Record<string, ChannelLiveInfo>> {
   const liveMap: Record<string, ChannelLiveInfo> = {};
   for (const [key, info] of Object.entries(cachedLiveChannels)) {
@@ -594,6 +672,12 @@ export async function fetchChannelLiveMap(
     const slug = normalizeSlug(raw);
     if (slug) slugsToFetch.add(slug);
   }
+  if (state.keeperConfig.autoDropsEnabled && activeDropCampaign) {
+    for (const raw of activeDropCampaign.eligibleChannelSlugs.slice(0, 15)) {
+      const slug = normalizeSlug(raw);
+      if (slug) slugsToFetch.add(slug);
+    }
+  }
   const activeSlug = normalizeSlug(state.keeperRuntime.activeChannelSlug);
   if (activeSlug) slugsToFetch.add(activeSlug);
 
@@ -611,9 +695,8 @@ export async function fetchChannelLiveMap(
     }
   }
 
-  const categoryTarget = state.keeperConfig.fallbackCategory?.trim() ?? '';
-  if (state.keeperConfig.fallbackMode === 'category' && categoryTarget) {
-    const scanned = await fetchCategoryLiveChannels(categoryTarget, fetchImpl, nowMs);
+  const mergeScannedCategory = async (target: string): Promise<void> => {
+    const scanned = await fetchCategoryLiveChannels(target, fetchImpl, nowMs);
     for (const info of scanned) {
       const existing = liveMap[info.slug];
       liveMap[info.slug] = {
@@ -622,6 +705,21 @@ export async function fetchChannelLiveMap(
           ? { isFollowed: existing.isFollowed }
           : {}),
       };
+    }
+  };
+
+  const scannedSlugs = new Set<string>();
+  const categoryTarget = state.keeperConfig.fallbackCategory?.trim() ?? '';
+  if (state.keeperConfig.fallbackMode === 'category' && categoryTarget) {
+    scannedSlugs.add(normalizeCategorySlug(categoryTarget));
+    await mergeScannedCategory(categoryTarget);
+  }
+
+  if (state.keeperConfig.autoDropsEnabled && activeDropCampaign) {
+    const dropCat = (activeDropCampaign.categorySlug || activeDropCampaign.categoryName).trim();
+    const dropCatNorm = normalizeCategorySlug(dropCat);
+    if (dropCat && dropCatNorm && !scannedSlugs.has(dropCatNorm)) {
+      await mergeScannedCategory(dropCat);
     }
   }
 
@@ -653,6 +751,11 @@ export interface KickWorkerManager {
   getWebContentsId(): number | null;
   syncDesktopConfig(nextConfig: DesktopConfig): Promise<void>;
   syncPreviewUnmuted(unmuted: boolean): void;
+  fetchChannelLiveMapForState(
+    state: AppState,
+    cachedLiveChannels?: Record<string, ChannelLiveInfo>,
+    activeDropCampaign?: DropCampaignProgress | null,
+  ): Promise<Record<string, ChannelLiveInfo>>;
   destroy(): void;
 }
 
@@ -798,6 +901,16 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     ((opts: BrowserWindowConstructorOptions): WorkerManagedWindow => new BrowserWindow(opts));
   const getSessionImpl =
     options.getSession ?? ((): ResourceFilterSession => session.fromPartition(KICK_WORKER_PARTITION));
+
+  function resolveSessionFetch(): typeof fetch | undefined {
+    const ses = getSessionImpl();
+    if (typeof ses.fetch === 'function') {
+      const sesFetch = ses.fetch.bind(ses);
+      return ((input: string | URL | Request, init?: RequestInit) =>
+        sesFetch(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url, init)) as typeof fetch;
+    }
+    return globalThis.fetch;
+  }
 
   async function readPartitionKickCookies(
     kickSession: ResourceFilterSession,
@@ -1237,7 +1350,18 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     notify: options.notify,
 
     scanCategoryChannels(category: string): Promise<ChannelLiveInfo[]> {
-      return fetchCategoryLiveChannels(category);
+      return fetchCategoryLiveChannels(category, resolveSessionFetch());
+    },
+
+    async fetchDropsCampaigns(): Promise<DropCampaignProgress[]> {
+      ensureFilterInstalled();
+      const kickSession = getSessionImpl();
+      const cookies = await readPartitionKickCookies(kickSession);
+      const tokenCookie = cookies.find((c) => c.name.toLowerCase() === 'session_token');
+      return fetchDropsCampaignsAndProgress({
+        fetchImpl: resolveSessionFetch(),
+        sessionToken: tokenCookie?.value ?? null,
+      });
     },
 
     async clearSessionStorage(): Promise<void> {
@@ -1440,6 +1564,21 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     syncPreviewUnmuted(unmuted: boolean): void {
       allowPreviewUnmute = unmuted;
       applyEnforcement();
+    },
+
+    fetchChannelLiveMapForState(
+      state: AppState,
+      cachedLiveChannels: Record<string, ChannelLiveInfo> = {},
+      activeDropCampaign: DropCampaignProgress | null = null,
+    ): Promise<Record<string, ChannelLiveInfo>> {
+      ensureFilterInstalled();
+      return fetchChannelLiveMap(
+        state,
+        cachedLiveChannels,
+        resolveSessionFetch(),
+        Date.now(),
+        activeDropCampaign,
+      );
     },
 
     destroy(): void {

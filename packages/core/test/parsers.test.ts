@@ -367,6 +367,7 @@ describe('parseKickApiPayload', () => {
         slug: 'lofi247',
         displayName: 'Lofi247',
         isLive: true,
+        livestreamId: '1408',
         viewerCount: 1540,
         category: 'Just Chatting',
         categorySlug: 'just-chatting',
