@@ -365,6 +365,43 @@ describe('readVideoHeartbeat', () => {
       true,
     );
   });
+
+  it('ignores Next.js inline <script> i18n payloads containing auth/challenge keywords before <video> mounts', () => {
+    const docWithScripts = createMockDocument({
+      url: 'https://kick.com/drophouse',
+      title: 'DropHouse Live Stream - Watch Live on KICK',
+      children: [
+        new MockElement({
+          tagName: 'div',
+          textContent: 'DropHouse Just Chatting',
+        }),
+        new MockElement({
+          tagName: 'script',
+          textContent:
+            'self.__next_f.push([1,"twoFactor":"Two-factor authentication","cf":"Cloudflare"])',
+        }),
+      ],
+    });
+
+    expect(readVideoHeartbeat(docWithScripts, 'https://kick.com/drophouse').isAuthOrChallengePage).toBe(
+      false,
+    );
+
+    const visibleAuthWallDoc = createMockDocument({
+      url: 'https://kick.com/drophouse',
+      title: 'DropHouse Live Stream - Watch Live on KICK',
+      children: [
+        new MockElement({
+          tagName: 'div',
+          textContent: 'Verify you are human or enter Two-factor authentication code',
+        }),
+      ],
+    });
+
+    expect(
+      readVideoHeartbeat(visibleAuthWallDoc, 'https://kick.com/drophouse').isAuthOrChallengePage,
+    ).toBe(true);
+  });
 });
 
 describe('runAutoClaimAttempt', () => {

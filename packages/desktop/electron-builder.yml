@@ -9,8 +9,14 @@ files:
   - package.json
 win:
   target:
-    - portable
+    - nsis
   icon: resources/tray-icon.png
   signAndEditExecutable: false
-portable:
-  artifactName: Kick-Tracker-Portable.exe
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Kick Tracker
+  artifactName: Kick-Tracker-Setup.exe

@@ -1092,6 +1092,7 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     });
 
     win.webContents.on('render-process-gone', (_e: unknown, details: { reason?: string; exitCode?: number }) => {
+      lastLoadFailed = true;
       lastRenderGone = `${details?.reason ?? 'unknown'} (${details?.exitCode ?? '?'})`;
       options.logDiagnostic?.(`render-process-gone: ${lastRenderGone}`);
     });

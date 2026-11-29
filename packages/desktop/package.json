@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "build": "node scripts/build.mjs",
     "dev": "npm run build && electron .",
-    "dist:win": "node -e \"import('node:child_process').then(({spawnSync})=>{const r=spawnSync('npm run build && electron-builder --win portable --config electron-builder.yml',{stdio:'inherit',shell:true,env:{...process.env,CSC_IDENTITY_AUTO_DISCOVERY:'false'}});process.exit(r.status??1);})\""
+    "dist:win": "node -e \"import('node:child_process').then(({spawnSync})=>{const r=spawnSync('npm run build && electron-builder --win nsis --config electron-builder.yml',{stdio:'inherit',shell:true,env:{...process.env,CSC_IDENTITY_AUTO_DISCOVERY:'false'}});process.exit(r.status??1);})\""
   },
   "dependencies": {
     "@kick-tracker/core": "*",

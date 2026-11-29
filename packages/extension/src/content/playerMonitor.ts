@@ -183,15 +183,85 @@ function isInsideHeaderOrNav(el: Element): boolean {
   return false;
 }
 
+const NON_VISIBLE_TEXT_TAGS = new Set(['script', 'style', 'noscript', 'template']);
+
+/**
+ * Extract rendered/visible text from an element while excluding `<script>`,
+ * `<style>`, `<noscript>`, and `<template>` payloads.
+ */
+export function extractVisibleElementText(el: Element | null | undefined): string {
+  if (!el) return '';
+  const innerText = (el as HTMLElement).innerText;
+  if (typeof innerText === 'string') {
+    return innerText;
+  }
+
+  const childNodes = (el as unknown as { childNodes?: ArrayLike<{ nodeType?: number; nodeValue?: string | null }> }).childNodes;
+  if (childNodes && childNodes.length > 0) {
+    const parts: string[] = [];
+    const stack: Array<{
+      nodeType?: number;
+      nodeValue?: string | null;
+      tagName?: string;
+      childNodes?: ArrayLike<any>;
+    }> = [el as any];
+    let visited = 0;
+    while (stack.length > 0 && visited < 8_000) {
+      const node = stack.pop()!;
+      visited += 1;
+      if (node.nodeType === 3) {
+        const val = typeof node.nodeValue === 'string' ? node.nodeValue.trim() : '';
+        if (val) parts.push(val);
+        continue;
+      }
+      const tag = typeof node.tagName === 'string' ? node.tagName.toLowerCase() : '';
+      if (tag && NON_VISIBLE_TEXT_TAGS.has(tag)) {
+        continue;
+      }
+      const kids = node.childNodes;
+      if (kids && kids.length > 0) {
+        for (let i = kids.length - 1; i >= 0; i--) {
+          stack.push(kids[i]);
+        }
+      }
+    }
+    return parts.join(' ');
+  }
+
+  const parts: string[] = [];
+  const stack: Element[] = [el];
+  let visited = 0;
+  while (stack.length > 0 && visited < 4_000) {
+    const current = stack.pop()!;
+    visited += 1;
+    const tag = typeof current.tagName === 'string' ? current.tagName.toLowerCase() : '';
+    if (tag && NON_VISIBLE_TEXT_TAGS.has(tag)) {
+      continue;
+    }
+    const children = current.children ? Array.from(current.children) : [];
+    if (children.length === 0) {
+      const ownText = (current.textContent ?? '').trim();
+      if (ownText) {
+        parts.push(ownText);
+      }
+      continue;
+    }
+    for (let i = children.length - 1; i >= 0; i--) {
+      stack.push(children[i]);
+    }
+  }
+  return parts.join(' ');
+}
+
 function getChallengeCheckBodyText(doc: Document, videoExists: boolean): string {
   // When a video element is mounted, avoid scanning live chat messages for
   // challenge keywords like "cloudflare" or "just a moment"; inspect only dialogs.
   if (videoExists) {
     return queryAll(doc, '[role="dialog"], [aria-modal="true"]')
-      .map((dialog) => dialog.textContent ?? '')
+      .map((dialog) => extractVisibleElementText(dialog))
       .join(' ');
   }
-  return doc.body?.textContent ?? '';
+  return extractVisibleElementText(doc.body);
 }
 
 function isDocAuthOrChallenge(doc: Document, url: string, videoExists: boolean): boolean {
@@ -317,7 +387,7 @@ export function readVideoHeartbeat(
       videoExists &&
       !paused &&
       readyState >= 2 &&
-      !/\b(?:is currently offline|stream is offline)\b/i.test(doc.body?.textContent ?? '')
+      !/\b(?:is currently offline|stream is offline)\b/i.test(extractVisibleElementText(doc.body))
     ) {
       isLive = true;
     }
