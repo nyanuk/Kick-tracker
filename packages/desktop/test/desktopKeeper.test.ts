@@ -28,6 +28,7 @@ interface MockActionsHarness {
   navigatedUrls: string[];
   reloadCount: number;
   clearSessionCount: number;
+  importedCookies: string[];
   muteHistory: boolean[];
   sentCommands: MockWorkerCommand[];
   notifications: Array<{ key: string; title: string; message: string }>;
@@ -59,6 +60,7 @@ function createMockActions(initialMemoryMb: number | null = 96): MockActionsHarn
   const syncedKeeperConfigs: Array<Pick<AppState['keeperConfig'], 'enabled' | 'ecoMode160p'>> = [];
   let reloadCount = 0;
   let clearSessionCount = 0;
+  const importedCookies: string[] = [];
   let memoryMb = initialMemoryMb;
 
   const actions: DesktopKeeperActions = {
@@ -70,6 +72,9 @@ function createMockActions(initialMemoryMb: number | null = 96): MockActionsHarn
     }),
     clearSessionStorage: vi.fn(async () => {
       clearSessionCount += 1;
+    }),
+    importKickCookie: vi.fn(async (raw: string) => {
+      importedCookies.push(raw);
     }),
     setWorkerMuted: vi.fn(async (muted: boolean) => {
       muteHistory.push(muted);
@@ -101,6 +106,7 @@ function createMockActions(initialMemoryMb: number | null = 96): MockActionsHarn
     get clearSessionCount() {
       return clearSessionCount;
     },
+    importedCookies,
     muteHistory,
     sentCommands,
     notifications,
@@ -1461,5 +1467,28 @@ describe('desktopKeeperEngine', () => {
     const loaded = await store.loadAppState();
     expect(loaded.profileProgress).toBeNull();
     expect(loaded.keeperRuntime.playbackState).toBe('idle');
+  });
+
+  it('handles IMPORT_KICK_COOKIE by invoking importKickCookie on worker and rejecting empty input', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const mock = createMockActions();
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+
+    // Empty cookie fails validation
+    const emptyResult = await engine.dispatchAction({
+      type: 'IMPORT_KICK_COOKIE',
+      cookieValue: '   ',
+    });
+    expect(emptyResult.ok).toBe(false);
+    expect(emptyResult.error).toContain('Cookie value cannot be empty');
+
+    // Valid cookie invokes importKickCookie
+    const validResult = await engine.dispatchAction({
+      type: 'IMPORT_KICK_COOKIE',
+      cookieValue: 'kick_session=opera_session_12345',
+    });
+    expect(validResult.ok).toBe(true);
+    expect(mock.importedCookies).toEqual(['kick_session=opera_session_12345']);
   });
 });

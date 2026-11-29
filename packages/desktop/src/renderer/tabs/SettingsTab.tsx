@@ -20,6 +20,7 @@ export interface SettingsTabProps {
   status?: DesktopRuntimeStatus;
   onOpenKickWindow?: () => Promise<DesktopActionOutcome>;
   onClearKickSession?: () => Promise<DesktopActionOutcome>;
+  onImportKickCookie?: (cookieValue: string) => Promise<DesktopActionOutcome>;
   onUpdateUiPrefs: (patch: Partial<UiPrefs>) => Promise<DesktopActionOutcome>;
   onUpdateStreakResetHour: (resetHourLocal: number) => Promise<DesktopActionOutcome>;
   onUpdateKeeperConfig: (patch: Partial<KeeperConfig>) => Promise<DesktopActionOutcome>;
@@ -65,6 +66,7 @@ export function SettingsTab({
   status,
   onOpenKickWindow,
   onClearKickSession,
+  onImportKickCookie,
   onUpdateUiPrefs,
   onUpdateStreakResetHour,
   onUpdateKeeperConfig,
@@ -82,6 +84,7 @@ export function SettingsTab({
   const [stagnationDraft, setStagnationDraft] = useState<string>(
     String(desktopConfig.xpStagnationThresholdMinutes),
   );
+  const [cookieDraft, setCookieDraft] = useState<string>('');
   const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
   const [syncFeedback, setSyncFeedback] = useState<{
     tone: 'success' | 'error';
@@ -263,6 +266,32 @@ export function SettingsTab({
     }
   };
 
+  const handleImportCookie = async (): Promise<void> => {
+    if (!onImportKickCookie) return;
+    const trimmed = cookieDraft.trim();
+    if (!trimmed) {
+      setSettingsError('Please paste your kick_session cookie value first.');
+      return;
+    }
+    setBusy(true);
+    setSettingsError(null);
+    setSyncFeedback(null);
+    try {
+      const res = await onImportKickCookie(trimmed);
+      if (!res.ok) {
+        setSettingsError(res.error);
+      } else {
+        setCookieDraft('');
+        setSyncFeedback({
+          tone: 'success',
+          message: 'Cookie imported successfully! Kick worker reloaded with your session.',
+        });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="kd-stack">
       {settingsError && <div className="kd-alert">{settingsError}</div>}
@@ -363,6 +392,36 @@ export function SettingsTab({
             >
               Log Out / Clear Session
             </button>
+          </div>
+        </div>
+
+        <div style={{ borderTop: `1px solid ${KICK_THEME.border}`, paddingTop: '12px', marginTop: '12px' }}>
+          <div style={{ marginBottom: '8px' }}>
+            <h3 className="kd-section-title" style={{ fontSize: '13px', marginBottom: '3px' }}>
+              Manual Cookie Import (Opera GX / Chrome)
+            </h3>
+            <p className="kd-muted kd-subtext">
+              If Google OAuth or Passkey is blocked, paste your <code>kick_session</code> cookie or full Cookie header from Opera GX to authenticate instantly.
+            </p>
+          </div>
+          <div className="kd-stack" style={{ gap: '8px' }}>
+            <textarea
+              className="kd-input kd-mono"
+              rows={2}
+              placeholder="Paste kick_session value (e.g. eyJpdiI6...) or full Cookie header from Opera GX"
+              value={cookieDraft}
+              onChange={(e) => setCookieDraft(e.target.value)}
+            />
+            <div className="kd-row" style={{ justifyContent: 'flex-end', gap: '8px' }}>
+              <button
+                type="button"
+                className="kd-btn kd-btn-primary"
+                disabled={busy || !cookieDraft.trim()}
+                onClick={() => void handleImportCookie()}
+              >
+                Import Cookie
+              </button>
+            </div>
           </div>
         </div>
       </section>

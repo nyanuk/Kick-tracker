@@ -59,6 +59,7 @@ export interface DesktopKeeperActions {
   notify(key: string, title: string, message: string): Promise<void>;
   setKickWindowVisible?(visible: boolean): Promise<void>;
   clearSessionStorage?(): Promise<void>;
+  importKickCookie?(rawCookie: string): Promise<void>;
   getWorkerMemoryMb?(): Promise<number | null>;
   syncKeeperConfig?(keeperConfig: Pick<AppState['keeperConfig'], 'enabled' | 'ecoMode160p'>): void;
 }
@@ -1605,6 +1606,19 @@ export function createDesktopKeeperEngine(
             };
             const saved = await persistIfChanged(state, nextState);
             return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
+          }
+
+          case 'IMPORT_KICK_COOKIE': {
+            const trimmed = action.cookieValue.trim();
+            if (!trimmed) {
+              return {
+                ok: false,
+                error: 'Cookie value cannot be empty.',
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            await actions.importKickCookie?.(trimmed);
+            return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
           }
         }
       });

@@ -487,6 +487,9 @@ export function DashboardApp({
             status={status}
             onOpenKickWindow={() => dispatch({ type: 'TOGGLE_KICK_WINDOW', visible: true })}
             onClearKickSession={() => dispatch({ type: 'CLEAR_KICK_SESSION' })}
+            onImportKickCookie={(cookieValue) =>
+              dispatch({ type: 'IMPORT_KICK_COOKIE', cookieValue })
+            }
             onUpdateUiPrefs={(patch) => dispatch({ type: 'UPDATE_UI_PREFS', patch })}
             onUpdateStreakResetHour={(resetHourLocal) =>
               dispatch({ type: 'UPDATE_STREAK_PREFS', resetHourLocal })

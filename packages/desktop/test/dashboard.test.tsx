@@ -628,6 +628,8 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(html).toContain('Open Kick Login Window');
     expect(html).toContain('Log Out / Clear Session');
     expect(html).toContain('Google &amp; Apple popup sign-in supported');
+    expect(html).toContain('Manual Cookie Import (Opera GX / Chrome)');
+    expect(html).toContain('Import Cookie');
   });
 
   it('SettingsTab shows Not Logged In when profileProgress is null', () => {

@@ -114,6 +114,52 @@ export function isAllowedOAuthPopupUrl(rawUrl: string): boolean {
   );
 }
 
+export interface ParsedKickCookie {
+  name: string;
+  value: string;
+}
+
+/**
+ * Parses user-provided cookie input from Opera GX / Chrome.
+ * Accepts either:
+ * - A raw token (e.g., 'eyJ...'), treated as kick_session.
+ * - Single 'name=value' cookie.
+ * - Semicolon-delimited Cookie header string (e.g. 'kick_session=abc; cf_clearance=xyz').
+ */
+export function parseKickCookieInput(rawInput: string): ParsedKickCookie[] {
+  const trimmed = rawInput.trim();
+  const cleanedOfPunctuation = trimmed.replace(/[\s;]/g, '');
+  if (!cleanedOfPunctuation) {
+    return [];
+  }
+
+  // Check if it's formatted as one or more 'name=value' cookie assignments
+  const hasCookieAssignment =
+    trimmed.includes(';') || /^[a-zA-Z0-9_.-]+\s*=\s*.+$/.test(trimmed);
+
+  if (hasCookieAssignment) {
+    const pairs: ParsedKickCookie[] = [];
+    const segments = trimmed.split(';');
+    for (const segment of segments) {
+      const clean = segment.trim();
+      if (!clean) continue;
+      const eqIndex = clean.indexOf('=');
+      if (eqIndex <= 0) continue;
+      const name = clean.slice(0, eqIndex).trim();
+      const value = clean.slice(eqIndex + 1).trim();
+      if (name && value) {
+        pairs.push({ name, value });
+      }
+    }
+    if (pairs.length > 0) {
+      return pairs;
+    }
+  }
+
+  // Otherwise, user pasted a raw session token (e.g. base64 'eyJ...' or hash)
+  return [{ name: 'kick_session', value: trimmed }];
+}
+
 /**
  * Determine whether a navigation URL inside the Kick worker window is allowed.
  * Permits only `about:blank`, `https://*.kick.com`, and known auth/CAPTCHA challenge domains.
@@ -671,6 +717,36 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
         await workerWindow.loadURL(DEFAULT_KICK_URL);
         applyEnforcement();
       }
+    },
+
+    async importKickCookie(rawCookie: string): Promise<void> {
+      const parsed = parseKickCookieInput(rawCookie);
+      if (parsed.length === 0) {
+        return;
+      }
+      const kickSession = getSessionImpl();
+      if (kickSession.cookies && typeof kickSession.cookies.set === 'function') {
+        const oneYearFromNow = Math.floor(Date.now() / 1000) + 365 * 24 * 3600;
+        for (const cookie of parsed) {
+          await kickSession.cookies.set({
+            url: 'https://kick.com',
+            name: cookie.name,
+            value: cookie.value,
+            domain: '.kick.com',
+            path: '/',
+            secure: true,
+            httpOnly:
+              cookie.name.toLowerCase().includes('session') ||
+              cookie.name.toLowerCase().includes('token'),
+            expirationDate: oneYearFromNow,
+          });
+        }
+      }
+      currentUrl = DEFAULT_KICK_URL;
+      const win = ensureWorkerWindow();
+      applyEnforcement();
+      await win.loadURL(DEFAULT_KICK_URL);
+      applyEnforcement();
     },
 
     async setKickWindowVisible(visible: boolean): Promise<void> {

@@ -11,6 +11,7 @@ import {
   isAllowedKickNavigationUrl,
   isAllowedOAuthPopupUrl,
   sanitizeBrowserUserAgent,
+  parseKickCookieInput,
   type WorkerManagedWindow,
   type WorkerWindowLike,
 } from '../src/main/kickWorker.js';
@@ -739,5 +740,35 @@ describe('createKickWorkerManager', () => {
       url: 'https://evil.example.com/login',
     });
     expect(evilDecision.action).toBe('deny');
+  });
+
+  describe('parseKickCookieInput', () => {
+    it('parses raw token as kick_session', () => {
+      const res = parseKickCookieInput('eyJpdiI6Inh5eiIsInZhbHVlIjoiMTIzIn0=');
+      expect(res).toEqual([
+        { name: 'kick_session', value: 'eyJpdiI6Inh5eiIsInZhbHVlIjoiMTIzIn0=' },
+      ]);
+    });
+
+    it('parses name=value single cookie', () => {
+      const res = parseKickCookieInput('kick_session=abc123xyz;');
+      expect(res).toEqual([{ name: 'kick_session', value: 'abc123xyz' }]);
+    });
+
+    it('parses multiple cookies from header string', () => {
+      const res = parseKickCookieInput(
+        'kick_session=sess123; cf_clearance=cf456; __cf_bm=bm789;',
+      );
+      expect(res).toEqual([
+        { name: 'kick_session', value: 'sess123' },
+        { name: 'cf_clearance', value: 'cf456' },
+        { name: '__cf_bm', value: 'bm789' },
+      ]);
+    });
+
+    it('returns empty array on blank input', () => {
+      expect(parseKickCookieInput('')).toEqual([]);
+      expect(parseKickCookieInput('   ;  ; ')).toEqual([]);
+    });
   });
 });
