@@ -1709,7 +1709,20 @@ export function createDesktopKeeperEngine(
                 snapshot: buildSnapshot(state, desktopConfig),
               };
             }
-            return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
+
+            let savedState = state;
+            if (state.keeperRuntime.playbackState === 'auth_blocked') {
+              resetWatchdogTrackers();
+              savedState = await persistIfChanged(state, {
+                ...state,
+                keeperRuntime: {
+                  ...state.keeperRuntime,
+                  playbackState: 'idle',
+                  consecutiveReloads: 0,
+                },
+              });
+            }
+            return { ok: true, snapshot: buildSnapshot(savedState, desktopConfig) };
           }
 
           case 'SCAN_FALLBACK_CATEGORY': {

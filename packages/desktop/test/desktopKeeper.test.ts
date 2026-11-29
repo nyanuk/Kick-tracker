@@ -1518,10 +1518,27 @@ describe('desktopKeeperEngine', () => {
     // Valid cookie invokes importKickCookie
     const validResult = await engine.dispatchAction({
       type: 'IMPORT_KICK_COOKIE',
-      cookieValue: 'kick_session=opera_session_12345',
+      cookieValue: 'session_token=123456%7Copera_session',
     });
     expect(validResult.ok).toBe(true);
-    expect(mock.importedCookies).toEqual(['kick_session=opera_session_12345']);
+    expect(mock.importedCookies).toEqual(['session_token=123456%7Copera_session']);
+
+    // Clears auth_blocked back to idle on successful cookie import
+    await store.updateAppState((s) => ({
+      ...s,
+      keeperRuntime: {
+        ...s.keeperRuntime,
+        playbackState: 'auth_blocked',
+        consecutiveReloads: 3,
+      },
+    }));
+    const clearedAuthRes = await engine.dispatchAction({
+      type: 'IMPORT_KICK_COOKIE',
+      cookieValue: 'session_token=123456%7Crenewed',
+    });
+    expect(clearedAuthRes.ok).toBe(true);
+    expect(clearedAuthRes.snapshot.appState.keeperRuntime.playbackState).toBe('idle');
+    expect(clearedAuthRes.snapshot.appState.keeperRuntime.consecutiveReloads).toBe(0);
   });
 
   it('restores saved cookie summary on reconcileStartup and clears it on CLEAR_KICK_SESSION', async () => {

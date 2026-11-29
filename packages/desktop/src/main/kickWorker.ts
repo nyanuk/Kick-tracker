@@ -205,12 +205,34 @@ export function parseKickCookieInput(rawInput: string): ParsedKickCookie[] {
     }
   }
 
-  // Otherwise, user pasted a raw session token (e.g. base64 'eyJ...' or hash)
-  return [{ name: 'kick_session', value: stripMatchingQuotes(withoutHeader) }];
+  // Otherwise, user pasted a raw token value (Laravel kick_session starts with eyJpdiI6; Sanctum session_token is the default)
+  const rawToken = stripMatchingQuotes(withoutHeader);
+  const cookieName = rawToken.startsWith('eyJpdiI6') ? 'kick_session' : 'session_token';
+  return [{ name: cookieName, value: rawToken }];
 }
 
 const SESSION_COOKIE_NAME_RE =
-  /^(?:kick_session|session_token|remember_web(?:_[a-z0-9]+)?|__Host-(?:kick_)?session(?:_token)?)$/i;
+  /^(?:session_token|remember_web(?:_[a-z0-9]+)?|__Host-session_token)$/i;
+
+/**
+ * Determine the correct HttpOnly flag for Kick cookies.
+ * Kick's frontend JS reads `session_token` and `XSRF-TOKEN` via `document.cookie`,
+ * so forcing HttpOnly on those breaks login even when the cookie is present.
+ */
+export function resolveCookieHttpOnly(name: string, explicitHttpOnly?: boolean): boolean {
+  const lower = name.trim().toLowerCase();
+  if (lower === 'session_token' || lower === 'xsrf-token') {
+    return false;
+  }
+  if (typeof explicitHttpOnly === 'boolean') {
+    return explicitHttpOnly;
+  }
+  return (
+    lower === 'kick_session' ||
+    lower.startsWith('remember_web') ||
+    lower.startsWith('__host-')
+  );
+}
 
 /**
  * Determine whether a cookie name represents an authenticated Kick session token.
@@ -802,11 +824,7 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     const oneYearFromNow = nowSec + 365 * 24 * 3600;
     for (const cookie of cookies) {
       const isHostPrefixed = cookie.name.startsWith('__Host-');
-      const isHttpOnly =
-        typeof cookie.httpOnly === 'boolean'
-          ? cookie.httpOnly
-          : cookie.name.toLowerCase().includes('session') ||
-            cookie.name.toLowerCase().includes('token');
+      const isHttpOnly = resolveCookieHttpOnly(cookie.name, cookie.httpOnly);
       const expirationDate =
         typeof cookie.expirationDate === 'number' && cookie.expirationDate > nowSec + 60
           ? cookie.expirationDate
@@ -1256,9 +1274,7 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
           ...(isHostPrefixed ? {} : { domain: '.kick.com' }),
           path: '/',
           secure: true,
-          httpOnly:
-            cookie.name.toLowerCase().includes('session') ||
-            cookie.name.toLowerCase().includes('token'),
+          httpOnly: resolveCookieHttpOnly(cookie.name),
           expirationDate: oneYearFromNow,
         };
       });

@@ -209,6 +209,12 @@ if (!gotSingleInstanceLock) {
       } else if (action.type === 'KEEPER_START' && result.ok) {
         void runPollTick().catch(() => {});
       } else if (
+        action.type === 'IMPORT_KICK_COOKIE' &&
+        result.ok &&
+        result.snapshot.appState.keeperConfig.enabled
+      ) {
+        void runPollTick().catch(() => {});
+      } else if (
         action.type === 'KEEPER_UPDATE_CONFIG' &&
         result.ok &&
         result.snapshot.appState.keeperConfig.enabled &&

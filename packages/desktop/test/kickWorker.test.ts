@@ -13,6 +13,7 @@ import {
   isAllowedKickNavigationUrl,
   isAllowedOAuthPopupUrl,
   sanitizeBrowserUserAgent,
+  summarizeCookies,
   parseKickCookieInput,
   type WorkerManagedWindow,
   type WorkerWindowLike,
@@ -909,10 +910,15 @@ describe('createKickWorkerManager', () => {
   });
 
   describe('parseKickCookieInput', () => {
-    it('parses raw token as kick_session', () => {
-      const res = parseKickCookieInput('eyJpdiI6Inh5eiIsInZhbHVlIjoiMTIzIn0=');
-      expect(res).toEqual([
+    it('parses Laravel eyJpdiI6 raw tokens as kick_session and Sanctum/other raw tokens as session_token', () => {
+      const resKickSession = parseKickCookieInput('eyJpdiI6Inh5eiIsInZhbHVlIjoiMTIzIn0=');
+      expect(resKickSession).toEqual([
         { name: 'kick_session', value: 'eyJpdiI6Inh5eiIsInZhbHVlIjoiMTIzIn0=' },
+      ]);
+
+      const resSessionToken = parseKickCookieInput('123456%7Cabcdeftoken');
+      expect(resSessionToken).toEqual([
+        { name: 'session_token', value: '123456%7Cabcdeftoken' },
       ]);
     });
 
@@ -991,7 +997,43 @@ describe('createKickWorkerManager', () => {
       expect(onCookiesChanged).toHaveBeenCalledWith({
         hasSavedSessionCookie: true,
         savedCookieCount: 2,
-        savedCookieNames: ['kick_session', '__Host-session_token'],
+        savedCookieNames: ['__Host-session_token', 'kick_session'],
+      });
+    });
+
+    it('sets httpOnly=false on session_token and XSRF-TOKEN while keeping kick_session httpOnly=true, and requires session_token for hasSavedSessionCookie', async () => {
+      expect(summarizeCookies([{ name: 'kick_session', value: 'guest' }]).hasSavedSessionCookie).toBe(
+        false,
+      );
+      expect(
+        summarizeCookies([{ name: 'session_token', value: '123%7Cabc' }]).hasSavedSessionCookie,
+      ).toBe(true);
+
+      const harness = createSessionAndVaultHarness();
+      const onCookiesChanged = vi.fn();
+      const manager = createKickWorkerManager({
+        preloadPath: 'kickPreload.cjs',
+        initialConfig: createDefaultDesktopConfig(),
+        notify: async () => {},
+        isAppQuitting: () => false,
+        createWindow: harness.createWindow,
+        getSession: harness.getSession,
+        cookieVault: harness.cookieVault,
+        onCookiesChanged,
+        retryDelayMs: 0,
+      });
+
+      const res = await manager.actions.importKickCookie?.(
+        'session_token=123456%7Cabc; XSRF-TOKEN=xsrf123; kick_session=eyJpdiI6abc',
+      );
+      expect(res?.loadError).toBeUndefined();
+      expect(harness.storedCookies.find((c) => c.name === 'session_token')?.httpOnly).toBe(false);
+      expect(harness.storedCookies.find((c) => c.name === 'XSRF-TOKEN')?.httpOnly).toBe(false);
+      expect(harness.storedCookies.find((c) => c.name === 'kick_session')?.httpOnly).toBe(true);
+      expect(onCookiesChanged).toHaveBeenCalledWith({
+        hasSavedSessionCookie: true,
+        savedCookieCount: 3,
+        savedCookieNames: ['session_token', 'XSRF-TOKEN', 'kick_session'],
       });
     });
 
@@ -999,7 +1041,7 @@ describe('createKickWorkerManager', () => {
       const harness = createSessionAndVaultHarness();
       harness.setVaultCookies([
         {
-          name: 'kick_session',
+          name: 'session_token',
           value: 'restored-secret',
           domain: '.kick.com',
           path: '/',
@@ -1030,12 +1072,13 @@ describe('createKickWorkerManager', () => {
       expect(summary).toEqual({
         hasSavedSessionCookie: true,
         savedCookieCount: 2,
-        savedCookieNames: ['kick_session', 'XSRF-TOKEN'],
+        savedCookieNames: ['session_token', 'XSRF-TOKEN'],
       });
       expect(harness.storedCookies).toHaveLength(2);
-      expect(harness.storedCookies.find((c) => c.name === 'kick_session')?.value).toBe(
-        'restored-secret',
-      );
+      const restoredToken = harness.storedCookies.find((c) => c.name === 'session_token');
+      expect(restoredToken?.value).toBe('restored-secret');
+      // Self-heals legacy vaulted session_token that was stored with httpOnly: true
+      expect(restoredToken?.httpOnly).toBe(false);
       expect(harness.getFlushStoreCount()).toBeGreaterThanOrEqual(1);
     });
 
@@ -1043,12 +1086,12 @@ describe('createKickWorkerManager', () => {
       const harness = createSessionAndVaultHarness();
       await harness.getSession().cookies!.set({
         url: 'https://kick.com',
-        name: 'kick_session',
+        name: 'session_token',
         value: 'already-in-partition',
         domain: '.kick.com',
         path: '/',
         secure: true,
-        httpOnly: true,
+        httpOnly: false,
       });
 
       const manager = createKickWorkerManager({
@@ -1064,7 +1107,7 @@ describe('createKickWorkerManager', () => {
 
       const summary = await manager.actions.restoreSavedCookies?.();
       expect(summary?.hasSavedSessionCookie).toBe(true);
-      expect(harness.getVaultCookies().map((c) => c.name)).toContain('kick_session');
+      expect(harness.getVaultCookies().map((c) => c.name)).toContain('session_token');
     });
 
     it('retries once after clearCache (never clearStorageData) on ERR_FAILED (-2) and handles persistent load failures without throwing', async () => {

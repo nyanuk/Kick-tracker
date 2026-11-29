@@ -437,10 +437,13 @@ export function SettingsTab({
               Manual Cookie Import (Opera GX / Chrome)
             </h3>
             <p className="kd-muted kd-subtext">
-              If Google OAuth or Passkey is blocked, paste your <code>kick_session</code> cookie or full Cookie header from Opera GX to authenticate instantly.
+              If Google or Apple sign-in is blocked, open Kick.com in Opera GX/Chrome (logged in) → press{' '}
+              <code>F12</code> → <strong>Application</strong> → <strong>Cookies</strong> →{' '}
+              <code>https://kick.com</code> → copy the <code>session_token</code> value (not{' '}
+              <code>kick_session</code>) or full <code>Cookie</code> header and paste it below.
             </p>
           </div>
-          {status?.hasSavedSessionCookie && (
+          {status?.hasSavedSessionCookie ? (
             <div
               className="kd-alert"
               style={{
@@ -458,12 +461,26 @@ export function SettingsTab({
                 : ''}{' '}
               — Saved securely on this PC and restored automatically on startup. Only paste a new cookie if your Kick session expires.
             </div>
-          )}
+          ) : (status?.savedCookieCount ?? 0) > 0 ? (
+            <div
+              className="kd-alert"
+              style={{
+                background: 'rgba(245, 158, 11, 0.08)',
+                borderColor: 'rgba(245, 158, 11, 0.3)',
+                color: '#FBBF24',
+                marginBottom: '8px',
+                fontSize: '12px',
+              }}
+            >
+              Only guest cookies are saved ({(status?.savedCookieNames ?? []).slice(0, 3).join(', ')}) — paste your{' '}
+              <code>session_token</code> cookie from Opera GX/Chrome to stay logged in.
+            </div>
+          ) : null}
           <div className="kd-stack" style={{ gap: '8px' }}>
             <textarea
               className="kd-input kd-mono"
               rows={2}
-              placeholder="Paste kick_session value (e.g. eyJpdiI6...) or full Cookie header from Opera GX"
+              placeholder="Paste session_token value (e.g. 123456%7C...) or full Cookie header from Opera GX"
               value={cookieDraft}
               onChange={(e) => setCookieDraft(e.target.value)}
             />
