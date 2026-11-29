@@ -46,6 +46,7 @@ const WATCHDOG_INTERVAL_MS = 60_000;
 
 app.setName('KickTracker');
 app.commandLine.appendSwitch('disable-quic');
+app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.kicktracker.desktop');
 }
@@ -86,6 +87,16 @@ if (!gotSingleInstanceLock) {
 
   void app.whenReady().then(async () => {
     const dataDir = app.getPath('userData');
+    const workerLogPath = path.join(dataDir, 'worker-net.log');
+    const appendWorkerLog = (line: string): void => {
+      const entry = `[${new Date().toISOString()}] ${line}\n`;
+      void fs.appendFile(workerLogPath, entry, 'utf8').catch(() => {});
+    };
+    app.on('child-process-gone', (_e, details) => {
+      appendWorkerLog(
+        `child-process-gone: type=${details.type} reason=${details.reason} exitCode=${details.exitCode}`,
+      );
+    });
     const store = createFileStore(dataDir);
     const cookieVault = createCookieVault(dataDir, safeStorage);
     const initialConfig = await store.loadDesktopConfig();
@@ -115,6 +126,7 @@ if (!gotSingleInstanceLock) {
       preloadPath: kickPreloadPath,
       initialConfig,
       cookieVault,
+      logDiagnostic: appendWorkerLog,
       onCookiesChanged: (summary) => {
         if (!engineRef) return;
         void engineRef

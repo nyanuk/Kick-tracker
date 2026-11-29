@@ -92,7 +92,9 @@ export function sanitizeBrowserUserAgent(rawUserAgent: string): string {
   }
   return rawUserAgent
     .replace(/Electron\/\S+\s?/g, '')
-    .replace(/KickTracker\/\S+\s?/g, '')
+    .replace(/@kick-tracker\/desktop\/\S+\s?/gi, '')
+    .replace(/Kick\s*Tracker\/\S+\s?/gi, '')
+    .replace(/\s{2,}/g, ' ')
     .trim();
 }
 
@@ -517,6 +519,7 @@ export interface KickWorkerManagerOptions {
   getSession?: () => ResourceFilterSession;
   cookieVault?: KickCookieVault;
   onCookiesChanged?: (summary: SavedCookieSummary) => void;
+  logDiagnostic?: (line: string) => void;
   retryDelayMs?: number;
 }
 
@@ -659,6 +662,10 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
   let lastLoadFailed = false;
   let suppressingCookieMirror = false;
   let cookieSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastMainFrameNetError: string | null = null;
+  let lastMainFrameStatus: string | null = null;
+  let lastDidFailLoad: string | null = null;
+  let lastRenderGone: string | null = null;
 
   const retryDelay = options.retryDelayMs ?? DEFAULT_LOAD_RETRY_DELAY_MS;
   const createWindowImpl =
@@ -750,6 +757,15 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     }
   }
 
+  function buildMainFrameDiagnosticSuffix(): string {
+    const parts: string[] = [];
+    if (lastMainFrameNetError) parts.push(`net=${lastMainFrameNetError}`);
+    if (lastMainFrameStatus) parts.push(`status=${lastMainFrameStatus}`);
+    if (lastDidFailLoad) parts.push(`fail=${lastDidFailLoad}`);
+    if (lastRenderGone) parts.push(`gone=${lastRenderGone}`);
+    return parts.join('; ');
+  }
+
   async function safeLoadUrl(
     win: WorkerManagedWindow,
     url: string,
@@ -758,6 +774,11 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     if (win.isDestroyed() || win.webContents.isDestroyed()) {
       return { ok: false, error: 'Worker window was destroyed before navigation.' };
     }
+    lastMainFrameNetError = null;
+    lastMainFrameStatus = null;
+    lastDidFailLoad = null;
+    lastRenderGone = null;
+
     try {
       await win.loadURL(url);
       lastLoadFailed = false;
@@ -770,9 +791,14 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
       await delayMs(retryDelay);
       if (win.isDestroyed() || win.webContents.isDestroyed()) {
         lastLoadFailed = true;
-        return { ok: false, error: formatErrorMessage(firstErr) };
+        const suffix = buildMainFrameDiagnosticSuffix();
+        const baseMsg = formatErrorMessage(firstErr);
+        return { ok: false, error: suffix ? `${baseMsg} [${suffix}]` : baseMsg };
       }
       await kickSession.clearCache?.().catch(() => {});
+      await kickSession
+        .clearStorageData?.({ storages: ['serviceworkers', 'cachestorage', 'shadercache'] })
+        .catch(() => {});
       try {
         await win.loadURL(url);
         lastLoadFailed = false;
@@ -783,7 +809,13 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
           return { ok: true };
         }
         lastLoadFailed = true;
-        return { ok: false, error: formatErrorMessage(retryErr) };
+        const baseMsg = formatErrorMessage(retryErr);
+        const suffix = buildMainFrameDiagnosticSuffix();
+        const ua = kickSession.getUserAgent?.() ?? '';
+        options.logDiagnostic?.(
+          `safeLoadUrl failed: url=${url} err=${baseMsg}${suffix ? ` [${suffix}]` : ''} ua=${ua}`,
+        );
+        return { ok: false, error: suffix ? `${baseMsg} [${suffix}]` : baseMsg };
       }
     }
   }
@@ -793,7 +825,7 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     filterInstalled = true;
     const kickSession = getSessionImpl();
 
-    // Sanitize user agent on session so Google OAuth does not block with disallowed_useragent
+    // Sanitize user agent on session so Google OAuth and Cloudflare do not block Electron tokens
     if (
       typeof kickSession.getUserAgent === 'function' &&
       typeof kickSession.setUserAgent === 'function'
@@ -808,6 +840,19 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
       config,
       isKickWindowVisible: isVisible,
     }));
+
+    kickSession.webRequest.onHeadersReceived?.((details, callback) => {
+      if (details.resourceType === 'mainFrame') {
+        lastMainFrameStatus = String(details.statusCode ?? details.statusLine ?? '');
+      }
+      callback({ cancel: false });
+    });
+
+    kickSession.webRequest.onErrorOccurred?.((details) => {
+      if (details.resourceType === 'mainFrame') {
+        lastMainFrameNetError = details.error;
+      }
+    });
 
     kickSession.cookies?.on?.(
       'changed',
@@ -935,6 +980,17 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
           }
         });
       }
+    });
+
+    win.webContents.on('did-fail-load', (_e: unknown, code: number, desc: string, url: string, isMainFrame: boolean) => {
+      if (isMainFrame !== false) {
+        lastDidFailLoad = `${desc || 'ERR'} (${code}) @ ${url}`;
+      }
+    });
+
+    win.webContents.on('render-process-gone', (_e: unknown, details: { reason?: string; exitCode?: number }) => {
+      lastRenderGone = `${details?.reason ?? 'unknown'} (${details?.exitCode ?? '?'})`;
+      options.logDiagnostic?.(`render-process-gone: ${lastRenderGone}`);
     });
 
     win.webContents.on('dom-ready', () => {

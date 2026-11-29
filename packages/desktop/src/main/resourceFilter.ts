@@ -38,10 +38,30 @@ export interface ResourceFilterSession {
         callback: (response: { cancel?: boolean }) => void,
       ) => void,
     ) => void;
+    onHeadersReceived?: (
+      listener: (
+        details: { url: string; resourceType: string; statusCode?: number; statusLine?: string },
+        callback: (response: { cancel?: boolean }) => void,
+      ) => void,
+    ) => void;
+    onErrorOccurred?: (
+      listener: (details: { url: string; resourceType: string; error: string }) => void,
+    ) => void;
   };
   getUserAgent?: () => string;
   setUserAgent?: (userAgent: string) => void;
-  clearStorageData?: () => Promise<void>;
+  clearStorageData?: (options?: {
+    origin?: string;
+    storages?: Array<
+      | 'cookies'
+      | 'filesystem'
+      | 'indexdb'
+      | 'localstorage'
+      | 'shadercache'
+      | 'serviceworkers'
+      | 'cachestorage'
+    >;
+  }) => Promise<void>;
   clearCache?: () => Promise<void>;
   cookies?: {
     set: (details: {

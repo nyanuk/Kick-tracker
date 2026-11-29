@@ -222,6 +222,18 @@ describe('sanitizeBrowserUserAgent and isAllowedOAuthPopupUrl', () => {
     expect(cleanUa).toBe(
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.6723.137 Safari/537.36',
     );
+
+    const packagedScopedUa =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) @kick-tracker/desktop/0.1.0 Chrome/156.0.8078.109 Electron/45.5.0 Safari/537.36';
+    expect(sanitizeBrowserUserAgent(packagedScopedUa)).toBe(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.8078.109 Safari/537.36',
+    );
+
+    const packagedSpacedUa =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Kick Tracker/0.1.0 Chrome/156.0.8078.109 Electron/45.5.0 Safari/537.36';
+    expect(sanitizeBrowserUserAgent(packagedSpacedUa)).toBe(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.8078.109 Safari/537.36',
+    );
   });
 
   it('identifies permitted OAuth popup URLs for Google, Apple, and Kick login', () => {
@@ -479,17 +491,39 @@ describe('createKickWorkerManager', () => {
     let flushStoreCount = 0;
     let clearCacheCount = 0;
     let clearStorageDataCount = 0;
+    const clearStorageCalls: Array<unknown> = [];
     let cookieChangeListeners: Array<(...args: any[]) => void> = [];
+    let headersReceivedListener:
+      | ((
+          details: { url: string; resourceType: string; statusCode?: number; statusLine?: string },
+          cb: (res: { cancel?: boolean }) => void,
+        ) => void)
+      | null = null;
+    let errorOccurredListener:
+      | ((details: { url: string; resourceType: string; error: string }) => void)
+      | null = null;
     const loadResultsQueue: Array<Error | 'ok'> = [];
 
     const sessionWithCookies: ResourceFilterSession = {
       ...base.getSession(),
+      webRequest: {
+        ...base.getSession().webRequest,
+        onHeadersReceived: (listener) => {
+          headersReceivedListener = listener;
+        },
+        onErrorOccurred: (listener) => {
+          errorOccurredListener = listener;
+        },
+      },
       clearCache: async () => {
         clearCacheCount += 1;
       },
-      clearStorageData: async () => {
+      clearStorageData: async (opts) => {
         clearStorageDataCount += 1;
-        storedCookies.length = 0;
+        clearStorageCalls.push(opts ?? null);
+        if (!opts || !opts.storages || opts.storages.includes('cookies')) {
+          storedCookies.length = 0;
+        }
       },
       cookies: {
         set: async (details) => {
@@ -575,6 +609,15 @@ describe('createKickWorkerManager', () => {
       getFlushStoreCount: () => flushStoreCount,
       getClearCacheCount: () => clearCacheCount,
       getClearStorageDataCount: () => clearStorageDataCount,
+      getClearStorageCalls: () => clearStorageCalls,
+      emitHeadersReceived: (details: {
+        url: string;
+        resourceType: string;
+        statusCode?: number;
+        statusLine?: string;
+      }) => headersReceivedListener?.(details, () => {}),
+      emitErrorOccurred: (details: { url: string; resourceType: string; error: string }) =>
+        errorOccurredListener?.(details),
       queueLoadResult: (res: Error | 'ok') => loadResultsQueue.push(res),
       cookieVault,
       setVaultCookies: (c: typeof vaultCookies) => {
@@ -1044,31 +1087,58 @@ describe('createKickWorkerManager', () => {
         retryDelayMs: 0,
       });
 
-      // 1. First load fails with ERR_FAILED (-2), retry succeeds
+      // 1. First load fails with ERR_FAILED (-2), retry succeeds cleanly with scoped SW/cache clear only (preserving cookies)
       harness.queueLoadResult(errFailed1);
       harness.queueLoadResult('ok');
       const importRes = await manager.actions.importKickCookie?.('eyJpdiI6InRlc3QifQ==');
       expect(importRes?.loadError).toBeUndefined();
       expect(harness.getClearCacheCount()).toBe(1);
-      expect(harness.getClearStorageDataCount()).toBe(0);
+      expect(harness.getClearStorageCalls()).toEqual([
+        { storages: ['serviceworkers', 'cachestorage', 'shadercache'] },
+      ]);
+      expect(harness.storedCookies).toHaveLength(1);
       expect(harness.getVaultCookies()).toHaveLength(1);
 
-      // 2. Both initial + retry fail with ERR_FAILED (-2) when showing window -> returns loadError instead of throwing
+      // 2. Both initial + retry fail with ERR_FAILED (-2) -> captures main-frame network diagnostics & logs safely
       const freshHarness = createSessionAndVaultHarness();
+      const diagLogs: string[] = [];
       const freshManager = createKickWorkerManager({
         preloadPath: 'kickPreload.cjs',
         initialConfig: createDefaultDesktopConfig(),
         notify: async () => {},
         isAppQuitting: () => false,
-        createWindow: freshHarness.createWindow,
+        createWindow: (opts) => {
+          const w = freshHarness.createWindow(opts);
+          const orig = w.loadURL.bind(w);
+          w.loadURL = async (url: string) => {
+            freshHarness.emitHeadersReceived({
+              url,
+              resourceType: 'mainFrame',
+              statusCode: 403,
+              statusLine: 'HTTP/1.1 403 Forbidden',
+            });
+            freshHarness.emitErrorOccurred({
+              url,
+              resourceType: 'mainFrame',
+              error: 'net::ERR_CONNECTION_RESET',
+            });
+            return orig(url);
+          };
+          return w;
+        },
         getSession: freshHarness.getSession,
         cookieVault: freshHarness.cookieVault,
+        logDiagnostic: (line) => diagLogs.push(line),
         retryDelayMs: 0,
       });
       freshHarness.queueLoadResult(errFailed1);
       freshHarness.queueLoadResult(errFailed2);
       const showRes = await freshManager.actions.setKickWindowVisible?.(true);
       expect(showRes?.loadError).toContain('ERR_FAILED');
+      expect(showRes?.loadError).toContain('net=net::ERR_CONNECTION_RESET');
+      expect(showRes?.loadError).toContain('status=403');
+      expect(diagLogs.length).toBeGreaterThanOrEqual(1);
+      expect(diagLogs[0]).toContain('net=net::ERR_CONNECTION_RESET');
       expect(freshHarness.createdWindows[0].showCount).toBe(1);
 
       // 3. ERR_ABORTED (-3) is treated as benign redirect / non-error
