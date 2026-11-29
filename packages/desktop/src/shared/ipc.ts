@@ -1,8 +1,10 @@
 import type {
+  AccountSyncSummary,
   AppState,
   ChannelLiveInfo,
   DropCampaignProgress,
   KeeperConfig,
+  KickChallengeStatus,
   RewardUnpackRecord,
   UiPrefs,
 } from '@kick-tracker/core';
@@ -33,6 +35,9 @@ export interface DesktopRuntimeStatus {
   dropsCampaigns: DropCampaignProgress[];
   activeDropCampaignId: string | null;
   dropsLastScannedAt: string | null;
+  kickChallenges: KickChallengeStatus[];
+  boxedRewardIds: string[];
+  accountSync: AccountSyncSummary | null;
 }
 
 export interface DesktopStateSnapshot {
@@ -64,7 +69,9 @@ export type DesktopRendererAction =
   | { type: 'CANCEL_BROWSER_LOGIN' }
   | { type: 'OPEN_EXTENSION_FOLDER' }
   | { type: 'SCAN_FALLBACK_CATEGORY'; category?: string }
-  | { type: 'SCAN_DROPS_NOW' };
+  | { type: 'SCAN_DROPS_NOW' }
+  | { type: 'SYNC_ACCOUNT_NOW' }
+  | { type: 'CLAIM_READY_NOW' };
 
 export const IPC_CHANNELS = {
   GET_SNAPSHOT: 'kick-desktop:get-snapshot',
@@ -116,5 +123,8 @@ export function createDefaultRuntimeStatus(): DesktopRuntimeStatus {
     dropsCampaigns: [],
     activeDropCampaignId: null,
     dropsLastScannedAt: null,
+    kickChallenges: [],
+    boxedRewardIds: [],
+    accountSync: null,
   };
 }

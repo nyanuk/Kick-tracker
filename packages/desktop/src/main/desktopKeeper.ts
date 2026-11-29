@@ -4,6 +4,7 @@ import {
   appendXpSample,
   buildRewardDedupeKey,
   computeStreakTimers,
+  extractClaimedDropRewards,
   isAutoClaimCutoffReached,
   importStateFromJson,
   parseDomProfileSnapshot,
@@ -14,12 +15,14 @@ import {
   sanitizeDebugPayload,
   selectNextDropCampaign,
   upsertRewardUnpack,
+  type AccountSyncSummary,
   type AppState,
   type ChannelLiveInfo,
   type DomProfileSnapshot,
   type DomRewardsModalSnapshot,
   type DropCampaignProgress,
   type HealthLogEntry,
+  type KickChallengeStatus,
   type ProfileProgress,
   type RewardUnpackRecord,
   type StreakState,
@@ -39,6 +42,11 @@ import {
 } from '../shared/ipc.js';
 import type { PersistedKickCookie } from './cookieVault.js';
 import type { DesktopFileStore } from './fileStore.js';
+import type {
+  AccountSyncPayload,
+  ChallengeClaimOutcome,
+  DropClaimOutcome,
+} from './kickWorker.js';
 import type { DesktopNotifier } from './notifier.js';
 
 const HEALTHY_RESET_DURATION_MS = 30_000;
@@ -77,6 +85,18 @@ export interface DesktopKeeperActions {
   getSavedCookieSummary?(): Promise<SavedCookieSummary>;
   scanCategoryChannels?(category: string): Promise<ChannelLiveInfo[]>;
   fetchDropsCampaigns?(): Promise<DropCampaignProgress[]>;
+  syncAccountAndInventory?(
+    currentCycleKey: string,
+    existingDropsCampaigns?: readonly DropCampaignProgress[],
+  ): Promise<AccountSyncPayload>;
+  claimChallenge?(
+    challenge: Pick<KickChallengeStatus, 'id' | 'name' | 'contributesToStreak'>,
+    cycleKey: string,
+  ): Promise<ChallengeClaimOutcome>;
+  unboxRewards?(
+    ids: readonly string[],
+  ): Promise<{ ok: boolean; status: number; authBlocked?: boolean }>;
+  claimDropReward?(campaignId: string, rewardId: string): Promise<DropClaimOutcome>;
   getWorkerMemoryMb?(): Promise<number | null>;
   syncKeeperConfig?(keeperConfig: Pick<AppState['keeperConfig'], 'enabled' | 'ecoMode160p'>): void;
 }
@@ -141,6 +161,7 @@ export interface DesktopKeeperEngine {
     campaigns: readonly DropCampaignProgress[],
     nowMs?: number,
   ): Promise<DesktopStateSnapshot>;
+  syncAccountAndInventory(nowMs?: number): Promise<DesktopStateSnapshot>;
   handleBrowserAuthCookies(
     cookies: readonly PersistedKickCookie[],
   ): Promise<{ ok: boolean; error?: string; snapshot: DesktopStateSnapshot }>;
@@ -513,6 +534,8 @@ export function createDesktopKeeperEngine(
   let watchdog: WorkerWatchdogState = createEmptyWatchdog();
   let activeLivestreamId: string | null = null;
   const stalledCooldownUntilMs = new Map<string, number>();
+  const attemptedChallengeIdsByCycle = new Map<string, Set<string>>();
+  const attemptedDropRewardKeys = new Set<string>();
   const stagnation: XpStagnationTracker = {
     playingSinceMs: null,
     lastXpMarker: null,
@@ -534,7 +557,376 @@ export function createDesktopKeeperEngine(
         eligibleChannelSlugs: [...c.eligibleChannelSlugs],
         rewards: c.rewards.map((r) => ({ ...r })),
       })),
+      kickChallenges: runtimeStatus.kickChallenges.map((c) => ({ ...c })),
+      boxedRewardIds: [...runtimeStatus.boxedRewardIds],
+      accountSync: runtimeStatus.accountSync ? { ...runtimeStatus.accountSync } : null,
     };
+  }
+
+  function applyAccountSyncResult(
+    state: AppState,
+    syncPayload: AccountSyncPayload,
+    nowMs: number,
+  ): { nextState: AppState; newlyImportedRewardsCount: number } {
+    const nowIso = new Date(nowMs).toISOString();
+    let nextState = state;
+
+    if (syncPayload.profileProgress) {
+      const { nextProfile, shouldAppendSample } = mergeProfileUpdate(
+        nextState.profileProgress,
+        syncPayload.profileProgress,
+      );
+      nextState = {
+        ...nextState,
+        profileProgress: nextProfile,
+      };
+      if (shouldAppendSample) {
+        nextState = appendUniqueXpSample(nextState, {
+          timestamp: nextProfile.updatedAt,
+          level: nextProfile.level,
+          totalXp: nextProfile.totalXp,
+          progressXp: nextProfile.progressXp,
+          xpToNextLevel: nextProfile.xpToNextLevel,
+          percentToNextLevel: nextProfile.percentToNextLevel,
+          source: 'api',
+          isDuplicateBoost: false,
+        });
+      }
+    } else if (
+      syncPayload.username &&
+      nextState.profileProgress &&
+      !nextState.profileProgress.username
+    ) {
+      nextState = {
+        ...nextState,
+        profileProgress: {
+          ...nextState.profileProgress,
+          username: syncPayload.username,
+        },
+      };
+    }
+
+    if (syncPayload.streakPatch) {
+      nextState = {
+        ...nextState,
+        streakState: mergeStreakUpdate(
+          nextState.streakState,
+          syncPayload.streakPatch,
+          nextState.uiPrefs.notifications.streakWarningHoursBeforeReset,
+          nowMs,
+        ),
+      };
+    }
+
+    const allIncomingRewards = [
+      ...syncPayload.inventoryRewards,
+      ...extractClaimedDropRewards(syncPayload.dropsCampaigns, nowIso),
+    ];
+    let rewardUnpacks = nextState.rewardUnpacks;
+    let streakState = nextState.streakState;
+    let newlyImportedRewardsCount = 0;
+
+    for (const reward of allIncomingRewards) {
+      const res = upsertRewardUnpack(rewardUnpacks, reward);
+      rewardUnpacks = res.records;
+      if (res.inserted) {
+        newlyImportedRewardsCount += 1;
+      }
+      if (reward.id.startsWith('kick-challenge:')) {
+        streakState = mergeRewardClaimState({ ...nextState, streakState }, reward, nowMs);
+      }
+    }
+
+    nextState = {
+      ...nextState,
+      rewardUnpacks,
+      streakState,
+    };
+
+    if (syncPayload.followedChannels.length > 0) {
+      const normalizedPriorities = normalizeSlugList(nextState.keeperConfig.priorityChannels);
+      const nextChannelStats = { ...nextState.channelStats };
+      const livePatch: Record<string, ChannelLiveInfo> = {};
+
+      for (const ch of syncPayload.followedChannels) {
+        const enriched: ChannelLiveInfo = { ...ch, isFollowed: true };
+        livePatch[ch.slug] = enriched;
+        if (!ch.isLive) continue;
+        const existing = nextChannelStats[ch.slug];
+        if (existing) {
+          nextChannelStats[ch.slug] = {
+            ...existing,
+            displayName: ch.displayName || existing.displayName,
+            lastSeenLiveAt: nowIso,
+          };
+        } else if (normalizedPriorities.includes(ch.slug)) {
+          nextChannelStats[ch.slug] = {
+            slug: ch.slug,
+            displayName: ch.displayName || ch.slug,
+            totalWatchSeconds: 0,
+            sessionsCount: 0,
+            lastWatchedAt: null,
+            lastSeenLiveAt: nowIso,
+            isPriority: true,
+          };
+        }
+      }
+
+      runtimeStatus.liveChannels = {
+        ...runtimeStatus.liveChannels,
+        ...livePatch,
+      };
+      nextState = {
+        ...nextState,
+        channelStats: nextChannelStats,
+      };
+    }
+
+    runtimeStatus.dropsCampaigns = [...syncPayload.dropsCampaigns];
+    runtimeStatus.dropsLastScannedAt = nowIso;
+    resolveActiveDropCampaign(nextState, nowMs);
+    runtimeStatus.kickChallenges = syncPayload.challenges.map((c) => ({ ...c }));
+    runtimeStatus.boxedRewardIds = [...syncPayload.boxedRewardIds];
+    const summary: AccountSyncSummary = {
+      ...syncPayload.summary,
+      newlyImportedRewardsCount,
+    };
+    runtimeStatus.accountSync = summary;
+
+    return { nextState, newlyImportedRewardsCount };
+  }
+
+  async function runAutoClaimPass(
+    state: AppState,
+    nowMs: number,
+    opts?: { forceManual?: boolean },
+  ): Promise<{ nextState: AppState; claimedCount: number; abortedError?: string }> {
+    const forceManual = opts?.forceManual === true;
+    if (state.keeperRuntime.playbackState === 'auth_blocked') {
+      return {
+        nextState: state,
+        claimedCount: 0,
+        abortedError: 'Blocked by Kick login or Cloudflare/security verification challenge.',
+      };
+    }
+
+    let nextState = state;
+    let claimedCount = 0;
+    const nowIso = new Date(nowMs).toISOString();
+    const timers = computeStreakTimers(
+      nextState.streakState,
+      nextState.uiPrefs.notifications.streakWarningHoursBeforeReset,
+      nowMs,
+    );
+    const currentCycleKey = timers.cycleKey;
+
+    const cutoffReached = isAutoClaimCutoffReached(
+      nextState.keeperConfig.autoClaimCutoffHourLocal,
+      nextState.streakState.resetHourLocal,
+      nowMs,
+    );
+    const shouldClaimCases = forceManual || (nextState.keeperConfig.autoClaimEnabled === true && cutoffReached);
+    const shouldClaimDrops = forceManual || nextState.keeperConfig.autoClaimDropsEnabled === true;
+
+    if (shouldClaimCases && actions.claimChallenge && runtimeStatus.kickChallenges.length > 0) {
+      for (const oldKey of attemptedChallengeIdsByCycle.keys()) {
+        if (oldKey !== currentCycleKey) {
+          attemptedChallengeIdsByCycle.delete(oldKey);
+        }
+      }
+      let attemptedSet = attemptedChallengeIdsByCycle.get(currentCycleKey);
+      if (!attemptedSet) {
+        attemptedSet = new Set<string>();
+        attemptedChallengeIdsByCycle.set(currentCycleKey, attemptedSet);
+      }
+
+      for (let i = 0; i < runtimeStatus.kickChallenges.length; i++) {
+        const ch = runtimeStatus.kickChallenges[i];
+        if (ch.status !== 'claimable') continue;
+        if (!forceManual && attemptedSet.has(ch.id)) continue;
+
+        attemptedSet.add(ch.id);
+        const outcome = await actions.claimChallenge(ch, currentCycleKey);
+
+        if (outcome.authBlocked) {
+          nextState = {
+            ...nextState,
+            keeperConfig: { ...nextState.keeperConfig, autoClaimEnabled: false },
+          };
+          nextState = addHealthEntry(
+            nextState,
+            'auto_claim_aborted',
+            nextState.keeperRuntime.activeChannelSlug,
+            `Auto-claim paused and disabled (${outcome.error ?? 'auth challenge'}).`,
+            nowMs,
+          );
+          if (nextState.uiPrefs.notifications.actionNeeded) {
+            await actions.notify(
+              `action-needed:autoclaim-api:${currentCycleKey}`,
+              'Action Needed',
+              'Kick rejected automatic case claim due to authentication/security verification.',
+            );
+          }
+          return { nextState, claimedCount, abortedError: outcome.error };
+        }
+
+        if (outcome.ok) {
+          claimedCount += 1;
+          runtimeStatus.kickChallenges[i] = { ...ch, status: 'claimed' };
+          if (ch.contributesToStreak || /\bdaily\b/i.test(ch.name)) {
+            nextState = {
+              ...nextState,
+              streakState: {
+                ...nextState.streakState,
+                dailyClaimedForCycleKey: currentCycleKey,
+                updatedAt: nowIso,
+              },
+            };
+          } else {
+            nextState = {
+              ...nextState,
+              streakState: {
+                ...nextState.streakState,
+                watchCaseClaimedForCycleKey: currentCycleKey,
+                updatedAt: nowIso,
+              },
+            };
+          }
+
+          if (outcome.reward) {
+            const upserted = upsertRewardUnpack(nextState.rewardUnpacks, outcome.reward);
+            nextState = {
+              ...nextState,
+              rewardUnpacks: upserted.records,
+              streakState: mergeRewardClaimState(nextState, outcome.reward, nowMs),
+            };
+          }
+
+          nextState = addHealthEntry(
+            nextState,
+            'auto_claim_attempted',
+            nextState.keeperRuntime.activeChannelSlug,
+            outcome.reward
+              ? `Opened "${ch.name}" -> ${outcome.reward.itemName} (${outcome.reward.rarity}).`
+              : `Opened ready Kick case "${ch.name}".`,
+            nowMs,
+          );
+          await actions.notify(
+            `case-claimed:${ch.id}:${currentCycleKey}`,
+            'Kick Case Opened',
+            outcome.reward
+              ? `${ch.name}: ${outcome.reward.itemName} (${outcome.reward.rarity})`
+              : `${ch.name} claimed automatically.`,
+          );
+        }
+      }
+    }
+
+    if (shouldClaimCases && actions.unboxRewards && runtimeStatus.boxedRewardIds.length > 0) {
+      const boxedCount = runtimeStatus.boxedRewardIds.length;
+      const unboxRes = await actions.unboxRewards(runtimeStatus.boxedRewardIds);
+      if (unboxRes.authBlocked) {
+        nextState = {
+          ...nextState,
+          keeperConfig: { ...nextState.keeperConfig, autoClaimEnabled: false },
+        };
+        nextState = addHealthEntry(
+          nextState,
+          'auto_claim_aborted',
+          nextState.keeperRuntime.activeChannelSlug,
+          'Boxed reward unbox rejected due to authentication check.',
+          nowMs,
+        );
+        return { nextState, claimedCount };
+      }
+      if (unboxRes.ok) {
+        claimedCount += boxedCount;
+        runtimeStatus.boxedRewardIds = [];
+        nextState = addHealthEntry(
+          nextState,
+          'auto_claim_attempted',
+          nextState.keeperRuntime.activeChannelSlug,
+          `Unboxed ${boxedCount} boxed Kick reward case(s).`,
+          nowMs,
+        );
+      }
+    }
+
+    if (shouldClaimDrops && actions.claimDropReward && runtimeStatus.dropsCampaigns.length > 0) {
+      for (const camp of runtimeStatus.dropsCampaigns) {
+        let campChanged = false;
+        for (const rw of camp.rewards) {
+          if (!rw.readyToClaim || rw.claimed) continue;
+          const dropKey = `${camp.id}:${rw.id}`;
+          if (!forceManual && attemptedDropRewardKeys.has(dropKey)) continue;
+          attemptedDropRewardKeys.add(dropKey);
+
+          const dropRes = await actions.claimDropReward(camp.id, rw.id);
+          if (dropRes.authBlocked) {
+            nextState = {
+              ...nextState,
+              keeperConfig: { ...nextState.keeperConfig, autoClaimDropsEnabled: false },
+            };
+            nextState = addHealthEntry(
+              nextState,
+              'auto_claim_aborted',
+              nextState.keeperRuntime.activeChannelSlug,
+              `Drop claim rejected (${dropRes.error ?? 'auth check'}); auto-claim drops disabled.`,
+              nowMs,
+            );
+            return { nextState, claimedCount, abortedError: dropRes.error };
+          }
+
+          if (dropRes.ok) {
+            claimedCount += 1;
+            rw.claimed = true;
+            rw.readyToClaim = false;
+            campChanged = true;
+            nextState = addHealthEntry(
+              nextState,
+              'drop_claimed',
+              nextState.keeperRuntime.activeChannelSlug,
+              `Claimed Drop "${rw.name}" from ${camp.name}.`,
+              nowMs,
+            );
+            await actions.notify(
+              `drop-claimed:${camp.id}:${rw.id}`,
+              'Kick Drop Claimed',
+              `Claimed "${rw.name}" (${camp.name}).`,
+            );
+          }
+        }
+        if (campChanged) {
+          camp.hasReadyReward = camp.rewards.some((r) => r.readyToClaim);
+          camp.allClaimed = camp.rewards.length > 0 && camp.rewards.every((r) => r.claimed);
+          if (camp.allClaimed) {
+            camp.status = 'completed';
+          }
+          const claimedDropRecords = extractClaimedDropRewards([camp], nowIso);
+          let rewardUnpacks = nextState.rewardUnpacks;
+          for (const rec of claimedDropRecords) {
+            rewardUnpacks = upsertRewardUnpack(rewardUnpacks, rec).records;
+          }
+          nextState = { ...nextState, rewardUnpacks };
+        }
+      }
+    }
+
+    if (runtimeStatus.accountSync) {
+      runtimeStatus.accountSync = {
+        ...runtimeStatus.accountSync,
+        claimableChallengesCount: runtimeStatus.kickChallenges.filter(
+          (c) => c.status === 'claimable',
+        ).length,
+        boxedRewardsCount: runtimeStatus.boxedRewardIds.length,
+        claimedDropsCount: runtimeStatus.dropsCampaigns.reduce(
+          (sum, camp) => sum + camp.rewards.filter((r) => r.claimed).length,
+          0,
+        ),
+      };
+    }
+
+    return { nextState, claimedCount };
   }
 
   function getActiveCooldownSlugs(nowMs: number): Set<string> {
@@ -1533,6 +1925,10 @@ export function createDesktopKeeperEngine(
               Number.isFinite(patch.stallThresholdSeconds)
                 ? Math.max(MIN_STALL_THRESHOLD_SECONDS, Math.floor(patch.stallThresholdSeconds))
                 : state.keeperConfig.stallThresholdSeconds;
+            const autoClaimDropsEnabled =
+              typeof patch.autoClaimDropsEnabled === 'boolean'
+                ? patch.autoClaimDropsEnabled
+                : Boolean(state.keeperConfig.autoClaimDropsEnabled ?? false);
             const autoClaimCutoffHourLocal =
               patch.autoClaimCutoffHourLocal === undefined
                 ? state.keeperConfig.autoClaimCutoffHourLocal
@@ -1570,6 +1966,23 @@ export function createDesktopKeeperEngine(
               fallbackChannels: nextFallbacks,
               prefer247InCategory,
               categoryMatchKeywords,
+              hopOnCategoryMismatch:
+                typeof patch.hopOnCategoryMismatch === 'boolean'
+                  ? patch.hopOnCategoryMismatch
+                  : state.keeperConfig.hopOnCategoryMismatch,
+              hopOnStreamRefresh:
+                typeof patch.hopOnStreamRefresh === 'boolean'
+                  ? patch.hopOnStreamRefresh
+                  : state.keeperConfig.hopOnStreamRefresh,
+              ecoMode160p:
+                typeof patch.ecoMode160p === 'boolean'
+                  ? patch.ecoMode160p
+                  : state.keeperConfig.ecoMode160p,
+              tabMute:
+                typeof patch.tabMute === 'boolean'
+                  ? patch.tabMute
+                  : state.keeperConfig.tabMute,
+              autoClaimDropsEnabled,
               pollIntervalSeconds,
               stallThresholdSeconds,
               autoClaimCutoffHourLocal,
@@ -1986,6 +2399,102 @@ export function createDesktopKeeperEngine(
             resolveActiveDropCampaign(state, nowMs);
             return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
           }
+
+          case 'SYNC_ACCOUNT_NOW': {
+            if (!actions.syncAccountAndInventory) {
+              return {
+                ok: false,
+                error: 'Account & inventory sync is unavailable.',
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            const currentCycleKey = computeStreakTimers(
+              state.streakState,
+              state.uiPrefs.notifications.streakWarningHoursBeforeReset,
+              nowMs,
+            ).cycleKey;
+            const syncPayload = await actions.syncAccountAndInventory(currentCycleKey);
+            if (
+              !syncPayload.authenticated &&
+              !syncPayload.profileProgress &&
+              syncPayload.challenges.length === 0 &&
+              syncPayload.inventoryRewards.length === 0
+            ) {
+              runtimeStatus.accountSync = {
+                ...syncPayload.summary,
+                newlyImportedRewardsCount: 0,
+              };
+              return {
+                ok: false,
+                error:
+                  'Kick session is not authenticated yet. Click "Sign in via Browser" or import your session_token in Settings first.',
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+
+            const applied = applyAccountSyncResult(state, syncPayload, nowMs);
+            let nextState = addHealthEntry(
+              applied.nextState,
+              'account_synced',
+              applied.nextState.keeperRuntime.activeChannelSlug,
+              `Synced ${syncPayload.username || 'account'}: ${syncPayload.summary.collectiblesOwnedCount} collectibles, ${syncPayload.summary.rewardsInventoryCount} rewards, ${syncPayload.summary.claimedDropsCount} claimed drops (+${applied.newlyImportedRewardsCount} new).`,
+              nowMs,
+            );
+            const claimRes = await runAutoClaimPass(nextState, nowMs);
+            nextState = claimRes.nextState;
+            const saved = await persistIfChanged(state, nextState);
+            await notifier?.dispatchCycleNotifications(saved, nowMs);
+            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
+          }
+
+          case 'CLAIM_READY_NOW': {
+            if (state.keeperRuntime.playbackState === 'auth_blocked') {
+              return {
+                ok: false,
+                error:
+                  'Auth Blocked: Complete Kick login or Cloudflare verification before claiming.',
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            let nextState = state;
+            const currentCycleKey = computeStreakTimers(
+              state.streakState,
+              state.uiPrefs.notifications.streakWarningHoursBeforeReset,
+              nowMs,
+            ).cycleKey;
+
+            if (actions.syncAccountAndInventory) {
+              const syncPayload = await actions.syncAccountAndInventory(currentCycleKey);
+              if (
+                syncPayload.authenticated ||
+                syncPayload.challenges.length > 0 ||
+                syncPayload.dropsCampaigns.length > 0
+              ) {
+                nextState = applyAccountSyncResult(nextState, syncPayload, nowMs).nextState;
+              }
+            }
+
+            const claimRes = await runAutoClaimPass(nextState, nowMs, { forceManual: true });
+            nextState = claimRes.nextState;
+            const saved = await persistIfChanged(state, nextState);
+            await notifier?.dispatchCycleNotifications(saved, nowMs);
+
+            if (claimRes.abortedError) {
+              return {
+                ok: false,
+                error: claimRes.abortedError,
+                snapshot: buildSnapshot(saved, desktopConfig),
+              };
+            }
+            if (claimRes.claimedCount === 0) {
+              return {
+                ok: false,
+                error: 'No ready cases, boxed rewards, or completed drops are available to claim right now.',
+                snapshot: buildSnapshot(saved, desktopConfig),
+              };
+            }
+            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
+          }
         }
       });
     },
@@ -2195,30 +2704,35 @@ export function createDesktopKeeperEngine(
           nextState.keeperConfig.enabled === true &&
           nextState.keeperRuntime.playbackState !== 'auth_blocked'
         ) {
-          const currentCycleKey = computeStreakTimers(
+          const timers = computeStreakTimers(
             nextState.streakState,
             nextState.uiPrefs.notifications.streakWarningHoursBeforeReset,
             nowMs,
-          ).cycleKey;
+          );
+          const currentCycleKey = timers.cycleKey;
+          const attemptKey =
+            timers.watchCaseReady && nextState.streakState.dailyClaimedForCycleKey === currentCycleKey
+              ? `${currentCycleKey}:watch`
+              : currentCycleKey;
 
-          if (nextState.keeperRuntime.lastAutoClaimAttemptCycleKey !== currentCycleKey) {
+          if (nextState.keeperRuntime.lastAutoClaimAttemptCycleKey !== attemptKey) {
             nextState = {
               ...nextState,
               keeperRuntime: {
                 ...nextState.keeperRuntime,
-                lastAutoClaimAttemptCycleKey: currentCycleKey,
+                lastAutoClaimAttemptCycleKey: attemptKey,
               },
             };
             nextState = addHealthEntry(
               nextState,
               'auto_claim_attempted',
               nextState.keeperRuntime.activeChannelSlug,
-              `Dispatched opt-in auto-claim for cycle ${currentCycleKey}.`,
+              `Dispatched opt-in auto-claim for cycle ${attemptKey}.`,
               nowMs,
             );
             await actions.sendWorkerCommand({
               type: 'TRIGGER_AUTO_CLAIM',
-              cycleKey: currentCycleKey,
+              cycleKey: attemptKey,
             });
           }
         }
@@ -2313,7 +2827,8 @@ export function createDesktopKeeperEngine(
           store.loadAppState(),
           store.loadDesktopConfig(),
         ]);
-        const nextState = await runPoll(state, desktopConfig, liveMap, nowMs);
+        const afterPoll = await runPoll(state, desktopConfig, liveMap, nowMs);
+        const nextState = (await runAutoClaimPass(afterPoll, nowMs)).nextState;
         const saved = await persistIfChanged(state, nextState);
         await notifier?.dispatchCycleNotifications(saved, nowMs);
         return buildSnapshot(saved, desktopConfig);
@@ -2478,6 +2993,42 @@ export function createDesktopKeeperEngine(
         runtimeStatus.dropsLastScannedAt = new Date(nowMs).toISOString();
         resolveActiveDropCampaign(state, nowMs);
         return buildSnapshot(state, desktopConfig);
+      });
+    },
+
+    syncAccountAndInventory(nowMs = Date.now()): Promise<DesktopStateSnapshot> {
+      return enqueue(async () => {
+        const [state, desktopConfig] = await Promise.all([
+          store.loadAppState(),
+          store.loadDesktopConfig(),
+        ]);
+        if (!actions.syncAccountAndInventory) {
+          return buildSnapshot(state, desktopConfig);
+        }
+        const currentCycleKey = computeStreakTimers(
+          state.streakState,
+          state.uiPrefs.notifications.streakWarningHoursBeforeReset,
+          nowMs,
+        ).cycleKey;
+        const syncPayload = await actions.syncAccountAndInventory(currentCycleKey);
+        if (
+          !syncPayload.authenticated &&
+          !syncPayload.profileProgress &&
+          syncPayload.challenges.length === 0 &&
+          syncPayload.inventoryRewards.length === 0
+        ) {
+          runtimeStatus.accountSync = {
+            ...syncPayload.summary,
+            newlyImportedRewardsCount: 0,
+          };
+          return buildSnapshot(state, desktopConfig);
+        }
+
+        const applied = applyAccountSyncResult(state, syncPayload, nowMs);
+        const claimRes = await runAutoClaimPass(applied.nextState, nowMs);
+        const saved = await persistIfChanged(state, claimRes.nextState);
+        await notifier?.dispatchCycleNotifications(saved, nowMs);
+        return buildSnapshot(saved, desktopConfig);
       });
     },
 

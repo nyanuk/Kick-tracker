@@ -6,13 +6,17 @@ import { WORKER_IPC_CHANNELS } from '../src/shared/workerIpc.js';
 import { shouldBlockWorkerRequest } from '../src/main/resourceFilter.js';
 import {
   buildKickWorkerWindowOptions,
+  claimKickChallengeById,
+  claimKickDropReward,
   createKickWorkerManager,
   enforceWorkerAudioAndFilterState,
   fetchCategoryLiveChannels,
   fetchChannelLiveMap,
   fetchDropsCampaignsAndProgress,
+  fetchKickAccountAndInventory,
   isAllowedKickNavigationUrl,
   isAllowedOAuthPopupUrl,
+  markKickRewardsUnboxed,
   sanitizeBrowserUserAgent,
   summarizeCookies,
   parseKickCookieInput,
@@ -1379,6 +1383,194 @@ describe('createKickWorkerManager', () => {
         remainingMinutes: 60,
         status: 'active',
       });
+    });
+
+    it('fetchKickAccountAndInventory aggregates user, level, streak, challenges, collectibles, v2/boxed rewards, drops, and followed channels', async () => {
+      const seenAuth: string[] = [];
+      const mockFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input);
+        const headers = new Headers(init?.headers);
+        const auth = headers.get('Authorization');
+        if (auth) seenAuth.push(auth);
+
+        const jsonRes = (body: unknown, status = 200) =>
+          new Response(JSON.stringify(body), {
+            status,
+            headers: { 'content-type': 'application/json' },
+          });
+
+        if (url.includes('/api/v1/user')) {
+          return jsonRes({ id: 777, username: 'nanuk007' });
+        }
+        if (url.includes('/v1/gamification/user/level')) {
+          return jsonRes({ data: { level: 32, progress_xp: 500, xp_to_next_level: 1500, total_xp: 22500 } });
+        }
+        if (url.includes('/v1/gamification/streak')) {
+          return jsonRes({
+            data: { current_streak: 12, recharge: { balance: 1 }, window: { ends_at: '2026-11-30T01:00:00Z' } },
+          });
+        }
+        if (url.includes('/v1/gamification/challenges')) {
+          return jsonRes({
+            data: [
+              { id: 'daily-1', name: 'Daily Reward', contributes_to_streak: true, status: 'claimable' },
+              {
+                id: 'watch-1',
+                name: 'Sunset Reward Case',
+                contributes_to_streak: false,
+                status: 'in_progress',
+                current_value: 90,
+                target_value: 180,
+              },
+            ],
+          });
+        }
+        if (url.includes('/v1/gamification/collectibles')) {
+          return jsonRes({
+            data: [
+              { id: 'col-1', name: 'Neon Emote', owned: true, rarity: 'rare', type: 'emote' },
+              { id: 'col-2', name: 'Locked', owned: false, rarity: 'epic' },
+            ],
+          });
+        }
+        if (url.includes('/api/v2/rewards')) {
+          return jsonRes({
+            data: {
+              rewards: [{ id: 'rw-1', name: 'Viewer Badge', rarity: 'epic', reward_type: 'badge' }],
+            },
+          });
+        }
+        if (url.includes('/v1/rewards/boxed')) {
+          return jsonRes({
+            data: {
+              rewards: [{ id: 'box-1', name: 'Mystery Sticker', rarity: 'uncommon' }],
+            },
+          });
+        }
+        if (url.includes('/api/v2/channels/followed')) {
+          return jsonRes([
+            { channel_slug: 'xqc', is_live: true, viewer_count: 15000, category: 'Just Chatting' },
+          ]);
+        }
+        if (url.includes('/drops/campaigns')) {
+          return jsonRes({
+            data: [
+              {
+                id: 'camp-1',
+                name: 'Rust Drops',
+                starts_at: '2026-11-01T00:00:00Z',
+                ends_at: '2026-12-30T00:00:00Z',
+                category: { name: 'Rust', slug: 'rust' },
+                rewards: [{ id: 'dr-1', name: 'Garage Door', required_units: 60 }],
+              },
+            ],
+          });
+        }
+        if (url.includes('/drops/progress')) {
+          return jsonRes({
+            data: [
+              {
+                id: 'camp-1',
+                progress_units: 60,
+                rewards: [{ id: 'dr-1', claimed: true, progress_units: 60 }],
+              },
+            ],
+          });
+        }
+        return jsonRes({}, 404);
+      }) as unknown as typeof fetch;
+
+      const payload = await fetchKickAccountAndInventory({
+        fetchImpl: mockFetch,
+        sessionToken: '55%7Csync_token',
+        currentCycleKey: '2026-11-29',
+        nowMs: Date.parse('2026-11-29T16:00:00.000Z'),
+      });
+
+      expect(seenAuth.every((a) => a === 'Bearer 55|sync_token')).toBe(true);
+      expect(payload.authenticated).toBe(true);
+      expect(payload.username).toBe('nanuk007');
+      expect(payload.profileProgress).toMatchObject({ level: 32, percentToNextLevel: 25 });
+      expect(payload.streakPatch).toMatchObject({
+        currentStreakDays: 12,
+        freezeCount: 1,
+        watchCaseName: 'Sunset Reward Case',
+        watchCaseProgressMinutes: 90,
+      });
+      expect(payload.challenges).toHaveLength(2);
+      expect(payload.boxedRewardIds).toEqual(['box-1']);
+      expect(payload.inventoryRewards).toHaveLength(4);
+      expect(payload.followedChannels[0]).toMatchObject({ slug: 'xqc', isLive: true, isFollowed: true });
+      expect(payload.summary.claimableChallengesCount).toBe(1);
+    });
+
+    it('claimKickChallengeById, markKickRewardsUnboxed, and claimKickDropReward handle success and 401/403 authBlocked', async () => {
+      const calls: Array<{ url: string; method?: string; body?: string }> = [];
+      const mockFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input);
+        calls.push({ url, method: init?.method, body: typeof init?.body === 'string' ? init.body : undefined });
+        if (url.includes('/challenges/auth-fail/claim')) {
+          return new Response('{}', { status: 403 });
+        }
+        if (url.includes('/challenges/daily-1/claim')) {
+          return new Response(
+            JSON.stringify({
+              data: {
+                winner: { name: 'Lucky Collectible', rarity: 'legendary', type: 'collectible' },
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }) as unknown as typeof fetch;
+
+      const claimed = await claimKickChallengeById({
+        fetchImpl: mockFetch,
+        sessionToken: '1%7Ctok',
+        challenge: { id: 'daily-1', name: 'Daily Reward', contributesToStreak: true },
+        cycleKey: '2026-11-29',
+        nowMs: Date.parse('2026-11-29T16:00:00.000Z'),
+      });
+      expect(claimed.ok).toBe(true);
+      expect(claimed.reward).toMatchObject({
+        caseType: 'daily',
+        itemName: 'Lucky Collectible',
+        rarity: 'legendary',
+      });
+
+      const blocked = await claimKickChallengeById({
+        fetchImpl: mockFetch,
+        sessionToken: '1%7Ctok',
+        challenge: { id: 'auth-fail', name: 'Daily Reward', contributesToStreak: true },
+        cycleKey: '2026-11-29',
+      });
+      expect(blocked.ok).toBe(false);
+      expect(blocked.authBlocked).toBe(true);
+
+      const unboxed = await markKickRewardsUnboxed({
+        fetchImpl: mockFetch,
+        sessionToken: '1%7Ctok',
+        ids: ['b1', 'b2'],
+      });
+      expect(unboxed.ok).toBe(true);
+      expect(calls.find((c) => c.url.includes('/mark-unboxed'))?.body).toBe(
+        JSON.stringify({ ids: ['b1', 'b2'] }),
+      );
+
+      const dropClaim = await claimKickDropReward({
+        fetchImpl: mockFetch,
+        sessionToken: '1%7Ctok',
+        campaignId: 'camp-1',
+        rewardId: 'rew-1',
+      });
+      expect(dropClaim.ok).toBe(true);
+      expect(calls.find((c) => c.url.includes('/drops/claim'))?.body).toBe(
+        JSON.stringify({ reward_id: 'rew-1', campaign_id: 'camp-1' }),
+      );
     });
   });
 });

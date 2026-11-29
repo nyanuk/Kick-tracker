@@ -5,12 +5,25 @@ import {
   type BrowserWindowConstructorOptions,
 } from 'electron';
 import {
+  extractClaimedDropRewards,
   normalizeCategorySlug,
+  parseChallengeClaimResponse,
+  parseCollectiblesInventoryPayload,
   parseDropCampaignsAndProgress,
+  parseGamificationChallengesPayload,
+  parseGamificationLevelPayload,
+  parseGamificationStreakPayload,
   parseKickApiPayload,
+  parseKickUserPayload,
+  parseUserRewardsInventoryPayload,
+  type AccountSyncSummary,
   type AppState,
   type ChannelLiveInfo,
   type DropCampaignProgress,
+  type KickChallengeStatus,
+  type ProfileProgress,
+  type RewardUnpackRecord,
+  type StreakState,
 } from '@kick-tracker/core';
 import type { DesktopConfig } from '../shared/desktopConfig.js';
 import type { SavedCookieSummary } from '../shared/ipc.js';
@@ -480,6 +493,44 @@ async function fetchSingleChannelLiveInfo(
 const CATEGORY_PAGE_LIMIT = 24;
 const DROPS_CAMPAIGNS_URL = 'https://web.kick.com/api/v1/drops/campaigns';
 const DROPS_PROGRESS_URL = 'https://web.kick.com/api/v1/drops/progress';
+const KICK_USER_URL = 'https://kick.com/api/v1/user';
+const KICK_FOLLOWED_CHANNELS_URL = 'https://kick.com/api/v2/channels/followed';
+const GAMIFICATION_LEVEL_URL = 'https://web.kick.com/api/v1/gamification/user/level';
+const GAMIFICATION_STREAK_URL = 'https://web.kick.com/api/v1/gamification/streak?window_size=7';
+const GAMIFICATION_CHALLENGES_URL = 'https://web.kick.com/api/v1/gamification/challenges';
+const GAMIFICATION_COLLECTIBLES_URL = 'https://web.kick.com/api/v1/gamification/collectibles';
+const USER_REWARDS_V2_URL = 'https://web.kick.com/api/v2/rewards';
+const BOXED_REWARDS_URL = 'https://web.kick.com/api/v1/rewards/boxed';
+const MARK_REWARDS_UNBOXED_URL = 'https://web.kick.com/api/v1/rewards/mark-unboxed';
+const DROPS_CLAIM_URL = 'https://web.kick.com/api/v1/drops/claim';
+
+export interface AccountSyncPayload {
+  authenticated: boolean;
+  username: string | null;
+  profileProgress?: ProfileProgress;
+  streakPatch?: Partial<StreakState>;
+  challenges: KickChallengeStatus[];
+  boxedRewardIds: string[];
+  inventoryRewards: RewardUnpackRecord[];
+  dropsCampaigns: DropCampaignProgress[];
+  followedChannels: ChannelLiveInfo[];
+  summary: Omit<AccountSyncSummary, 'newlyImportedRewardsCount'>;
+}
+
+export interface ChallengeClaimOutcome {
+  ok: boolean;
+  status: number;
+  reward?: RewardUnpackRecord;
+  authBlocked?: boolean;
+  error?: string;
+}
+
+export interface DropClaimOutcome {
+  ok: boolean;
+  status: number;
+  authBlocked?: boolean;
+  error?: string;
+}
 
 function decodeCookieToken(raw: string | undefined | null): string | null {
   if (typeof raw !== 'string') return null;
@@ -490,6 +541,327 @@ function decodeCookieToken(raw: string | undefined | null): string | null {
   } catch {
     return trimmed;
   }
+}
+
+async function fetchJsonWithTimeout(
+  fetchFn: typeof fetch,
+  url: string,
+  init: RequestInit,
+): Promise<{ ok: boolean; status: number; data: unknown }> {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer =
+    controller !== null ? setTimeout(() => controller.abort(), CHANNEL_FETCH_TIMEOUT_MS) : null;
+  try {
+    const res = await fetchFn(url, {
+      ...init,
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    const status = typeof res.status === 'number' ? res.status : res.ok ? 200 : 500;
+    if (!res.ok) {
+      return { ok: false, status, data: null };
+    }
+    const contentType = res.headers?.get?.('content-type') ?? '';
+    if (contentType && !contentType.toLowerCase().includes('json')) {
+      return { ok: false, status, data: null };
+    }
+    const data = (await res.json().catch(() => null)) as unknown;
+    return { ok: true, status, data };
+  } catch {
+    return { ok: false, status: 0, data: null };
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+/**
+ * Fetch comprehensive Kick account state (profile, level/XP, streak/freezes,
+ * daily & watch-case challenges, collectibles, v2 rewards, boxed rewards,
+ * claimed drops, and followed channels) using the Chromium `fetch` stack and Bearer token.
+ */
+export async function fetchKickAccountAndInventory(options: {
+  fetchImpl?: typeof fetch;
+  sessionToken?: string | null;
+  existingDropsCampaigns?: readonly DropCampaignProgress[];
+  currentCycleKey: string;
+  nowMs?: number;
+}): Promise<AccountSyncPayload> {
+  const fetchFn = options.fetchImpl ?? globalThis.fetch;
+  const nowMs = options.nowMs ?? Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const token = decodeCookieToken(options.sessionToken);
+
+  if (typeof fetchFn !== 'function' || !token) {
+    return {
+      authenticated: false,
+      username: null,
+      challenges: [],
+      boxedRewardIds: [],
+      inventoryRewards: [],
+      dropsCampaigns: options.existingDropsCampaigns ? [...options.existingDropsCampaigns] : [],
+      followedChannels: [],
+      summary: {
+        syncedAt: nowIso,
+        authenticated: false,
+        username: null,
+        levelSynced: false,
+        streakSynced: false,
+        challengesCount: 0,
+        claimableChallengesCount: 0,
+        boxedRewardsCount: 0,
+        collectiblesOwnedCount: 0,
+        rewardsInventoryCount: 0,
+        claimedDropsCount: 0,
+        followedChannelsCount: 0,
+      },
+    };
+  }
+
+  const authHeaders: Record<string, string> = {
+    Accept: 'application/json',
+    Authorization: `Bearer ${token}`,
+  };
+  const authGetInit: RequestInit = {
+    method: 'GET',
+    credentials: 'include',
+    headers: authHeaders,
+  };
+
+  const [
+    userRes,
+    levelRes,
+    streakRes,
+    challengesRes,
+    collectiblesRes,
+    rewardsRes,
+    boxedRes,
+    followedRes,
+    dropsCampaigns,
+  ] = await Promise.all([
+    fetchJsonWithTimeout(fetchFn, KICK_USER_URL, authGetInit),
+    fetchJsonWithTimeout(fetchFn, GAMIFICATION_LEVEL_URL, authGetInit),
+    fetchJsonWithTimeout(fetchFn, GAMIFICATION_STREAK_URL, authGetInit),
+    fetchJsonWithTimeout(fetchFn, GAMIFICATION_CHALLENGES_URL, authGetInit),
+    fetchJsonWithTimeout(fetchFn, GAMIFICATION_COLLECTIBLES_URL, authGetInit),
+    fetchJsonWithTimeout(fetchFn, USER_REWARDS_V2_URL, authGetInit),
+    fetchJsonWithTimeout(fetchFn, BOXED_REWARDS_URL, authGetInit),
+    fetchJsonWithTimeout(fetchFn, KICK_FOLLOWED_CHANNELS_URL, authGetInit),
+    options.existingDropsCampaigns
+      ? Promise.resolve([...options.existingDropsCampaigns])
+      : fetchDropsCampaignsAndProgress({ fetchImpl: fetchFn, sessionToken: token, nowMs }),
+  ]);
+
+  const coreAuthResults = [userRes, levelRes, streakRes, challengesRes];
+  const anyOk = [userRes, levelRes, streakRes, challengesRes, collectiblesRes, rewardsRes, boxedRes, followedRes].some((r) => r.ok);
+  const allCoreUnauthorized = coreAuthResults.every((r) => r.status === 401 || r.status === 403);
+  const authenticated = anyOk && !allCoreUnauthorized;
+
+  const user = userRes.ok ? parseKickUserPayload(userRes.data) : { userId: null, username: null };
+  const profileProgress = levelRes.ok
+    ? parseGamificationLevelPayload(levelRes.data, nowIso, user.username)
+    : undefined;
+  const streakFromEndpoint = streakRes.ok
+    ? parseGamificationStreakPayload(streakRes.data, nowIso)
+    : undefined;
+  const challengesParsed = challengesRes.ok
+    ? parseGamificationChallengesPayload(challengesRes.data, nowIso, options.currentCycleKey)
+    : { challenges: [], claimedRewards: [] };
+  const collectibles = collectiblesRes.ok
+    ? parseCollectiblesInventoryPayload(collectiblesRes.data, nowIso)
+    : { ownedCount: 0, rewards: [] };
+  const userRewards = rewardsRes.ok
+    ? parseUserRewardsInventoryPayload(rewardsRes.data, nowIso, { boxed: false })
+    : { totalCount: 0, boxedIds: [], rewards: [] };
+  const boxedRewards = boxedRes.ok
+    ? parseUserRewardsInventoryPayload(boxedRes.data, nowIso, { boxed: true })
+    : { totalCount: 0, boxedIds: [], rewards: [] };
+  const claimedDropRewards = extractClaimedDropRewards(dropsCampaigns, nowIso);
+
+  const followedChannels = followedRes.ok
+    ? (parseKickApiPayload('/api/v2/channels/followed', followedRes.data, nowIso).channels ?? [])
+    : [];
+
+  let streakPatch: Partial<StreakState> | undefined;
+  if (streakFromEndpoint || challengesParsed.streakPatch) {
+    streakPatch = {
+      ...(streakFromEndpoint ?? {}),
+      ...(challengesParsed.streakPatch ?? {}),
+      updatedAt: nowIso,
+    };
+  }
+
+  const inventoryRewards: RewardUnpackRecord[] = [
+    ...collectibles.rewards,
+    ...userRewards.rewards,
+    ...boxedRewards.rewards,
+    ...challengesParsed.claimedRewards,
+    ...claimedDropRewards,
+  ];
+
+  const claimableChallengesCount = challengesParsed.challenges.filter(
+    (c) => c.status === 'claimable',
+  ).length;
+
+  return {
+    authenticated,
+    username: profileProgress?.username ?? user.username,
+    ...(profileProgress ? { profileProgress } : {}),
+    ...(streakPatch ? { streakPatch } : {}),
+    challenges: challengesParsed.challenges,
+    boxedRewardIds: boxedRewards.boxedIds,
+    inventoryRewards,
+    dropsCampaigns,
+    followedChannels,
+    summary: {
+      syncedAt: nowIso,
+      authenticated,
+      username: profileProgress?.username ?? user.username,
+      levelSynced: Boolean(profileProgress),
+      streakSynced: Boolean(streakPatch),
+      challengesCount: challengesParsed.challenges.length,
+      claimableChallengesCount,
+      boxedRewardsCount: boxedRewards.boxedIds.length,
+      collectiblesOwnedCount: collectibles.ownedCount,
+      rewardsInventoryCount: userRewards.totalCount,
+      claimedDropsCount: claimedDropRewards.length,
+      followedChannelsCount: followedChannels.length,
+    },
+  };
+}
+
+/**
+ * Claim/open an available Kick Daily or Watch/Event Reward Case via Kick's gamification API.
+ */
+export async function claimKickChallengeById(options: {
+  fetchImpl?: typeof fetch;
+  sessionToken?: string | null;
+  challenge: Pick<KickChallengeStatus, 'id' | 'name' | 'contributesToStreak'>;
+  cycleKey: string;
+  nowMs?: number;
+}): Promise<ChallengeClaimOutcome> {
+  const fetchFn = options.fetchImpl ?? globalThis.fetch;
+  const token = decodeCookieToken(options.sessionToken);
+  if (typeof fetchFn !== 'function' || !token) {
+    return { ok: false, status: 0, error: 'Missing authenticated session token.' };
+  }
+  const nowIso = new Date(options.nowMs ?? Date.now()).toISOString();
+  const url = `https://web.kick.com/api/v1/gamification/challenges/${encodeURIComponent(options.challenge.id)}/claim`;
+  const res = await fetchJsonWithTimeout(fetchFn, url, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  if (res.status === 401 || res.status === 403) {
+    return {
+      ok: false,
+      status: res.status,
+      authBlocked: true,
+      error: `Authentication rejected claiming challenge (${res.status}).`,
+    };
+  }
+  if (!res.ok) {
+    return {
+      ok: false,
+      status: res.status,
+      error: `Failed to claim challenge "${options.challenge.name}" (HTTP ${res.status}).`,
+    };
+  }
+
+  const reward = parseChallengeClaimResponse(
+    res.data,
+    options.challenge,
+    nowIso,
+    options.cycleKey,
+  );
+  return {
+    ok: true,
+    status: res.status,
+    ...(reward ? { reward } : {}),
+  };
+}
+
+/**
+ * Mark boxed Kick rewards as unboxed (`POST /v1/rewards/mark-unboxed`).
+ */
+export async function markKickRewardsUnboxed(options: {
+  fetchImpl?: typeof fetch;
+  sessionToken?: string | null;
+  ids: readonly string[];
+}): Promise<{ ok: boolean; status: number; authBlocked?: boolean }> {
+  const ids = options.ids.map((id) => id.trim()).filter(Boolean);
+  if (ids.length === 0) {
+    return { ok: true, status: 200 };
+  }
+  const fetchFn = options.fetchImpl ?? globalThis.fetch;
+  const token = decodeCookieToken(options.sessionToken);
+  if (typeof fetchFn !== 'function' || !token) {
+    return { ok: false, status: 0 };
+  }
+  const res = await fetchJsonWithTimeout(fetchFn, MARK_REWARDS_UNBOXED_URL, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ ids }),
+  });
+  return {
+    ok: res.ok,
+    status: res.status,
+    ...(res.status === 401 || res.status === 403 ? { authBlocked: true } : {}),
+  };
+}
+
+/**
+ * Claim a completed Kick Drop reward (`POST /v1/drops/claim`).
+ */
+export async function claimKickDropReward(options: {
+  fetchImpl?: typeof fetch;
+  sessionToken?: string | null;
+  campaignId: string;
+  rewardId: string;
+}): Promise<DropClaimOutcome> {
+  const fetchFn = options.fetchImpl ?? globalThis.fetch;
+  const token = decodeCookieToken(options.sessionToken);
+  if (typeof fetchFn !== 'function' || !token) {
+    return { ok: false, status: 0, error: 'Missing authenticated session token.' };
+  }
+  const res = await fetchJsonWithTimeout(fetchFn, DROPS_CLAIM_URL, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      reward_id: options.rewardId,
+      campaign_id: options.campaignId,
+    }),
+  });
+  if (res.status === 401 || res.status === 403) {
+    return {
+      ok: false,
+      status: res.status,
+      authBlocked: true,
+      error: `Authentication rejected claiming drop (${res.status}).`,
+    };
+  }
+  if (!res.ok) {
+    return {
+      ok: false,
+      status: res.status,
+      error: `Drop claim failed (HTTP ${res.status}).`,
+    };
+  }
+  return { ok: true, status: res.status };
 }
 
 /**
@@ -1307,6 +1679,16 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     return navRes.ok ? {} : { loadError: navRes.error };
   }
 
+  async function readRawSessionToken(): Promise<string | null> {
+    ensureFilterInstalled();
+    const kickSession = getSessionImpl();
+    const cookies = await readPartitionKickCookies(kickSession);
+    const tokenCookie = cookies.find((c) => c.name.toLowerCase() === 'session_token');
+    if (tokenCookie?.value) return tokenCookie.value;
+    const vaulted = options.cookieVault ? await options.cookieVault.load().catch(() => []) : [];
+    return vaulted.find((c) => c.name.toLowerCase() === 'session_token')?.value ?? null;
+  }
+
   const actions: DesktopKeeperActions = {
     async navigateWorker(url: string): Promise<void> {
       if (!isAllowedKickNavigationUrl(url)) {
@@ -1354,13 +1736,57 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     },
 
     async fetchDropsCampaigns(): Promise<DropCampaignProgress[]> {
-      ensureFilterInstalled();
-      const kickSession = getSessionImpl();
-      const cookies = await readPartitionKickCookies(kickSession);
-      const tokenCookie = cookies.find((c) => c.name.toLowerCase() === 'session_token');
+      const sessionToken = await readRawSessionToken();
       return fetchDropsCampaignsAndProgress({
         fetchImpl: resolveSessionFetch(),
-        sessionToken: tokenCookie?.value ?? null,
+        sessionToken,
+      });
+    },
+
+    async syncAccountAndInventory(
+      currentCycleKey: string,
+      existingDropsCampaigns?: readonly DropCampaignProgress[],
+    ): Promise<AccountSyncPayload> {
+      const sessionToken = await readRawSessionToken();
+      return fetchKickAccountAndInventory({
+        fetchImpl: resolveSessionFetch(),
+        sessionToken,
+        currentCycleKey,
+        ...(existingDropsCampaigns ? { existingDropsCampaigns } : {}),
+      });
+    },
+
+    async claimChallenge(
+      challenge: Pick<KickChallengeStatus, 'id' | 'name' | 'contributesToStreak'>,
+      cycleKey: string,
+    ): Promise<ChallengeClaimOutcome> {
+      const sessionToken = await readRawSessionToken();
+      return claimKickChallengeById({
+        fetchImpl: resolveSessionFetch(),
+        sessionToken,
+        challenge,
+        cycleKey,
+      });
+    },
+
+    async unboxRewards(
+      ids: readonly string[],
+    ): Promise<{ ok: boolean; status: number; authBlocked?: boolean }> {
+      const sessionToken = await readRawSessionToken();
+      return markKickRewardsUnboxed({
+        fetchImpl: resolveSessionFetch(),
+        sessionToken,
+        ids,
+      });
+    },
+
+    async claimDropReward(campaignId: string, rewardId: string): Promise<DropClaimOutcome> {
+      const sessionToken = await readRawSessionToken();
+      return claimKickDropReward({
+        fetchImpl: resolveSessionFetch(),
+        sessionToken,
+        campaignId,
+        rewardId,
       });
     },
 

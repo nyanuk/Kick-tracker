@@ -232,6 +232,11 @@ function matchesChannelsSignature(raw: unknown, endpointPath: string): boolean {
   return false;
 }
 
+function isAllowedKickApiHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return lower === 'kick.com' || lower === 'www.kick.com' || lower === 'web.kick.com';
+}
+
 /**
  * Check whitelisted Kick JSON shape signatures to decide whether a payload
  * should cross the MAIN -> ISOLATED bridge.
@@ -242,6 +247,14 @@ export function classifyTapPayload(raw: unknown, endpointPath: string): TapPaylo
   }
 
   if (isRecord(raw)) {
+    if (
+      /^\/v1\/gamification\/(?:user\/level|streak|challenges)|^\/v[12]\/rewards(?:\/boxed)?/i.test(
+        endpointPath,
+      )
+    ) {
+      return endpointPath.includes('user/level') ? 'progression' : 'rewards';
+    }
+
     const candidates = collectCandidateObjects(raw);
 
     const hasRewardUnpack = candidates.some(
@@ -308,7 +321,13 @@ async function inspectFetchResponse(
         ? resolveRequestUrl(response.url, baseHref)
         : reqUrl;
     const targetUrl = respUrl ?? reqUrl;
-    if (!targetUrl || targetUrl.origin !== KICK_ORIGIN) return;
+    if (
+      !targetUrl ||
+      targetUrl.protocol !== 'https:' ||
+      !isAllowedKickApiHost(targetUrl.hostname)
+    ) {
+      return;
+    }
 
     const json: unknown = await response.clone().json();
     const kind = classifyTapPayload(json, targetUrl.pathname);

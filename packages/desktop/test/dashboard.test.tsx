@@ -923,4 +923,69 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(html).toContain('Active Target');
     expect(html).toContain('Mask Icon (30m');
   });
+
+  it('renders RewardsTab Auto-Open Cases When Available, timing selector, and live inventory/claim controls', () => {
+    const baseApp = createPopulatedAppState();
+    const rewardsSnap = createPopulatedSnapshot({
+      appState: {
+        ...baseApp,
+        keeperConfig: {
+          ...baseApp.keeperConfig,
+          autoClaimEnabled: true,
+          autoClaimDropsEnabled: true,
+          autoClaimCutoffHourLocal: null,
+        },
+      },
+      status: {
+        ...createDefaultRuntimeStatus(),
+        kickChallenges: [
+          {
+            id: 'c1',
+            name: 'Daily Reward',
+            description: null,
+            recurrence: 'daily',
+            contributesToStreak: true,
+            status: 'claimable',
+            progressMinutes: null,
+            targetMinutes: null,
+            resetsAtIso: null,
+            eventEndsAtIso: null,
+          },
+        ],
+        boxedRewardIds: ['bx1'],
+        accountSync: {
+          syncedAt: '2026-11-29T15:00:00.000Z',
+          authenticated: true,
+          username: 'nanuk007',
+          levelSynced: true,
+          streakSynced: true,
+          challengesCount: 1,
+          claimableChallengesCount: 1,
+          boxedRewardsCount: 1,
+          collectiblesOwnedCount: 5,
+          rewardsInventoryCount: 3,
+          claimedDropsCount: 2,
+          followedChannelsCount: 10,
+          newlyImportedRewardsCount: 2,
+        },
+      },
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(DashboardApp, {
+        initialSnapshot: rewardsSnap,
+        initialTab: 'rewards',
+        nowMsOverride: NOW_MS,
+      }),
+    );
+
+    expect(html).toContain('Auto-Open Cases &amp; Inventory Sync');
+    expect(html).toContain('Auto-Open Cases When Available (ON)');
+    expect(html).toContain('Auto-Claim Completed Drops (ON)');
+    expect(html).toContain('Open Immediately When Ready');
+    expect(html).toContain('Scan Inventory &amp; Sync All');
+    expect(html).toContain('Claim Ready Now (2)');
+    expect(html).toContain('Daily Reward: claimable');
+    expect(html).toContain('5 collectibles • 3 rewards • 2 drops claimed');
+  });
 });

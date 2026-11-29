@@ -126,6 +126,35 @@ export interface DropCampaignProgress {
   updatedAt: string;
 }
 
+export interface KickChallengeStatus {
+  id: string;
+  name: string;
+  description: string | null;
+  recurrence: string | null;
+  contributesToStreak: boolean;
+  status: 'in_progress' | 'claimable' | 'claimed' | 'unknown';
+  progressMinutes: number | null;
+  targetMinutes: number | null;
+  resetsAtIso: string | null;
+  eventEndsAtIso: string | null;
+}
+
+export interface AccountSyncSummary {
+  syncedAt: string;
+  authenticated: boolean;
+  username: string | null;
+  levelSynced: boolean;
+  streakSynced: boolean;
+  challengesCount: number;
+  claimableChallengesCount: number;
+  boxedRewardsCount: number;
+  collectiblesOwnedCount: number;
+  rewardsInventoryCount: number;
+  claimedDropsCount: number;
+  followedChannelsCount: number;
+  newlyImportedRewardsCount: number;
+}
+
 export interface KeeperConfig {
   enabled: boolean;
   mode: KeeperMode;
@@ -143,6 +172,7 @@ export interface KeeperConfig {
   ecoMode160p: boolean;
   tabMute: boolean;
   autoClaimEnabled: boolean; // MUST default to false
+  autoClaimDropsEnabled: boolean; // MUST default to false
   autoClaimCutoffHourLocal: number | null; // e.g. 23 (11 PM local), null = claim anytime when ready
   pollIntervalSeconds: number; // default 60
   stallThresholdSeconds: number; // default 45
@@ -163,6 +193,8 @@ export interface HealthLogEntry {
     | 'auth_blocked'
     | 'auto_claim_attempted'
     | 'auto_claim_aborted'
+    | 'drop_claimed'
+    | 'account_synced'
     | 'offline_waiting';
   channelSlug: string | null;
   detail: string;
@@ -260,6 +292,7 @@ export function createDefaultAppState(nowIso?: string): AppState {
       ecoMode160p: true,
       tabMute: true,
       autoClaimEnabled: false,
+      autoClaimDropsEnabled: false,
       autoClaimCutoffHourLocal: null,
       pollIntervalSeconds: 60,
       stallThresholdSeconds: 45,

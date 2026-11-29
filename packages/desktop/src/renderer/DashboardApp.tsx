@@ -483,6 +483,8 @@ export function DashboardApp({
           <OverviewTab
             state={appState}
             nowMs={effectiveNowMs}
+            status={status}
+            onSyncAccountNow={() => dispatch({ type: 'SYNC_ACCOUNT_NOW' })}
             onUpdateUiPrefs={(patch) => dispatch({ type: 'UPDATE_UI_PREFS', patch })}
           />
         )}
@@ -490,6 +492,10 @@ export function DashboardApp({
         {activeTab === 'rewards' && (
           <RewardsTab
             state={appState}
+            status={status}
+            onUpdateKeeperConfig={(patch) => dispatch({ type: 'KEEPER_UPDATE_CONFIG', patch })}
+            onSyncAccountNow={() => dispatch({ type: 'SYNC_ACCOUNT_NOW' })}
+            onClaimReadyNow={() => dispatch({ type: 'CLAIM_READY_NOW' })}
             onLogReward={(record: ManualRewardPayload) =>
               dispatch({ type: 'LOG_MANUAL_REWARD', record })
             }

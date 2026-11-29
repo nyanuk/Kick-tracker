@@ -1,0 +1,232 @@
+import { describe, expect, it } from 'vitest';
+import {
+  extractClaimedDropRewards,
+  parseChallengeClaimResponse,
+  parseCollectiblesInventoryPayload,
+  parseGamificationChallengesPayload,
+  parseGamificationLevelPayload,
+  parseGamificationStreakPayload,
+  parseKickUserPayload,
+  parseUserRewardsInventoryPayload,
+} from '../src/parsers/accountSyncParser.js';
+import type { DropCampaignProgress } from '../src/storage/schema.js';
+
+const NOW_ISO = '2026-11-29T16:00:00.000Z';
+
+describe('accountSyncParser', () => {
+  it('parses Kick user profile payload defensively', () => {
+    expect(parseKickUserPayload({ id: 98765, username: 'nanuk_tv' })).toEqual({
+      userId: '98765',
+      username: 'nanuk_tv',
+    });
+    expect(parseKickUserPayload({ data: { user: { user_id: '12', name: 'fallback' } } })).toEqual({
+      userId: '12',
+      username: 'fallback',
+    });
+    expect(parseKickUserPayload(null)).toEqual({ userId: null, username: null });
+  });
+
+  it('parses gamification level payload and calculates percentToNextLevel', () => {
+    const progress = parseGamificationLevelPayload(
+      {
+        data: {
+          level: 14,
+          progress_xp: 250,
+          xp_to_next_level: 750,
+          total_xp: 8250,
+        },
+      },
+      NOW_ISO,
+      'nanuk_tv',
+    );
+    expect(progress).toEqual({
+      username: 'nanuk_tv',
+      level: 14,
+      progressXp: 250,
+      xpToNextLevel: 750,
+      totalXp: 8250,
+      percentToNextLevel: 25,
+      source: 'api',
+      updatedAt: NOW_ISO,
+    });
+    expect(parseGamificationLevelPayload({ data: {} }, NOW_ISO)).toBeUndefined();
+  });
+
+  it('parses gamification streak payload including recharge freezes and reset timestamp', () => {
+    const streak = parseGamificationStreakPayload(
+      {
+        data: {
+          current_streak: 9,
+          recharge: { balance: 2, unavailable_reason: null },
+          window: { ends_at: '2026-11-30T01:00:00Z' },
+        },
+      },
+      NOW_ISO,
+    );
+    expect(streak).toEqual({
+      currentStreakDays: 9,
+      freezeCount: 2,
+      dailyResetAtIso: '2026-11-30T01:00:00.000Z',
+      updatedAt: NOW_ISO,
+    });
+  });
+
+  it('parses challenges into daily status, 3h watch case progress, and already-claimed reward records', () => {
+    const res = parseGamificationChallengesPayload(
+      {
+        data: [
+          {
+            id: 'ch-daily-1',
+            name: 'Daily Reward',
+            contributes_to_streak: true,
+            status: 'claimed',
+            window: { ends_at: '2026-11-30T01:00:00Z' },
+            winner: {
+              name: 'Green GG',
+              type: 'emote',
+              rarity: 'uncommon',
+            },
+            consolation: {
+              watch_time_minutes: 30,
+            },
+          },
+          {
+            id: 'ch-sunset-1',
+            name: 'Sunset Reward Case',
+            contributes_to_streak: false,
+            recurrence: 'event',
+            status: 'claimable',
+            current_value: 180,
+            target_value: 180,
+            active_period: {
+              starts_at: '2026-11-01T00:00:00Z',
+              ends_at: '2026-12-01T00:00:00Z',
+            },
+          },
+        ],
+      },
+      NOW_ISO,
+      '2026-11-29',
+    );
+
+    expect(res.challenges).toHaveLength(2);
+    expect(res.challenges[1]).toMatchObject({
+      id: 'ch-sunset-1',
+      name: 'Sunset Reward Case',
+      status: 'claimable',
+      progressMinutes: 180,
+      targetMinutes: 180,
+    });
+    expect(res.streakPatch).toMatchObject({
+      dailyClaimedForCycleKey: '2026-11-29',
+      dailyResetAtIso: '2026-11-30T01:00:00.000Z',
+      watchCaseName: 'Sunset Reward Case',
+      watchCaseProgressMinutes: 180,
+      watchCaseTargetMinutes: 180,
+      watchCaseCycleKey: '2026-11-29',
+    });
+    expect(res.claimedRewards).toHaveLength(1);
+    expect(res.claimedRewards[0]).toMatchObject({
+      id: 'kick-challenge:ch-daily-1:2026-11-29',
+      dedupeKey: 'kick:challenge:ch-daily-1:2026-11-29',
+      caseType: 'daily',
+      itemName: 'Green GG',
+      itemCategory: 'emote',
+      rarity: 'uncommon',
+      isDuplicate: true,
+      bonusWatchMinutes: 30,
+    });
+  });
+
+  it('parses challenge claim responses for watch-time consolation and regular items', () => {
+    const watchTimeClaim = parseChallengeClaimResponse(
+      {
+        data: {
+          winner: {
+            rarity: 'rare',
+            watch_time: { watch_time_minutes: 45 },
+          },
+        },
+      },
+      { id: 'ch-sunset', name: 'Sunset Reward Case', contributesToStreak: false },
+      NOW_ISO,
+      '2026-11-29',
+    );
+    expect(watchTimeClaim).toMatchObject({
+      caseType: 'watch_event',
+      itemCategory: 'xp',
+      rarity: 'rare',
+      bonusWatchMinutes: 45,
+      isDuplicate: false,
+    });
+  });
+
+  it('filters owned collectibles and maps v2/boxed rewards with stable dedupe keys', () => {
+    const collectibles = parseCollectiblesInventoryPayload(
+      {
+        data: [
+          { id: 'c1', name: 'Golden Kick', owned: true, rarity: 'legendary', type: 'collectible', unlocked_at: '2026-11-20T10:00:00Z' },
+          { id: 'c2', name: 'Locked Item', owned: false, rarity: 'mythic' },
+        ],
+      },
+      NOW_ISO,
+    );
+    expect(collectibles.ownedCount).toBe(1);
+    expect(collectibles.rewards[0]).toMatchObject({
+      dedupeKey: 'kick:collectible:c1',
+      rarity: 'legendary',
+      itemName: 'Golden Kick',
+    });
+
+    const boxed = parseUserRewardsInventoryPayload(
+      {
+        data: {
+          rewards: [{ id: 'rw-9', name: 'Mystery Badge', rarity: 'epic', reward_type: 'badge' }],
+        },
+      },
+      NOW_ISO,
+      { boxed: true },
+    );
+    expect(boxed.boxedIds).toEqual(['rw-9']);
+    expect(boxed.rewards[0]).toMatchObject({
+      dedupeKey: 'kick:reward:rw-9',
+      rarity: 'epic',
+      itemCategory: 'badge',
+      notes: 'Boxed Kick Reward',
+    });
+  });
+
+  it('extracts claimed drops across campaigns cleanly', () => {
+    const campaigns: DropCampaignProgress[] = [
+      {
+        id: 'camp-1',
+        name: 'Rust Fest',
+        organizationName: 'Facepunch',
+        categoryName: 'Rust',
+        categorySlug: 'rust',
+        eligibleChannelSlugs: ['x'],
+        startsAt: null,
+        endsAt: null,
+        status: 'active',
+        progressMinutes: 120,
+        maxRequiredMinutes: 240,
+        remainingMinutes: 120,
+        allClaimed: false,
+        hasReadyReward: true,
+        rewards: [
+          { id: 'd1', name: 'Rust Door', requiredMinutes: 60, progressMinutes: 60, claimed: true, readyToClaim: false },
+          { id: 'd2', name: 'Rust AK', requiredMinutes: 120, progressMinutes: 120, claimed: false, readyToClaim: true },
+        ],
+        updatedAt: NOW_ISO,
+      },
+    ];
+    const claimed = extractClaimedDropRewards(campaigns, NOW_ISO);
+    expect(claimed).toHaveLength(1);
+    expect(claimed[0]).toMatchObject({
+      dedupeKey: 'kick:drop:camp-1:d1',
+      caseType: 'watch_event',
+      caseName: 'Drop: Rust Fest',
+      itemName: 'Rust Door',
+    });
+  });
+});

@@ -49,6 +49,8 @@ const HEALTH_EVENTS = [
   'auth_blocked',
   'auto_claim_attempted',
   'auto_claim_aborted',
+  'drop_claimed',
+  'account_synced',
   'offline_waiting',
 ] as const;
 const DEBUG_CHANNELS = ['api', 'dom'] as const;
@@ -192,6 +194,7 @@ function isKeeperConfig(value: unknown): value is KeeperConfig {
     isBoolean(value.ecoMode160p) &&
     isBoolean(value.tabMute) &&
     isBoolean(value.autoClaimEnabled) &&
+    (value.autoClaimDropsEnabled === undefined || isBoolean(value.autoClaimDropsEnabled)) &&
     (value.autoClaimCutoffHourLocal === undefined || isNullableNumber(value.autoClaimCutoffHourLocal)) &&
     isFiniteNumber(value.pollIntervalSeconds) &&
     isFiniteNumber(value.stallThresholdSeconds)
@@ -282,6 +285,7 @@ function sanitizeForExport(state: AppState): AppState {
         : [],
       hopOnCategoryMismatch: kc.hopOnCategoryMismatch ?? true,
       hopOnStreamRefresh: kc.hopOnStreamRefresh ?? true,
+      autoClaimDropsEnabled: Boolean(kc.autoClaimDropsEnabled ?? false),
       autoClaimCutoffHourLocal: kc.autoClaimCutoffHourLocal ?? null,
     },
     xpSamples: tailSlice(state.xpSamples, MAX_XP_SAMPLES),

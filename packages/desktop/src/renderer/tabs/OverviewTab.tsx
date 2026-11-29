@@ -5,6 +5,7 @@ import {
   type UiPrefs,
   type WatchSession,
 } from '@kick-tracker/core';
+import type { DesktopRuntimeStatus } from '../../shared/ipc.js';
 import { KICK_THEME } from '../theme.js';
 import {
   deriveDashboardMetrics,
@@ -19,6 +20,8 @@ import {
 export interface OverviewTabProps {
   state: AppState;
   nowMs: number;
+  status?: DesktopRuntimeStatus;
+  onSyncAccountNow?: () => Promise<DesktopActionOutcome>;
   onUpdateUiPrefs: (patch: Partial<UiPrefs>) => Promise<DesktopActionOutcome>;
 }
 
@@ -118,10 +121,18 @@ function getConfidenceStyle(confidence: 'baseline' | 'calibrating' | 'calibrated
   }
 }
 
-export function OverviewTab({ state, nowMs, onUpdateUiPrefs }: OverviewTabProps) {
+export function OverviewTab({
+  state,
+  nowMs,
+  status,
+  onSyncAccountNow,
+  onUpdateUiPrefs,
+}: OverviewTabProps) {
   const metrics = deriveDashboardMetrics(state, nowMs);
   const currentLevel = state.profileProgress?.level ?? 0;
 
+  const [syncBusy, setSyncBusy] = useState<boolean>(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [targetLevelInput, setTargetLevelInput] = useState<string>(() =>
     String(currentLevel > 0 ? currentLevel + 5 : 10),
   );
@@ -207,8 +218,42 @@ export function OverviewTab({ state, nowMs, onUpdateUiPrefs }: OverviewTabProps)
               <div className="kd-muted kd-mono" style={{ fontSize: '12px' }}>
                 {state.profileProgress ? `Target Lvl ${metrics.eta.targetLevel}` : 'No profile yet'}
               </div>
+              {onSyncAccountNow && (
+                <button
+                  type="button"
+                  className="kd-btn"
+                  style={{ marginTop: '6px', fontSize: '11px', padding: '4px 9px' }}
+                  disabled={syncBusy}
+                  onClick={() => {
+                    setSyncBusy(true);
+                    setSyncError(null);
+                    void onSyncAccountNow()
+                      .then((res) => {
+                        if (!res.ok) setSyncError(res.error);
+                      })
+                      .finally(() => setSyncBusy(false));
+                  }}
+                >
+                  {syncBusy ? 'Syncing...' : 'Sync Account & Inventory'}
+                </button>
+              )}
             </div>
           </div>
+
+          {syncError && (
+            <div className="kd-alert" style={{ marginBottom: '8px' }}>
+              {syncError}
+            </div>
+          )}
+
+          {status?.accountSync && (
+            <div className="kd-muted kd-mono" style={{ fontSize: '11px', marginBottom: '8px' }}>
+              Synced {formatDateTimeCompact(status.accountSync.syncedAt)} •{' '}
+              {status.accountSync.followedChannelsCount} followed •{' '}
+              {status.accountSync.collectiblesOwnedCount + status.accountSync.rewardsInventoryCount}{' '}
+              inventory items
+            </div>
+          )}
 
           <div className="kd-bar-track" style={{ height: '10px', marginBottom: '8px' }}>
             <div

@@ -199,6 +199,12 @@ export function SettingsTab({
     if (!res.ok) setSettingsError(res.error);
   };
 
+  const handleAutoClaimDropsToggle = async (checked: boolean): Promise<void> => {
+    setSettingsError(null);
+    const res = await onUpdateKeeperConfig({ autoClaimDropsEnabled: checked });
+    if (!res.ok) setSettingsError(res.error);
+  };
+
   const handleCutoffHourChange = async (val: string): Promise<void> => {
     setCutoffHourDraft(val);
     if (!val.trim()) {
@@ -735,20 +741,37 @@ export function SettingsTab({
             Action Needed.
           </div>
 
-          <label className="kd-toggle-row" style={{ marginBottom: '16px' }}>
+          <label className="kd-toggle-row" style={{ marginBottom: '10px' }}>
             <div>
               <div style={{ fontWeight: 700 }}>
                 Enable Opt-In Auto-Claim ({state.keeperConfig.autoClaimEnabled ? 'ON' : 'OFF'})
               </div>
               <div className="kd-muted" style={{ fontSize: '11px' }}>
-                Attempts at most one safe claim per cycle on the active Kick worker when a claim
-                button is visible.
+                Automatically claims/opens Daily &amp; Watch cases via Kick&apos;s API (with safe
+                DOM button fallback) when available.
               </div>
             </div>
             <input
               type="checkbox"
               checked={state.keeperConfig.autoClaimEnabled}
               onChange={(e) => void handleAutoClaimToggle(e.target.checked)}
+            />
+          </label>
+
+          <label className="kd-toggle-row" style={{ marginBottom: '16px' }}>
+            <div>
+              <div style={{ fontWeight: 700 }}>
+                Auto-Claim Completed Drops (
+                {state.keeperConfig.autoClaimDropsEnabled ? 'ON' : 'OFF'})
+              </div>
+              <div className="kd-muted" style={{ fontSize: '11px' }}>
+                Automatically claims finished Kick Drops rewards as soon as they reach 100%.
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={Boolean(state.keeperConfig.autoClaimDropsEnabled)}
+              onChange={(e) => void handleAutoClaimDropsToggle(e.target.checked)}
             />
           </label>
 

@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   computeRewardAnalytics,
   RARITY_META,
@@ -6,10 +6,12 @@ import {
   type AppState,
   type CaseType,
   type ItemCategory,
+  type KeeperConfig,
   type RarityTier,
   type RewardStatsFilter,
   type RewardUnpackRecord,
 } from '@kick-tracker/core';
+import type { DesktopRuntimeStatus } from '../../shared/ipc.js';
 import { KICK_THEME } from '../theme.js';
 import {
   CASE_TYPE_OPTIONS,
@@ -33,6 +35,10 @@ export type ManualRewardPayload = Omit<RewardUnpackRecord, 'id' | 'dedupeKey' | 
 
 export interface RewardsTabProps {
   state: AppState;
+  status?: DesktopRuntimeStatus;
+  onUpdateKeeperConfig?: (patch: Partial<KeeperConfig>) => Promise<DesktopActionOutcome>;
+  onSyncAccountNow?: () => Promise<DesktopActionOutcome>;
+  onClaimReadyNow?: () => Promise<DesktopActionOutcome>;
   onLogReward: (record: ManualRewardPayload) => Promise<DesktopActionOutcome>;
   onUpdateReward: (
     id: string,
@@ -139,6 +145,10 @@ export function sanitizeRewardEditPatch(
 
 export function RewardsTab({
   state,
+  status,
+  onUpdateKeeperConfig,
+  onSyncAccountNow,
+  onClaimReadyNow,
   onLogReward,
   onUpdateReward,
   onDeleteReward,
@@ -147,7 +157,26 @@ export function RewardsTab({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [busy, setBusy] = useState<boolean>(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [automationFeedback, setAutomationFeedback] = useState<{
+    tone: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const [cutoffHourDraft, setCutoffHourDraft] = useState<string>(() =>
+    state.keeperConfig.autoClaimCutoffHourLocal !== null &&
+    state.keeperConfig.autoClaimCutoffHourLocal !== undefined
+      ? String(state.keeperConfig.autoClaimCutoffHourLocal)
+      : '23',
+  );
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (
+      state.keeperConfig.autoClaimCutoffHourLocal !== null &&
+      state.keeperConfig.autoClaimCutoffHourLocal !== undefined
+    ) {
+      setCutoffHourDraft(String(state.keeperConfig.autoClaimCutoffHourLocal));
+    }
+  }, [state.keeperConfig.autoClaimCutoffHourLocal]);
 
   const [modalOpen, setModalOpen] = useState<boolean>(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -289,8 +318,296 @@ export function RewardsTab({
 
   const savedHoursText = (analytics.totalBonusWatchMinutes / 60).toFixed(1);
 
+  const challenges = status?.kickChallenges ?? [];
+  const boxedCount = status?.boxedRewardIds?.length ?? 0;
+  const readyDropCount = (status?.dropsCampaigns ?? []).reduce(
+    (sum, camp) => sum + camp.rewards.filter((r) => r.readyToClaim && !r.claimed).length,
+    0,
+  );
+  const claimableChallengesCount = challenges.filter((c) => c.status === 'claimable').length;
+  const totalReadyToClaim = claimableChallengesCount + boxedCount + readyDropCount;
+  const claimImmediately = state.keeperConfig.autoClaimCutoffHourLocal === null;
+  const accountSync = status?.accountSync ?? null;
+
+  const handleToggleAutoClaim = async (checked: boolean): Promise<void> => {
+    if (!onUpdateKeeperConfig) return;
+    setAutomationFeedback(null);
+    const res = await onUpdateKeeperConfig({ autoClaimEnabled: checked });
+    if (!res.ok) {
+      setAutomationFeedback({ tone: 'error', message: res.error });
+    }
+  };
+
+  const handleToggleAutoClaimDrops = async (checked: boolean): Promise<void> => {
+    if (!onUpdateKeeperConfig) return;
+    setAutomationFeedback(null);
+    const res = await onUpdateKeeperConfig({ autoClaimDropsEnabled: checked });
+    if (!res.ok) {
+      setAutomationFeedback({ tone: 'error', message: res.error });
+    }
+  };
+
+  const handleSelectTimingMode = async (immediate: boolean): Promise<void> => {
+    if (!onUpdateKeeperConfig) return;
+    setAutomationFeedback(null);
+    if (immediate) {
+      const res = await onUpdateKeeperConfig({ autoClaimCutoffHourLocal: null });
+      if (!res.ok) setAutomationFeedback({ tone: 'error', message: res.error });
+      return;
+    }
+    const parsed = Number.parseInt(cutoffHourDraft, 10);
+    const hour = Number.isFinite(parsed) && parsed >= 0 && parsed <= 23 ? parsed : 23;
+    setCutoffHourDraft(String(hour));
+    const res = await onUpdateKeeperConfig({ autoClaimCutoffHourLocal: hour });
+    if (!res.ok) setAutomationFeedback({ tone: 'error', message: res.error });
+  };
+
+  const handleCutoffDraftChange = async (raw: string): Promise<void> => {
+    setCutoffHourDraft(raw);
+    if (!onUpdateKeeperConfig) return;
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 23) {
+      const res = await onUpdateKeeperConfig({ autoClaimCutoffHourLocal: parsed });
+      if (!res.ok) setAutomationFeedback({ tone: 'error', message: res.error });
+    }
+  };
+
+  const handleSyncInventoryNow = async (): Promise<void> => {
+    if (!onSyncAccountNow) return;
+    setBusy(true);
+    setAutomationFeedback(null);
+    try {
+      const res = await onSyncAccountNow();
+      if (!res.ok) {
+        setAutomationFeedback({ tone: 'error', message: res.error });
+      } else {
+        setAutomationFeedback({
+          tone: 'success',
+          message: 'Kick profile, cases, inventory collectibles, and drops history synced.',
+        });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleClaimReadyNow = async (): Promise<void> => {
+    if (!onClaimReadyNow) return;
+    setBusy(true);
+    setAutomationFeedback(null);
+    try {
+      const res = await onClaimReadyNow();
+      if (!res.ok) {
+        setAutomationFeedback({ tone: 'error', message: res.error });
+      } else {
+        setAutomationFeedback({
+          tone: 'success',
+          message: 'Claimed available Kick reward(s) and updated your unpack history.',
+        });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="kd-stack">
+      <section
+        className="kd-card"
+        style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+      >
+        <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
+          <div>
+            <h2 className="kd-section-title">Auto-Open Cases &amp; Inventory Sync</h2>
+            <p className="kd-muted kd-subtext">
+              Automatically open Daily &amp; Watch cases as soon as they unlock and scan previous
+              rewards from your Kick inventory.
+            </p>
+          </div>
+          <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="kd-btn"
+              disabled={busy || !onSyncAccountNow}
+              onClick={() => void handleSyncInventoryNow()}
+            >
+              Scan Inventory &amp; Sync All
+            </button>
+            <button
+              type="button"
+              className={totalReadyToClaim > 0 ? 'kd-btn kd-btn-primary' : 'kd-btn'}
+              disabled={busy || !onClaimReadyNow}
+              onClick={() => void handleClaimReadyNow()}
+            >
+              {totalReadyToClaim > 0
+                ? `Claim Ready Now (${totalReadyToClaim})`
+                : 'Claim Ready Now'}
+            </button>
+          </div>
+        </div>
+
+        <div className="kd-grid-2" style={{ gap: '10px', marginBottom: '12px' }}>
+          <label className="kd-toggle-row">
+            <div>
+              <div style={{ fontWeight: 700 }}>
+                Auto-Open Cases When Available (
+                {state.keeperConfig.autoClaimEnabled ? 'ON' : 'OFF'})
+              </div>
+              <div className="kd-muted" style={{ fontSize: '11px' }}>
+                Opens Daily &amp; 3h Watch Reward cases automatically via Kick&apos;s rewards API
+                (with safe DOM fallback). Never bypasses CAPTCHAs or verification.
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              aria-label="Auto-Open Cases When Available"
+              checked={state.keeperConfig.autoClaimEnabled}
+              onChange={(e) => void handleToggleAutoClaim(e.target.checked)}
+            />
+          </label>
+
+          <label className="kd-toggle-row">
+            <div>
+              <div style={{ fontWeight: 700 }}>
+                Auto-Claim Completed Drops (
+                {state.keeperConfig.autoClaimDropsEnabled ? 'ON' : 'OFF'})
+              </div>
+              <div className="kd-muted" style={{ fontSize: '11px' }}>
+                Automatically claims Kick Drops rewards as soon as a campaign reward reaches 100%.
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              aria-label="Auto-Claim Completed Drops"
+              checked={Boolean(state.keeperConfig.autoClaimDropsEnabled)}
+              onChange={(e) => void handleToggleAutoClaimDrops(e.target.checked)}
+            />
+          </label>
+        </div>
+
+        <div
+          className="kd-row"
+          style={{
+            flexWrap: 'wrap',
+            gap: '8px',
+            padding: '10px 12px',
+            background: '#0B0E0F',
+            borderRadius: '8px',
+            border: `1px solid ${KICK_THEME.border}`,
+            marginBottom: '10px',
+          }}
+        >
+          <span className="kd-muted" style={{ fontSize: '12px', fontWeight: 600 }}>
+            Case Open Timing:
+          </span>
+          <button
+            type="button"
+            className={claimImmediately ? 'kd-seg kd-seg-active' : 'kd-seg'}
+            onClick={() => void handleSelectTimingMode(true)}
+          >
+            Open Immediately When Ready
+          </button>
+          <button
+            type="button"
+            className={!claimImmediately ? 'kd-seg kd-seg-active' : 'kd-seg'}
+            onClick={() => void handleSelectTimingMode(false)}
+          >
+            Wait Until Cutoff Hour
+          </button>
+          {!claimImmediately && (
+            <label className="kd-row" style={{ gap: '6px', marginLeft: '4px' }}>
+              <span className="kd-muted" style={{ fontSize: '11px' }}>
+                Local Hour (0–23):
+              </span>
+              <input
+                type="number"
+                min={0}
+                max={23}
+                step={1}
+                className="kd-input kd-mono"
+                style={{ width: '72px', padding: '4px 8px' }}
+                value={cutoffHourDraft}
+                onChange={(e) => void handleCutoffDraftChange(e.target.value)}
+              />
+            </label>
+          )}
+        </div>
+
+        {(challenges.length > 0 || boxedCount > 0 || readyDropCount > 0 || accountSync) && (
+          <div className="kd-row" style={{ flexWrap: 'wrap', gap: '8px', justifyContent: 'flex-start' }}>
+            {challenges.map((ch) => {
+              const isClaimable = ch.status === 'claimable';
+              const isClaimed = ch.status === 'claimed';
+              return (
+                <span
+                  key={ch.id}
+                  className="kd-badge kd-mono"
+                  style={
+                    isClaimable
+                      ? {
+                          color: KICK_THEME.accent,
+                          borderColor: 'rgba(83, 252, 24, 0.45)',
+                          background: 'rgba(83, 252, 24, 0.14)',
+                        }
+                      : isClaimed
+                        ? { color: '#60A5FA', borderColor: 'rgba(59, 130, 246, 0.4)' }
+                        : undefined
+                  }
+                >
+                  {ch.name}: {ch.status}
+                  {ch.progressMinutes !== null && ch.targetMinutes !== null
+                    ? ` (${ch.progressMinutes}/${ch.targetMinutes}m)`
+                    : ''}
+                </span>
+              );
+            })}
+            {boxedCount > 0 && (
+              <span
+                className="kd-badge kd-mono"
+                style={{
+                  color: KICK_THEME.accent,
+                  borderColor: 'rgba(83, 252, 24, 0.45)',
+                  background: 'rgba(83, 252, 24, 0.14)',
+                }}
+              >
+                Boxed Cases Ready: {boxedCount}
+              </span>
+            )}
+            {readyDropCount > 0 && (
+              <span
+                className="kd-badge kd-mono"
+                style={{
+                  color: KICK_THEME.accent,
+                  borderColor: 'rgba(83, 252, 24, 0.45)',
+                  background: 'rgba(83, 252, 24, 0.14)',
+                }}
+              >
+                Drops Ready to Claim: {readyDropCount}
+              </span>
+            )}
+            {accountSync && (
+              <span className="kd-badge kd-mono kd-muted">
+                Last Sync: {formatDateTimeCompact(accountSync.syncedAt)} •{' '}
+                {accountSync.collectiblesOwnedCount} collectibles •{' '}
+                {accountSync.rewardsInventoryCount} rewards • {accountSync.claimedDropsCount}{' '}
+                drops claimed
+              </span>
+            )}
+          </div>
+        )}
+
+        {automationFeedback && (
+          <div
+            className={
+              automationFeedback.tone === 'success' ? 'kd-alert kd-alert-success' : 'kd-alert'
+            }
+            style={{ marginTop: '10px' }}
+          >
+            {automationFeedback.message}
+          </div>
+        )}
+      </section>
+
       <section
         className="kd-card"
         style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}

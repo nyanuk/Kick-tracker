@@ -230,9 +230,17 @@ function buildMainWorldTapScript(): string {
       }
       return false;
     }
+    function isAllowedApiHost(hostname) {
+      if (typeof hostname !== 'string') return false;
+      const lower = hostname.toLowerCase();
+      return lower === 'kick.com' || lower === 'www.kick.com' || lower === 'web.kick.com';
+    }
     function classifyPayload(raw, endpointPath) {
       if (raw === null || typeof raw !== 'object') return null;
       if (isRecord(raw)) {
+        if (/^\\/v1\\/gamification\\/(?:user\\/level|streak|challenges)|^\\/v[12]\\/rewards(?:\\/boxed)?/i.test(endpointPath)) {
+          return endpointPath.includes('user/level') ? 'progression' : 'rewards';
+        }
         const candidates = collectCandidates(raw);
         const hasRewardUnpack = candidates.some((obj) => hasAnyDefinedKey(obj, REWARD_UNPACK_KEYS) || (isRecord(obj.item) && (typeof obj.item.name === 'string' || typeof obj.item.title === 'string') && (hasAnyDefinedKey(obj, ['rarity', 'rarity_tier', 'case_type', 'case_name']) || /(reward|unpack|case)/i.test(endpointPath))));
         if (hasRewardUnpack) return 'rewards';
@@ -262,7 +270,7 @@ function buildMainWorldTapScript(): string {
         const reqUrl = resolveUrl(input, baseHref);
         const respUrl = typeof response.url === 'string' && response.url.length > 0 ? resolveUrl(response.url, baseHref) : reqUrl;
         const targetUrl = respUrl ?? reqUrl;
-        if (!targetUrl || targetUrl.origin !== KICK_ORIGIN) return;
+        if (!targetUrl || targetUrl.protocol !== 'https:' || !isAllowedApiHost(targetUrl.hostname)) return;
         const json = await response.clone().json();
         const kind = classifyPayload(json, targetUrl.pathname);
         if (!kind) return;

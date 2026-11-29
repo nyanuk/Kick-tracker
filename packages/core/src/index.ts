@@ -31,6 +31,8 @@ export {
   type DebugCaptureEntry,
   type DropRewardProgress,
   type DropCampaignProgress,
+  type KickChallengeStatus,
+  type AccountSyncSummary,
   type AppState,
 } from './storage/schema.js';
 
@@ -107,6 +109,17 @@ export {
   parseDropCampaignsAndProgress,
   selectNextDropCampaign,
 } from './drops/dropPlanner.js';
+
+export {
+  parseKickUserPayload,
+  parseGamificationLevelPayload,
+  parseGamificationStreakPayload,
+  parseGamificationChallengesPayload,
+  parseChallengeClaimResponse,
+  parseCollectiblesInventoryPayload,
+  parseUserRewardsInventoryPayload,
+  extractClaimedDropRewards,
+} from './parsers/accountSyncParser.js';
 
 export {
   parseDomProfileSnapshot,

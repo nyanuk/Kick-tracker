@@ -1824,4 +1824,195 @@ describe('desktopKeeperEngine', () => {
     expect(hoppedSnap.appState.keeperRuntime.activeChannelSlug).toBe('cstwo');
     expect(mock.navigatedUrls[mock.navigatedUrls.length - 1]).toBe('https://kick.com/cstwo');
   });
+
+  it('syncs account & inventory without duplicates, respects immediate vs cutoff case auto-claiming, claims multiple cases per cycle, and claims drops', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const mock = createMockActions();
+    const nowNoon = new Date(2026, 10, 29, 12, 0, 0).getTime();
+    const claimedCalls: string[] = [];
+    const unboxedCalls: string[][] = [];
+    const claimedDrops: Array<{ campaignId: string; rewardId: string }> = [];
+
+    mock.actions.syncAccountAndInventory = vi.fn(async (cycleKey: string) => ({
+      authenticated: true,
+      username: 'nanuk_tv',
+      profileProgress: {
+        username: 'nanuk_tv',
+        level: 40,
+        progressXp: 200,
+        xpToNextLevel: 800,
+        totalXp: 30200,
+        percentToNextLevel: 20,
+        source: 'api' as const,
+        updatedAt: new Date(nowNoon).toISOString(),
+      },
+      streakPatch: {
+        currentStreakDays: 7,
+        freezeCount: 2,
+        watchCaseName: 'Sunset Reward Case',
+        watchCaseProgressMinutes: 180,
+        watchCaseTargetMinutes: 180,
+        watchCaseCycleKey: cycleKey,
+        updatedAt: new Date(nowNoon).toISOString(),
+      },
+      challenges: [
+        {
+          id: 'ch-daily',
+          name: 'Daily Reward',
+          description: null,
+          recurrence: 'daily',
+          contributesToStreak: true,
+          status: 'claimable' as const,
+          progressMinutes: null,
+          targetMinutes: null,
+          resetsAtIso: null,
+          eventEndsAtIso: null,
+        },
+        {
+          id: 'ch-sunset',
+          name: 'Sunset Reward Case',
+          description: null,
+          recurrence: 'event',
+          contributesToStreak: false,
+          status: 'claimable' as const,
+          progressMinutes: 180,
+          targetMinutes: 180,
+          resetsAtIso: null,
+          eventEndsAtIso: null,
+        },
+      ],
+      boxedRewardIds: ['bx-1'],
+      inventoryRewards: [
+        {
+          id: 'kick-collectible:old-1',
+          dedupeKey: 'kick:collectible:old-1',
+          openedAt: '2026-11-10T10:00:00.000Z',
+          caseType: 'other' as const,
+          caseName: 'Kick Inventory (Collectible)',
+          itemName: 'Vintage Sticker',
+          itemCategory: 'collectible' as const,
+          rarity: 'epic' as const,
+          isDuplicate: false,
+          bonusWatchMinutes: 0,
+          source: 'auto_api' as const,
+          notes: 'Synced from Kick Inventory',
+        },
+      ],
+      dropsCampaigns: [
+        {
+          id: 'camp-rust',
+          name: 'Rust Drops',
+          organizationName: 'Facepunch',
+          categoryName: 'Rust',
+          categorySlug: 'rust',
+          eligibleChannelSlugs: ['rustguy'],
+          startsAt: '2026-11-01T00:00:00.000Z',
+          endsAt: '2026-12-30T00:00:00.000Z',
+          status: 'active' as const,
+          progressMinutes: 60,
+          maxRequiredMinutes: 60,
+          remainingMinutes: 0,
+          allClaimed: false,
+          hasReadyReward: true,
+          rewards: [
+            {
+              id: 'drop-r1',
+              name: 'Rust Door',
+              requiredMinutes: 60,
+              progressMinutes: 60,
+              claimed: false,
+              readyToClaim: true,
+            },
+          ],
+          updatedAt: new Date(nowNoon).toISOString(),
+        },
+      ],
+      followedChannels: [
+        { slug: 'rustguy', isLive: true, isFollowed: true, viewerCount: 500 },
+      ],
+      summary: {
+        syncedAt: new Date(nowNoon).toISOString(),
+        authenticated: true,
+        username: 'nanuk_tv',
+        levelSynced: true,
+        streakSynced: true,
+        challengesCount: 2,
+        claimableChallengesCount: 2,
+        boxedRewardsCount: 1,
+        collectiblesOwnedCount: 1,
+        rewardsInventoryCount: 0,
+        claimedDropsCount: 0,
+        followedChannelsCount: 1,
+      },
+    }));
+
+    mock.actions.claimChallenge = vi.fn(async (ch, cycleKey) => {
+      claimedCalls.push(ch.id);
+      return {
+        ok: true,
+        status: 200,
+        reward: {
+          id: `kick-challenge:${ch.id}:${cycleKey}`,
+          dedupeKey: `kick:challenge:${ch.id}:${cycleKey}`,
+          openedAt: new Date(nowNoon).toISOString(),
+          caseType: (ch.contributesToStreak ? 'daily' : 'watch_event') as 'daily' | 'watch_event',
+          caseName: ch.name,
+          itemName: ch.id === 'ch-daily' ? 'Daily Emote' : 'Sunset Badge',
+          itemCategory: (ch.id === 'ch-daily' ? 'emote' : 'badge') as 'emote' | 'badge',
+          rarity: (ch.id === 'ch-daily' ? 'rare' : 'legendary') as 'rare' | 'legendary',
+          isDuplicate: false,
+          bonusWatchMinutes: 0,
+          source: 'auto_api' as const,
+        },
+      };
+    });
+
+    mock.actions.unboxRewards = vi.fn(async (ids) => {
+      unboxedCalls.push([...ids]);
+      return { ok: true, status: 200 };
+    });
+
+    mock.actions.claimDropReward = vi.fn(async (campaignId, rewardId) => {
+      claimedDrops.push({ campaignId, rewardId });
+      return { ok: true, status: 200 };
+    });
+
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+
+    // With cutoff set to 23:00 and autoClaimEnabled true, noon sync imports inventory WITHOUT claiming cases yet
+    await engine.dispatchAction({
+      type: 'KEEPER_UPDATE_CONFIG',
+      patch: { autoClaimEnabled: true, autoClaimCutoffHourLocal: 23, autoClaimDropsEnabled: true },
+    });
+
+    const sync1 = await engine.dispatchAction({ type: 'SYNC_ACCOUNT_NOW' }, nowNoon);
+    expect(sync1.ok).toBe(true);
+    expect(sync1.snapshot.appState.profileProgress?.username).toBe('nanuk_tv');
+    expect(sync1.snapshot.appState.streakState.currentStreakDays).toBe(7);
+    expect(sync1.snapshot.appState.rewardUnpacks.some((r) => r.itemName === 'Vintage Sticker')).toBe(true);
+    expect(sync1.snapshot.status.accountSync?.newlyImportedRewardsCount).toBe(1);
+    expect(claimedCalls).toEqual([]);
+    // Drop was ready and autoClaimDropsEnabled is true -> claimed immediately!
+    expect(claimedDrops).toEqual([{ campaignId: 'camp-rust', rewardId: 'drop-r1' }]);
+
+    // Repeat sync does NOT duplicate Vintage Sticker or Rust Door
+    const sync2 = await engine.dispatchAction({ type: 'SYNC_ACCOUNT_NOW' }, nowNoon + 60_000);
+    expect(sync2.snapshot.status.accountSync?.newlyImportedRewardsCount).toBe(0);
+    expect(
+      sync2.snapshot.appState.rewardUnpacks.filter((r) => r.itemName === 'Vintage Sticker'),
+    ).toHaveLength(1);
+
+    // Clear cutoff hour -> open immediately when available -> claims BOTH daily & sunset cases and unboxes bx-1
+    await engine.dispatchAction({
+      type: 'KEEPER_UPDATE_CONFIG',
+      patch: { autoClaimCutoffHourLocal: null },
+    });
+    const immediateSnap = await engine.syncAccountAndInventory(nowNoon + 120_000);
+    expect(claimedCalls).toEqual(['ch-daily', 'ch-sunset']);
+    expect(unboxedCalls).toEqual([['bx-1']]);
+    expect(immediateSnap.appState.rewardUnpacks.some((r) => r.itemName === 'Daily Emote')).toBe(true);
+    expect(immediateSnap.appState.rewardUnpacks.some((r) => r.itemName === 'Sunset Badge')).toBe(true);
+    expect(immediateSnap.status.kickChallenges.every((c) => c.status === 'claimed')).toBe(true);
+  });
 });

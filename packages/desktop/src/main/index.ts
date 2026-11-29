@@ -134,6 +134,7 @@ if (!gotSingleInstanceLock) {
     let trayRef: ReturnType<typeof createTrayController> | null = null;
     let openDashboardRef: (() => void) | null = null;
     let runPollTickRef: (() => Promise<void>) | null = null;
+    let runAccountSyncTickRef: (() => Promise<void>) | null = null;
 
     const publishSnapshot = (snapshot: DesktopStateSnapshot): void => {
       trayRef?.update(snapshot);
@@ -176,12 +177,14 @@ if (!gotSingleInstanceLock) {
         const res = await engineRef.handleBrowserAuthCookies(cookies);
         publishSnapshot(res.snapshot);
         openDashboardRef?.();
-        if (res.ok && res.snapshot.appState.keeperConfig.enabled) {
-          void runDropsScanTick()
-            .then(() => runPollTickRef?.())
-            .catch(() => {});
-        } else {
-          void runDropsScanTick().catch(() => {});
+        if (res.ok) {
+          const syncThenDrops = async (): Promise<void> => {
+            await (runAccountSyncTickRef?.() ?? runDropsScanTick());
+            if (res.snapshot.appState.keeperConfig.enabled) {
+              await runPollTickRef?.();
+            }
+          };
+          void syncThenDrops().catch(() => {});
         }
         return res.ok ? { ok: true } : { ok: false, error: res.error };
       },
@@ -274,9 +277,20 @@ if (!gotSingleInstanceLock) {
         action.type === 'IMPORT_KICK_COOKIE' &&
         result.ok
       ) {
-        void runDropsScanTick()
+        void runAccountSyncTick()
           .then(() => (result.snapshot.appState.keeperConfig.enabled ? runPollTick() : undefined))
           .catch(() => {});
+      } else if (
+        action.type === 'KEEPER_UPDATE_CONFIG' &&
+        result.ok &&
+        (action.patch.autoClaimEnabled === true ||
+          action.patch.autoClaimDropsEnabled === true ||
+          action.patch.autoClaimCutoffHourLocal !== undefined)
+      ) {
+        void runAccountSyncTick().catch(() => {});
+        if (result.snapshot.appState.keeperConfig.enabled) {
+          void runPollTick().catch(() => {});
+        }
       } else if (
         action.type === 'KEEPER_UPDATE_CONFIG' &&
         result.ok &&
@@ -314,6 +328,18 @@ if (!gotSingleInstanceLock) {
       const snapshot = await engine.updateDropsCampaigns(campaigns);
       publishSnapshot(snapshot);
     };
+
+    const runAccountSyncTick = async (): Promise<void> => {
+      if (kickWorker.actions.syncAccountAndInventory) {
+        const snapshot = await engine.syncAccountAndInventory();
+        publishSnapshot(snapshot);
+        if (snapshot.status.accountSync?.authenticated) {
+          return;
+        }
+      }
+      await runDropsScanTick();
+    };
+    runAccountSyncTickRef = runAccountSyncTick;
 
     const runPollTick = async (): Promise<void> => {
       const state = await store.loadAppState();
@@ -555,11 +581,11 @@ if (!gotSingleInstanceLock) {
       startupSnapshot.appState.keeperConfig.enabled &&
       startupSnapshot.appState.keeperRuntime.playbackState !== 'auth_blocked'
     ) {
-      void runDropsScanTick()
+      void runAccountSyncTick()
         .then(() => runPollTick())
         .catch(() => {});
     } else {
-      void runDropsScanTick().catch(() => {});
+      void runAccountSyncTick().catch(() => {});
     }
 
     pollTimer = setInterval(() => {
@@ -574,7 +600,7 @@ if (!gotSingleInstanceLock) {
     }, WATCHDOG_INTERVAL_MS);
 
     dropsTimer = setInterval(() => {
-      void runDropsScanTick().catch(() => {});
+      void runAccountSyncTick().catch(() => {});
     }, DROPS_SCAN_INTERVAL_MS);
   });
 }
