@@ -1168,4 +1168,59 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(html).toContain('aria-label="Locked"');
     expect(html).toContain('View');
   });
+
+  it('RewardsTab displays watch-time rewards in minutes (<60m), hours (60m+), and days (24h+)', () => {
+    const baseApp = createPopulatedAppState();
+    const watchSnap = createPopulatedSnapshot({
+      appState: {
+        ...baseApp,
+        rewardUnpacks: [
+          makeReward({
+            id: 'r-6h',
+            caseType: 'watch_event',
+            caseName: 'Sunset Reward Case',
+            itemName: '+360m Watch Time XP',
+            itemCategory: 'xp',
+            bonusWatchMinutes: 360,
+          }),
+          makeReward({
+            id: 'r-1d',
+            caseType: 'watch_event',
+            caseName: 'Sunset Reward Case',
+            itemName: '+1140m Watch Time',
+            itemCategory: 'xp',
+            isDuplicate: true,
+            bonusWatchMinutes: 1140,
+            notes: 'Duplicate consolation (+1140m)',
+          }),
+          makeReward({
+            id: 'r-25m',
+            caseType: 'daily',
+            caseName: 'Daily Reward',
+            itemName: '+25m Watch Time',
+            itemCategory: 'other',
+            isDuplicate: true,
+            bonusWatchMinutes: 25,
+            notes: 'Duplicate consolation (+25m)',
+          }),
+        ],
+      },
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(DashboardApp, {
+        initialSnapshot: watchSnap,
+        initialTab: 'rewards',
+        nowMsOverride: NOW_MS,
+      }),
+    );
+
+    expect(html).toContain('+6h Watch Time XP');
+    expect(html).toContain('+19h Watch Time');
+    expect(html).toContain('Duplicate (+19h)');
+    expect(html).toContain('+25m Watch Time');
+    expect(html).toContain('Duplicate (+25m)');
+    // Total: 360 + 1140 + 25 = 1525m = 1d 1h 25m
+    expect(html).toContain('1d 1h 25m');
+  });
 });

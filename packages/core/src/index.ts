@@ -112,6 +112,8 @@ export {
 } from './drops/dropPlanner.js';
 
 export {
+  formatWatchMinutes,
+  formatWatchMinutesText,
   parseKickUserPayload,
   parseGamificationLevelPayload,
   parseGamificationStreakPayload,

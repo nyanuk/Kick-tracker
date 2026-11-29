@@ -67,6 +67,46 @@ function toIsoOrNull(raw: string | null): string | null {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
 
+/**
+ * Format watch-time minutes as minutes (< 60m), hours (60m–23h 59m), or days (24h+).
+ */
+export function formatWatchMinutes(minutes: number): string {
+  if (!Number.isFinite(minutes) || minutes <= 0) {
+    return '0m';
+  }
+  const total = Math.round(minutes);
+  if (total < 60) {
+    return `${total}m`;
+  }
+  if (total < 1_440) {
+    const h = Math.floor(total / 60);
+    const m = total % 60;
+    return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  }
+  const d = Math.floor(total / 1_440);
+  const rem = total % 1_440;
+  const h = Math.floor(rem / 60);
+  const m = rem % 60;
+  const parts = [`${d}d`];
+  if (h > 0) parts.push(`${h}h`);
+  if (m > 0) parts.push(`${m}m`);
+  return parts.join(' ');
+}
+
+/**
+ * Upgrade existing inline `+Nm` tokens >= 60 minutes inside reward labels/notes into hours/days.
+ */
+export function formatWatchMinutesText(text: string): string {
+  if (!text) return text;
+  return text.replace(/(\+)(\d+)m\b/g, (_match, plus: string, digits: string) => {
+    const mins = Number(digits);
+    if (!Number.isFinite(mins) || mins < 60) {
+      return `${plus}${digits}m`;
+    }
+    return `${plus}${formatWatchMinutes(mins)}`;
+  });
+}
+
 const IMAGE_URL_STRING_KEYS = [
   'image_url',
   'imageUrl',
@@ -396,8 +436,8 @@ function extractWinnerOrConsolationReward(
 
   const rawItemName =
     (winner ? readString(winner, ['name', 'title', 'label', 'item_name']) : null) ??
-    (watchTimeObj ? `+${bonusWatchMinutes}m Watch Time XP` : null) ??
-    (bonusWatchMinutes > 0 ? `+${bonusWatchMinutes}m Watch Time` : null);
+    (watchTimeObj ? `+${formatWatchMinutes(bonusWatchMinutes)} Watch Time XP` : null) ??
+    (bonusWatchMinutes > 0 ? `+${formatWatchMinutes(bonusWatchMinutes)} Watch Time` : null);
 
   if (!rawItemName) {
     return undefined;
@@ -437,7 +477,9 @@ function extractWinnerOrConsolationReward(
     source,
     ...(imageUrl ? { imageUrl } : {}),
     ...(collectibleId ? { collectibleId } : {}),
-    ...(isDuplicate ? { notes: `Duplicate consolation (+${bonusWatchMinutes}m)` } : {}),
+    ...(isDuplicate
+      ? { notes: `Duplicate consolation (+${formatWatchMinutes(bonusWatchMinutes)})` }
+      : {}),
   };
 }
 

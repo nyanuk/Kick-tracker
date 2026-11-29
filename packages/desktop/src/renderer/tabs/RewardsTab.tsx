@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   computeRewardAnalytics,
+  formatWatchMinutes,
+  formatWatchMinutesText,
   RARITY_META,
   RARITY_ORDER,
   type AppState,
@@ -1068,10 +1070,10 @@ export function RewardsTab({
         >
           <div className="kd-muted kd-label">Bonus Watch Time Saved</div>
           <div className="kd-mono kd-kpi" style={{ color: KICK_THEME.accent }}>
-            {analytics.totalBonusWatchMinutes}m
+            {formatWatchMinutes(analytics.totalBonusWatchMinutes)}
           </div>
           <div className="kd-muted kd-mono" style={{ fontSize: '12px', marginTop: '4px' }}>
-            {savedHoursText}h total saved
+            {analytics.totalBonusWatchMinutes}m • {savedHoursText}h total saved
           </div>
         </div>
 
@@ -1080,9 +1082,16 @@ export function RewardsTab({
           style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
         >
           <div className="kd-muted kd-label">Avg Bonus per Case / Dup</div>
-          <div className="kd-mono kd-kpi">{analytics.avgBonusMinutesPerCase.toFixed(1)}m</div>
+          <div className="kd-mono kd-kpi">
+            {analytics.avgBonusMinutesPerCase >= 60
+              ? formatWatchMinutes(Math.round(analytics.avgBonusMinutesPerCase))
+              : `${analytics.avgBonusMinutesPerCase.toFixed(1)}m`}
+          </div>
           <div className="kd-muted kd-mono" style={{ fontSize: '12px', marginTop: '4px' }}>
-            {analytics.avgBonusMinutesPerDuplicate.toFixed(1)}m per duplicate
+            {analytics.avgBonusMinutesPerDuplicate >= 60
+              ? formatWatchMinutes(Math.round(analytics.avgBonusMinutesPerDuplicate))
+              : `${analytics.avgBonusMinutesPerDuplicate.toFixed(1)}m`}{' '}
+            per duplicate
           </div>
         </div>
 
@@ -1284,10 +1293,12 @@ export function RewardsTab({
                             )}
                           </div>
                           <div>
-                            <div style={{ fontWeight: 600 }}>{record.itemName}</div>
+                            <div style={{ fontWeight: 600 }}>
+                              {formatWatchMinutesText(record.itemName)}
+                            </div>
                             <div className="kd-muted" style={{ fontSize: '11px' }}>
                               {record.itemCategory}
-                              {record.notes ? ` • ${record.notes}` : ''}
+                              {record.notes ? ` • ${formatWatchMinutesText(record.notes)}` : ''}
                             </div>
                           </div>
                         </div>
@@ -1300,7 +1311,7 @@ export function RewardsTab({
                       </td>
                       <td className="kd-mono">
                         {record.isDuplicate
-                          ? `Duplicate (+${record.bonusWatchMinutes}m)`
+                          ? `Duplicate (+${formatWatchMinutes(record.bonusWatchMinutes)})`
                           : 'New Item'}
                       </td>
                       <td className="kd-mono kd-muted">{record.source}</td>
@@ -1381,7 +1392,7 @@ export function RewardsTab({
               const isCollectible = inspectTarget.kind === 'collectible';
               const title = isCollectible
                 ? inspectTarget.item.name
-                : inspectTarget.record.itemName;
+                : formatWatchMinutesText(inspectTarget.record.itemName);
               const tier = isCollectible
                 ? inspectTarget.item.rarity
                 : inspectTarget.record.rarity;
@@ -1477,11 +1488,13 @@ export function RewardsTab({
                       <div>
                         <strong>Result:</strong>{' '}
                         {inspectTarget.record.isDuplicate
-                          ? `Duplicate (+${inspectTarget.record.bonusWatchMinutes}m bonus watch time)`
+                          ? `Duplicate (+${formatWatchMinutes(inspectTarget.record.bonusWatchMinutes)} bonus watch time)`
                           : 'New Unlock'}
                       </div>
                       {inspectTarget.record.notes && (
-                        <div className="kd-muted">{inspectTarget.record.notes}</div>
+                        <div className="kd-muted">
+                          {formatWatchMinutesText(inspectTarget.record.notes)}
+                        </div>
                       )}
                     </div>
                   )}

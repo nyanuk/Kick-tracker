@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   extractClaimedDropRewards,
+  formatWatchMinutes,
+  formatWatchMinutesText,
   mergeCollectiblesCatalog,
   parseChallengeClaimResponse,
   parseCollectiblesInventoryPayload,
@@ -284,5 +286,38 @@ describe('accountSyncParser', () => {
       caseName: 'Drop: Rust Fest',
       itemName: 'Rust Door',
     });
+  });
+
+  it('formats watch-time minutes as minutes (<60m), hours (60m-23h59m), and days (24h+)', () => {
+    expect(formatWatchMinutes(0)).toBe('0m');
+    expect(formatWatchMinutes(25)).toBe('25m');
+    expect(formatWatchMinutes(60)).toBe('1h');
+    expect(formatWatchMinutes(90)).toBe('1h 30m');
+    expect(formatWatchMinutes(360)).toBe('6h');
+    expect(formatWatchMinutes(1440)).toBe('1d');
+    expect(formatWatchMinutes(1500)).toBe('1d 1h');
+    expect(formatWatchMinutes(1530)).toBe('1d 1h 30m');
+    expect(formatWatchMinutes(1445)).toBe('1d 5m');
+
+    expect(formatWatchMinutesText('+25m Watch Time')).toBe('+25m Watch Time');
+    expect(formatWatchMinutesText('+360m Watch Time XP')).toBe('+6h Watch Time XP');
+    expect(formatWatchMinutesText('Duplicate consolation (+1500m)')).toBe(
+      'Duplicate consolation (+1d 1h)',
+    );
+
+    const sixHourClaim = parseChallengeClaimResponse(
+      {
+        data: {
+          winner: {
+            rarity: 'common',
+            watch_time: { watch_time_minutes: 360 },
+          },
+        },
+      },
+      { id: 'ch-sunset', name: 'Sunset Reward Case', contributesToStreak: false },
+      NOW_ISO,
+      '2026-11-29',
+    );
+    expect(sixHourClaim?.itemName).toBe('+6h Watch Time XP');
   });
 });
