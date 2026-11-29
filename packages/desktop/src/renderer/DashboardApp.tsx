@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatWatchMinutes } from '@kick-tracker/core';
 import type {
   DesktopConfig,
   DesktopWorkerMode,
@@ -347,7 +348,7 @@ export function DashboardApp({
               (c) => c.id === status.activeDropCampaignId,
             );
             const label = activeCamp
-              ? `Auto Drops: ${activeCamp.categoryName} (${activeCamp.progressMinutes}/${activeCamp.maxRequiredMinutes}m)`
+              ? `Auto Drops: ${activeCamp.categoryName} (${formatWatchMinutes(activeCamp.progressMinutes)} / ${formatWatchMinutes(activeCamp.maxRequiredMinutes)})`
               : 'Auto Drops: Active / Scanning';
             return (
               <span

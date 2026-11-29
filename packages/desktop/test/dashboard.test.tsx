@@ -920,10 +920,58 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     );
 
     expect(html).toContain('Autonomous Drop Farming &amp; Stream Hopping');
-    expect(html).toContain('Auto Drops: Arkheron (60/240m)');
+    expect(html).toContain('Auto Drops: Arkheron (1h / 4h)');
     expect(html).toContain('Arkheron Launch');
     expect(html).toContain('Active Target');
+    expect(html).toContain('1h / 4h (25%)');
     expect(html).toContain('Mask Icon (30m');
+    expect(html).toContain('Skin (4h');
+
+    // Multi-day drop campaign formatting (10922m = 7d 14h 2m, 15000m = 10d 10h)
+    const longDropsSnap = createPopulatedSnapshot({
+      appState: baseApp,
+      status: {
+        ...createDefaultRuntimeStatus(),
+        dropsCampaigns: [
+          {
+            id: 'drop-sunset',
+            name: 'Sunset Drop',
+            organizationName: 'Kick',
+            categoryName: 'Grand Theft Auto VI (GTA)',
+            categorySlug: 'gta-vi',
+            eligibleChannelSlugs: [],
+            startsAt: null,
+            endsAt: null,
+            status: 'active',
+            progressMinutes: 10922,
+            maxRequiredMinutes: 15000,
+            remainingMinutes: 4078,
+            allClaimed: false,
+            hasReadyReward: false,
+            rewards: [
+              {
+                id: 'r-sunset',
+                name: 'SunsetK Badge',
+                requiredMinutes: 15000,
+                progressMinutes: 10922,
+                claimed: false,
+                readyToClaim: false,
+              },
+            ],
+            updatedAt: '2026-11-29T15:00:00.000Z',
+          },
+        ],
+      },
+    });
+    const longHtml = renderToStaticMarkup(
+      createElement(DashboardApp, {
+        initialSnapshot: longDropsSnap,
+        initialTab: 'channels',
+        nowMsOverride: NOW_MS,
+      }),
+    );
+    expect(longHtml).toContain('7d 14h 2m / 10d 10h (73%)');
+    expect(longHtml).toContain('SunsetK Badge (10d 10h');
   });
 
   it('renders RewardsTab Auto-Open Cases When Available, timing selector, and live inventory/claim controls', () => {

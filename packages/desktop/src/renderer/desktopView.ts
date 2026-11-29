@@ -2,6 +2,7 @@ import {
   calibrateXpRate,
   calculateNextLevelEta,
   computeStreakTimers,
+  formatWatchMinutes,
   type AppState,
   type CaseType,
   type ItemCategory,
@@ -267,13 +268,23 @@ export function deriveDashboardMetrics(
       ? Math.min(100, Math.max(0, Math.round((watchMinutes / targetMinutes) * 100)))
       : 0;
 
+  const nextResetMs = Date.parse(streak.nextResetAtIso);
+  const cycleStartMs = Number.isFinite(nextResetMs) ? nextResetMs - 24 * 3_600_000 : NaN;
+  const watchCaseOpenedInUnpacks =
+    Number.isFinite(nextResetMs) &&
+    state.rewardUnpacks.some((r) => {
+      if (r.caseType !== 'watch_event' || r.id.startsWith('kick-drop:')) return false;
+      const openedMs = Date.parse(r.openedAt);
+      return Number.isFinite(openedMs) && openedMs >= cycleStartMs && openedMs < nextResetMs;
+    });
+
   let caseProgressLabel: string;
-  if (state.streakState.watchCaseClaimedForCycleKey === streak.cycleKey) {
+  if (state.streakState.watchCaseClaimedForCycleKey === streak.cycleKey || watchCaseOpenedInUnpacks) {
     caseProgressLabel = 'Claimed';
   } else if (streak.watchCaseReady) {
     caseProgressLabel = 'Ready!';
   } else {
-    caseProgressLabel = `${watchMinutes}m / ${targetMinutes}m`;
+    caseProgressLabel = `${formatWatchMinutes(watchMinutes)} / ${formatWatchMinutes(targetMinutes)}`;
   }
 
   let levelSummaryText = 'Lvl --';

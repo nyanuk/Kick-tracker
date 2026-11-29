@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   DEFAULT_CATEGORY_247_KEYWORDS,
+  formatWatchMinutes,
   matchesCategoryNameOrSlug,
   matchesFarmingKeywords,
   type AppState,
@@ -608,15 +609,17 @@ export function ChannelsTab({
                   ? Math.min(100, Math.round((camp.progressMinutes / camp.maxRequiredMinutes) * 100))
                   : 0;
               const endMs = camp.endsAt ? Date.parse(camp.endsAt) : NaN;
-              const hoursLeft = Number.isFinite(endMs)
-                ? Math.max(0, Math.round((endMs - Date.now()) / 3_600_000))
+              const minsLeft = Number.isFinite(endMs)
+                ? Math.max(0, Math.round((endMs - Date.now()) / 60_000))
                 : null;
               const endsLabel =
-                hoursLeft === null
+                minsLeft === null
                   ? null
-                  : hoursLeft >= 48
-                    ? `Ends in ${Math.round(hoursLeft / 24)}d`
-                    : `Ends in ${hoursLeft}h`;
+                  : minsLeft >= 7 * 1_440
+                    ? `Ends in ${Math.round(minsLeft / 1_440)}d`
+                    : minsLeft >= 1_440
+                      ? `Ends in ${formatWatchMinutes(Math.floor(minsLeft / 60) * 60)}`
+                      : `Ends in ${formatWatchMinutes(minsLeft)}`;
 
               return (
                 <div
@@ -656,7 +659,8 @@ export function ChannelsTab({
                     </div>
                     <div className="kd-row" style={{ gap: '6px' }}>
                       <span className="kd-mono" style={{ fontSize: '12px' }}>
-                        {camp.progressMinutes}m / {camp.maxRequiredMinutes}m ({pct}%)
+                        {formatWatchMinutes(camp.progressMinutes)} /{' '}
+                        {formatWatchMinutes(camp.maxRequiredMinutes)} ({pct}%)
                       </span>
                       <button
                         type="button"
@@ -707,7 +711,7 @@ export function ChannelsTab({
                               : KICK_THEME.mutedText,
                           }}
                         >
-                          {rew.name} ({rew.requiredMinutes}m
+                          {rew.name} ({formatWatchMinutes(rew.requiredMinutes)}
                           {rew.claimed
                             ? ' ✓'
                             : rew.readyToClaim

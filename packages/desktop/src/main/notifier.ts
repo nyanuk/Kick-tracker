@@ -1,6 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { computeStreakTimers, type AppState } from '@kick-tracker/core';
+import {
+  computeStreakTimers,
+  formatWatchMinutes,
+  isAutoClaimCutoffReached,
+  type AppState,
+} from '@kick-tracker/core';
 
 export const MAX_NOTIFICATION_LEDGER_ENTRIES = 200;
 export const NOTIFICATION_LEDGER_TTL_MS = 14 * 24 * 60 * 60 * 1000;
@@ -69,11 +74,23 @@ function normalizeLedger(raw: unknown, nowMs: number): Record<string, number> {
 
 function formatRemainingDuration(ms: number): string {
   const totalMinutes = Math.max(1, Math.ceil(ms / 60_000));
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  if (hours > 0 && minutes > 0) return `${hours}h ${minutes}m`;
-  if (hours > 0) return `${hours}h`;
-  return `${minutes}m`;
+  return formatWatchMinutes(totalMinutes);
+}
+
+function hasCaseOpenedInCurrentCycle(
+  appState: AppState,
+  caseType: 'daily' | 'watch_event',
+  nextResetAtIso: string,
+): boolean {
+  const nextResetMs = Date.parse(nextResetAtIso);
+  if (!Number.isFinite(nextResetMs)) return false;
+  const cycleStartMs = nextResetMs - 24 * 3_600_000;
+  return appState.rewardUnpacks.some((record) => {
+    if (record.caseType !== caseType) return false;
+    if (record.id.startsWith('kick-drop:')) return false;
+    const openedMs = Date.parse(record.openedAt);
+    return Number.isFinite(openedMs) && openedMs >= cycleStartMs && openedMs < nextResetMs;
+  });
 }
 
 /**
@@ -151,7 +168,29 @@ export function createDesktopNotifier(
       nowMs,
     );
 
-    if (prefs.dailyReady && prefs.streakWarningHoursBeforeReset > 0 && timers.streakWarningActive) {
+    const autoClaimHandlingActive =
+      appState.keeperConfig.autoClaimEnabled === true &&
+      appState.keeperRuntime.playbackState !== 'auth_blocked' &&
+      isAutoClaimCutoffReached(
+        appState.keeperConfig.autoClaimCutoffHourLocal,
+        appState.streakState.resetHourLocal,
+        nowMs,
+      );
+
+    const dailyAlreadyOpened =
+      timers.dailyClaimedInCurrentCycle ||
+      hasCaseOpenedInCurrentCycle(appState, 'daily', timers.nextResetAtIso);
+    const watchCaseAlreadyOpened =
+      appState.streakState.watchCaseClaimedForCycleKey === timers.cycleKey ||
+      hasCaseOpenedInCurrentCycle(appState, 'watch_event', timers.nextResetAtIso);
+
+    if (
+      prefs.dailyReady &&
+      prefs.streakWarningHoursBeforeReset > 0 &&
+      timers.streakWarningActive &&
+      !dailyAlreadyOpened &&
+      !autoClaimHandlingActive
+    ) {
       const key = `streak-saver:${timers.cycleKey}`;
       const remaining = formatRemainingDuration(timers.msUntilReset);
       const streakDays = appState.streakState.currentStreakDays;
@@ -163,14 +202,19 @@ export function createDesktopNotifier(
       );
     }
 
-    if (prefs.watchCaseReady && timers.watchCaseReady) {
+    if (
+      prefs.watchCaseReady &&
+      timers.watchCaseReady &&
+      !watchCaseAlreadyOpened &&
+      !autoClaimHandlingActive
+    ) {
       const key = `watch-case-ready:${timers.cycleKey}`;
       const caseLabel = appState.streakState.watchCaseName?.trim() || '3-Hour Watch Case';
       const progressMin = Math.floor(timers.watchCaseMinutesInCycle);
       await notifyOnce(
         key,
         '3-Hour Case Ready',
-        `${caseLabel} unlocked (${progressMin}/${timers.watchCaseTargetMinutes}m) — ready to claim.`,
+        `${caseLabel} unlocked (${formatWatchMinutes(progressMin)} / ${formatWatchMinutes(timers.watchCaseTargetMinutes)}) — ready to claim.`,
         nowMs,
       );
     }

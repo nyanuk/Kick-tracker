@@ -744,7 +744,7 @@ export function RewardsTab({
                 >
                   {ch.name}: {ch.status}
                   {ch.progressMinutes !== null && ch.targetMinutes !== null
-                    ? ` (${ch.progressMinutes}/${ch.targetMinutes}m)`
+                    ? ` (${formatWatchMinutes(ch.progressMinutes)} / ${formatWatchMinutes(ch.targetMinutes)})`
                     : ''}
                 </span>
               );

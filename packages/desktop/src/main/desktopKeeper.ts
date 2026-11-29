@@ -5,6 +5,7 @@ import {
   buildRewardDedupeKey,
   computeStreakTimers,
   extractClaimedDropRewards,
+  formatWatchMinutesText,
   isAutoClaimCutoffReached,
   importStateFromJson,
   mergeCollectiblesCatalog,
@@ -916,22 +917,32 @@ export function createDesktopKeeperEngine(
             streakState: mergeRewardClaimState(nextState, effectiveReward, nowMs),
           };
 
+          const isDailyChallenge =
+            ch.contributesToStreak || /\bdaily\b/i.test(ch.name);
+          const displayItemName = outcome.reward
+            ? formatWatchMinutesText(outcome.reward.itemName)
+            : null;
           nextState = addHealthEntry(
             nextState,
             'auto_claim_attempted',
             nextState.keeperRuntime.activeChannelSlug,
-            outcome.reward
-              ? `Opened "${ch.name}" -> ${outcome.reward.itemName} (${outcome.reward.rarity}).`
+            outcome.reward && displayItemName
+              ? `Opened "${ch.name}" -> ${displayItemName} (${outcome.reward.rarity}).`
               : `Opened ready Kick case "${ch.name}".`,
             nowMs,
           );
-          await actions.notify(
-            `case-claimed:${ch.id}:${currentCycleKey}`,
-            'Kick Case Opened',
-            outcome.reward
-              ? `${ch.name}: ${outcome.reward.itemName} (${outcome.reward.rarity})`
-              : `${ch.name} claimed automatically.`,
-          );
+          const notifyEnabled = isDailyChallenge
+            ? nextState.uiPrefs.notifications.dailyReady
+            : nextState.uiPrefs.notifications.watchCaseReady;
+          if (notifyEnabled) {
+            await actions.notify(
+              `case-claimed:${ch.id}:${currentCycleKey}`,
+              'Kick Case Opened',
+              outcome.reward && displayItemName
+                ? `${ch.name}: ${displayItemName} (${outcome.reward.rarity})`
+                : `${ch.name} claimed automatically.`,
+            );
+          }
         }
       }
     }

@@ -206,6 +206,74 @@ describe('desktopNotifier', () => {
     expect(sent).toHaveLength(2);
     expect(sent.map((s) => s.title).sort()).toEqual(['3-Hour Case Ready', 'Streak Saver']);
   });
+
+  it('suppresses Streak Saver and 3-Hour Case Ready when cases were opened in current cycle or autoClaimEnabled is handling them', async () => {
+    const dirOpened = await makeTempDir();
+    const sentOpened: Array<{ title: string; body: string }> = [];
+    const notifierOpened = createDesktopNotifier(dirOpened, (title, body) => {
+      sentOpened.push({ title, body });
+    });
+
+    const nowMs = Date.parse('2026-11-28T23:30:00.000Z');
+    const stateOpened = createDefaultAppState('2026-11-28T20:00:00.000Z');
+    stateOpened.streakState.currentStreakDays = 90;
+    stateOpened.streakState.dailyResetAtIso = '2026-11-29T01:00:00.000Z';
+    stateOpened.streakState.watchCaseProgressMinutes = 180;
+    stateOpened.streakState.watchCaseTargetMinutes = 180;
+    stateOpened.streakState.updatedAt = '2026-11-28T23:30:00.000Z';
+    stateOpened.uiPrefs.notifications.streakWarningHoursBeforeReset = 2;
+    stateOpened.rewardUnpacks = [
+      {
+        id: 'daily-opened-1',
+        dedupeKey: 'daily:x:1',
+        openedAt: '2026-11-28T22:00:00.000Z',
+        caseType: 'daily',
+        caseName: 'Daily Reward',
+        itemName: 'Daily Emote',
+        itemCategory: 'emote',
+        rarity: 'common',
+        isDuplicate: false,
+        bonusWatchMinutes: 0,
+        source: 'auto_api',
+      },
+      {
+        id: 'watch-opened-1',
+        dedupeKey: 'watch:x:1',
+        openedAt: '2026-11-28T22:15:00.000Z',
+        caseType: 'watch_event',
+        caseName: 'Sunset Reward Case',
+        itemName: '+6h Watch Time XP',
+        itemCategory: 'xp',
+        rarity: 'common',
+        isDuplicate: false,
+        bonusWatchMinutes: 360,
+        source: 'auto_api',
+      },
+    ];
+
+    await notifierOpened.dispatchCycleNotifications(stateOpened, nowMs);
+    expect(sentOpened).toHaveLength(0);
+
+    // Also suppressed when autoClaimEnabled is ON and cutoff reached (not auth_blocked)
+    const dirAuto = await makeTempDir();
+    const sentAuto: Array<{ title: string; body: string }> = [];
+    const notifierAuto = createDesktopNotifier(dirAuto, (title, body) => {
+      sentAuto.push({ title, body });
+    });
+
+    const stateAuto = createDefaultAppState('2026-11-28T20:00:00.000Z');
+    stateAuto.streakState.currentStreakDays = 90;
+    stateAuto.streakState.dailyResetAtIso = '2026-11-29T01:00:00.000Z';
+    stateAuto.streakState.watchCaseProgressMinutes = 180;
+    stateAuto.streakState.watchCaseTargetMinutes = 180;
+    stateAuto.streakState.updatedAt = '2026-11-28T23:30:00.000Z';
+    stateAuto.uiPrefs.notifications.streakWarningHoursBeforeReset = 2;
+    stateAuto.keeperConfig.autoClaimEnabled = true;
+    stateAuto.keeperConfig.autoClaimCutoffHourLocal = null;
+
+    await notifierAuto.dispatchCycleNotifications(stateAuto, nowMs);
+    expect(sentAuto).toHaveLength(0);
+  });
 });
 
 describe('desktopKeeperEngine', () => {
