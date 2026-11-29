@@ -64,6 +64,7 @@ export interface DesktopKeeperActions {
   importKickCookie?(rawCookie: string): Promise<{ loadError?: string } | void>;
   restoreSavedCookies?(): Promise<SavedCookieSummary>;
   getSavedCookieSummary?(): Promise<SavedCookieSummary>;
+  scanCategoryChannels?(category: string): Promise<ChannelLiveInfo[]>;
   getWorkerMemoryMb?(): Promise<number | null>;
   syncKeeperConfig?(keeperConfig: Pick<AppState['keeperConfig'], 'enabled' | 'ecoMode160p'>): void;
 }
@@ -1369,12 +1370,35 @@ export function createDesktopKeeperEngine(
                   : Number.isFinite(patch.autoClaimCutoffHourLocal)
                     ? Math.max(0, Math.min(23, Math.floor(patch.autoClaimCutoffHourLocal)))
                     : state.keeperConfig.autoClaimCutoffHourLocal;
+            const prefer247InCategory =
+              typeof patch.prefer247InCategory === 'boolean'
+                ? patch.prefer247InCategory
+                : state.keeperConfig.prefer247InCategory;
+            const categoryMatchKeywords = Array.isArray(patch.categoryMatchKeywords)
+              ? (() => {
+                  const seen = new Set<string>();
+                  const out: string[] = [];
+                  for (const raw of patch.categoryMatchKeywords) {
+                    if (typeof raw !== 'string') continue;
+                    const trimmed = raw.trim();
+                    const lower = trimmed.toLowerCase();
+                    if (trimmed && !seen.has(lower)) {
+                      seen.add(lower);
+                      out.push(trimmed);
+                      if (out.length >= 30) break;
+                    }
+                  }
+                  return out;
+                })()
+              : state.keeperConfig.categoryMatchKeywords;
 
             const nextConfig = {
               ...state.keeperConfig,
               ...patch,
               priorityChannels: nextPriorities,
               fallbackChannels: nextFallbacks,
+              prefer247InCategory,
+              categoryMatchKeywords,
               pollIntervalSeconds,
               stallThresholdSeconds,
               autoClaimCutoffHourLocal,
@@ -1685,6 +1709,37 @@ export function createDesktopKeeperEngine(
                 snapshot: buildSnapshot(state, desktopConfig),
               };
             }
+            return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
+          }
+
+          case 'SCAN_FALLBACK_CATEGORY': {
+            const targetCategory = (
+              action.category ??
+              state.keeperConfig.fallbackCategory ??
+              ''
+            ).trim();
+            if (!targetCategory) {
+              return {
+                ok: false,
+                error: 'Enter a Kick category name first.',
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            const scanned = (await actions.scanCategoryChannels?.(targetCategory)) ?? [];
+            const nextLive = { ...runtimeStatus.liveChannels };
+            for (const info of scanned) {
+              const slug = normalizeSlug(info?.slug);
+              if (!slug) continue;
+              const existing = nextLive[slug];
+              nextLive[slug] = {
+                ...info,
+                slug,
+                ...(info.isFollowed === undefined && existing?.isFollowed !== undefined
+                  ? { isFollowed: existing.isFollowed }
+                  : {}),
+              };
+            }
+            runtimeStatus.liveChannels = nextLive;
             return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
           }
         }

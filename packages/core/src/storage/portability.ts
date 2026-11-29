@@ -1,5 +1,6 @@
 import {
   CURRENT_SCHEMA_VERSION,
+  DEFAULT_CATEGORY_247_KEYWORDS,
   MAX_DEBUG_CAPTURES,
   MAX_HEALTH_LOG_ENTRIES,
   MAX_WATCH_SESSIONS,
@@ -177,6 +178,8 @@ function isKeeperConfig(value: unknown): value is KeeperConfig {
     isStringArray(value.priorityChannels) &&
     isOneOf(value.fallbackMode, FALLBACK_MODES) &&
     isNullableString(value.fallbackCategory) &&
+    (value.prefer247InCategory === undefined || isBoolean(value.prefer247InCategory)) &&
+    (value.categoryMatchKeywords === undefined || isStringArray(value.categoryMatchKeywords)) &&
     isStringArray(value.fallbackChannels) &&
     isBoolean(value.ecoMode160p) &&
     isBoolean(value.tabMute) &&
@@ -254,8 +257,18 @@ function tailSlice<T>(items: readonly T[], cap: number): T[] {
 }
 
 function sanitizeForExport(state: AppState): AppState {
+  const kc = state.keeperConfig;
+  const keywords = Array.isArray(kc.categoryMatchKeywords)
+    ? [...kc.categoryMatchKeywords]
+    : [...DEFAULT_CATEGORY_247_KEYWORDS];
   return {
     ...state,
+    keeperConfig: {
+      ...kc,
+      prefer247InCategory: Boolean(kc.prefer247InCategory ?? false),
+      categoryMatchKeywords: keywords,
+      autoClaimCutoffHourLocal: kc.autoClaimCutoffHourLocal ?? null,
+    },
     xpSamples: tailSlice(state.xpSamples, MAX_XP_SAMPLES),
     watchSessions: tailSlice(state.watchSessions, MAX_WATCH_SESSIONS),
     debugCaptures: tailSlice(state.debugCaptures, MAX_DEBUG_CAPTURES),

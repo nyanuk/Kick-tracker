@@ -797,4 +797,57 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(settingsHtml).toContain('XSRF-TOKEN');
     expect(settingsHtml).not.toContain('Not Logged In');
   });
+
+  it('renders Category 24/7 Auto-Scan toggle, Scan Now, editable keywords, and matched stream preview when fallbackMode is category', () => {
+    const baseApp = createPopulatedAppState();
+    const categorySnapshot = createPopulatedSnapshot({
+      appState: {
+        ...baseApp,
+        keeperConfig: {
+          ...baseApp.keeperConfig,
+          fallbackMode: 'category',
+          fallbackCategory: 'Just Chatting',
+          prefer247InCategory: true,
+          categoryMatchKeywords: ['24/7', 'subathon', 'marathon'],
+        },
+      },
+      status: {
+        ...createDefaultRuntimeStatus(),
+        liveChannels: {
+          regularjc: {
+            slug: 'regularjc',
+            isLive: true,
+            category: 'Just Chatting',
+            categorySlug: 'just-chatting',
+            streamTitle: 'Regular Stream',
+            viewerCount: 9000,
+          },
+          lofi247: {
+            slug: 'lofi247',
+            displayName: 'Lofi247',
+            isLive: true,
+            category: 'Just Chatting',
+            categorySlug: 'just-chatting',
+            streamTitle: '24/7 Chill Vibes & Subathon',
+            viewerCount: 450,
+          },
+        },
+      },
+    });
+
+    const channelsHtml = renderToStaticMarkup(
+      createElement(DashboardApp, {
+        initialSnapshot: categorySnapshot,
+        initialTab: 'channels',
+        nowMsOverride: NOW_MS,
+      }),
+    );
+
+    expect(channelsHtml).toContain('Auto-Scan Category for 24/7 &amp; Always-On Streams');
+    expect(channelsHtml).toContain('Scan Now');
+    expect(channelsHtml).toContain('24/7 Match Keywords');
+    expect(channelsHtml).toContain('24/7 MATCH');
+    expect(channelsHtml).toContain('#lofi247');
+    expect(channelsHtml).toContain('24/7 Chill Vibes &amp; Subathon');
+  });
 });

@@ -8,6 +8,8 @@ import {
   buildKickWorkerWindowOptions,
   createKickWorkerManager,
   enforceWorkerAudioAndFilterState,
+  fetchCategoryLiveChannels,
+  fetchChannelLiveMap,
   isAllowedKickNavigationUrl,
   isAllowedOAuthPopupUrl,
   sanitizeBrowserUserAgent,
@@ -1177,6 +1179,114 @@ describe('createKickWorkerManager', () => {
         hasSavedSessionCookie: false,
         savedCookieCount: 0,
         savedCookieNames: [],
+      });
+    });
+  });
+
+  describe('category channel directory scanner (24/7 farming)', () => {
+    it('fetchCategoryLiveChannels fetches Kick subcategory directory page 1 (and page 2 when full) and parses streamTitle & categorySlug', async () => {
+      const requestedUrls: string[] = [];
+      const page1Items = Array.from({ length: 24 }, (_, idx) => ({
+        session_title: idx === 5 ? '24/7 Chill Vibes Subathon' : `Regular Stream ${idx}`,
+        is_live: true,
+        viewer_count: 5000 - idx * 50,
+        channel: {
+          slug: idx === 5 ? 'chill247' : `chan${idx}`,
+          user: { username: idx === 5 ? 'Chill247' : `Chan${idx}` },
+        },
+        categories: [{ name: 'Just Chatting', slug: 'just-chatting' }],
+      }));
+      const page2Items = [
+        {
+          session_title: 'Night Marathon 24-7',
+          is_live: true,
+          viewer_count: 150,
+          channel: {
+            slug: 'night247',
+            user: { username: 'Night247' },
+          },
+          categories: [{ name: 'Just Chatting', slug: 'just-chatting' }],
+        },
+      ];
+
+      const mockFetch = vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        const isPage2 = url.includes('page=2');
+        return new Response(JSON.stringify({ data: isPage2 ? page2Items : page1Items }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }) as unknown as typeof fetch;
+
+      const results = await fetchCategoryLiveChannels('Just Chatting', mockFetch);
+      expect(requestedUrls).toEqual([
+        'https://kick.com/stream/livestreams/en?page=1&limit=24&subcategory=just-chatting&sort=desc',
+        'https://kick.com/stream/livestreams/en?page=2&limit=24&subcategory=just-chatting&sort=desc',
+      ]);
+      expect(results).toHaveLength(25);
+      const match = results.find((c) => c.slug === 'chill247');
+      expect(match).toEqual({
+        slug: 'chill247',
+        displayName: 'Chill247',
+        isLive: true,
+        viewerCount: 4750,
+        category: 'Just Chatting',
+        categorySlug: 'just-chatting',
+        streamTitle: '24/7 Chill Vibes Subathon',
+      });
+    });
+
+    it('fetchChannelLiveMap scans fallbackCategory automatically when fallbackMode is category while preserving cached isFollowed', async () => {
+      const state: AppState = {
+        ...createDefaultAppState(),
+        keeperConfig: {
+          ...createDefaultAppState().keeperConfig,
+          priorityChannels: ['alpha'],
+          fallbackMode: 'category',
+          fallbackCategory: 'Just Chatting',
+        },
+      };
+
+      const mockFetch = vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+        if (url.includes('/stream/livestreams/en')) {
+          return new Response(
+            JSON.stringify({
+              data: [
+                {
+                  session_title: '24/7 Farming Beats',
+                  is_live: true,
+                  viewer_count: 880,
+                  channel: { slug: 'beats247', user: { username: 'Beats247' } },
+                  categories: [{ name: 'Just Chatting', slug: 'just-chatting' }],
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            slug: 'alpha',
+            livestream: null,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }) as unknown as typeof fetch;
+
+      const cached = {
+        beats247: { slug: 'beats247', isLive: false, isFollowed: true },
+      };
+
+      const liveMap = await fetchChannelLiveMap(state, cached, mockFetch);
+      expect(liveMap.beats247).toMatchObject({
+        slug: 'beats247',
+        isLive: true,
+        isFollowed: true,
+        category: 'Just Chatting',
+        categorySlug: 'just-chatting',
+        streamTitle: '24/7 Farming Beats',
       });
     });
   });

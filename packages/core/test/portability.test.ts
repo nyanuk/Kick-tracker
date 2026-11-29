@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   CURRENT_SCHEMA_VERSION,
   createDefaultAppState,
+  DEFAULT_CATEGORY_247_KEYWORDS,
   appendXpSample,
   appendHealthLog,
   appendDebugCapture,
@@ -268,6 +269,26 @@ describe('schema & portability', () => {
     expect(mergedInvalidTs.ok).toBe(true);
     if (mergedInvalidTs.ok) {
       expect(mergedInvalidTs.state.profileProgress?.username).toBe('existing-user');
+    }
+  });
+
+  it('imports legacy state.json lacking prefer247InCategory and categoryMatchKeywords and applies safe defaults', () => {
+    const base = createDefaultAppState('2026-11-28T10:00:00.000Z');
+    const legacyRaw = JSON.parse(exportStateToJson(base)) as Record<string, unknown>;
+    const legacyKeeper = { ...(legacyRaw.keeperConfig as Record<string, unknown>) };
+    delete legacyKeeper.prefer247InCategory;
+    delete legacyKeeper.categoryMatchKeywords;
+    delete legacyKeeper.autoClaimCutoffHourLocal;
+    legacyRaw.keeperConfig = legacyKeeper;
+
+    const res = importStateFromJson(JSON.stringify(legacyRaw), base, 'replace');
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.state.keeperConfig.prefer247InCategory).toBe(false);
+      expect(res.state.keeperConfig.categoryMatchKeywords).toEqual([
+        ...DEFAULT_CATEGORY_247_KEYWORDS,
+      ]);
+      expect(res.state.keeperConfig.autoClaimCutoffHourLocal).toBeNull();
     }
   });
 });

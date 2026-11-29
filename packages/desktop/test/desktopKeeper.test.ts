@@ -1598,4 +1598,82 @@ describe('desktopKeeperEngine', () => {
     expect(updatedSnap.status.savedCookieCount).toBe(2);
     expect(updatedSnap.status.savedCookieNames).toEqual(['kick_session', 'cf_clearance']);
   });
+
+  it('persists prefer247InCategory & categoryMatchKeywords, supports SCAN_FALLBACK_CATEGORY, and picks 24/7 stream during runPollCycle', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const mock = createMockActions();
+    mock.actions.scanCategoryChannels = vi.fn(async () => [
+      {
+        slug: 'bigstreamer',
+        isLive: true,
+        category: 'Just Chatting',
+        categorySlug: 'just-chatting',
+        streamTitle: 'Normal Stream',
+        viewerCount: 25_000,
+      },
+      {
+        slug: 'lofi247',
+        displayName: 'Lofi247',
+        isLive: true,
+        category: 'Just Chatting',
+        categorySlug: 'just-chatting',
+        streamTitle: '24/7 Radio Chill',
+        viewerCount: 400,
+      },
+    ]);
+
+    const engine = createDesktopKeeperEngine({
+      store,
+      actions: mock.actions,
+    });
+
+    const configRes = await engine.dispatchAction({
+      type: 'KEEPER_UPDATE_CONFIG',
+      patch: {
+        fallbackMode: 'category',
+        fallbackCategory: 'Just Chatting',
+        prefer247InCategory: true,
+        categoryMatchKeywords: [' 24/7 ', 'subathon', '24/7', ''],
+      },
+    });
+    expect(configRes.ok).toBe(true);
+    expect(configRes.snapshot.appState.keeperConfig.prefer247InCategory).toBe(true);
+    expect(configRes.snapshot.appState.keeperConfig.categoryMatchKeywords).toEqual([
+      '24/7',
+      'subathon',
+    ]);
+
+    const scanRes = await engine.dispatchAction({
+      type: 'SCAN_FALLBACK_CATEGORY',
+    });
+    expect(scanRes.ok).toBe(true);
+    expect(mock.actions.scanCategoryChannels).toHaveBeenCalledWith('Just Chatting');
+    expect(scanRes.snapshot.status.liveChannels.lofi247).toMatchObject({
+      slug: 'lofi247',
+      streamTitle: '24/7 Radio Chill',
+    });
+
+    await engine.dispatchAction({ type: 'KEEPER_START' });
+    const pollSnap = await engine.runPollCycle({
+      bigstreamer: {
+        slug: 'bigstreamer',
+        isLive: true,
+        category: 'Just Chatting',
+        categorySlug: 'just-chatting',
+        streamTitle: 'Normal Stream',
+        viewerCount: 25_000,
+      },
+      lofi247: {
+        slug: 'lofi247',
+        isLive: true,
+        category: 'Just Chatting',
+        categorySlug: 'just-chatting',
+        streamTitle: '24/7 Radio Chill',
+        viewerCount: 400,
+      },
+    });
+    expect(pollSnap.appState.keeperRuntime.activeChannelSlug).toBe('lofi247');
+    expect(mock.navigatedUrls).toContain('https://kick.com/lofi247');
+  });
 });

@@ -231,6 +231,33 @@ function extractCategoryName(obj: Record<string, unknown>): string | null {
   return null;
 }
 
+function extractCategorySlug(obj: Record<string, unknown>): string | null {
+  const direct = readNonEmptyString(obj, ['category_slug', 'categorySlug']);
+  if (direct) return direct.toLowerCase();
+
+  if (isRecord(obj.category)) {
+    const nested = readNonEmptyString(obj.category, ['slug']);
+    if (nested) return nested.toLowerCase();
+  }
+
+  if (Array.isArray(obj.categories) && obj.categories.length > 0 && isRecord(obj.categories[0])) {
+    const first = readNonEmptyString(obj.categories[0], ['slug']);
+    if (first) return first.toLowerCase();
+  }
+
+  return null;
+}
+
+function extractStreamTitle(obj: Record<string, unknown>): string | null {
+  return readNonEmptyString(obj, [
+    'session_title',
+    'stream_title',
+    'streamTitle',
+    'title',
+    'translated_title',
+  ]);
+}
+
 function parseSingleChannel(
   rawItem: unknown,
   endpointIsFollowed: boolean,
@@ -256,8 +283,14 @@ function parseSingleChannel(
     'livestream' in rawItem ||
     'is_live' in source ||
     'isLive' in source ||
+    'is_live' in rawItem ||
+    'isLive' in rawItem ||
     'viewer_count' in source ||
-    'viewerCount' in source;
+    'viewerCount' in source ||
+    'viewer_count' in rawItem ||
+    'viewerCount' in rawItem ||
+    'viewers' in rawItem ||
+    'session_title' in rawItem;
 
   if (!hasChannelShape && !endpointIsFollowed) {
     return null;
@@ -272,10 +305,23 @@ function parseSingleChannel(
 
   const viewerCount =
     (livestream ? readFiniteNumber(livestream, ['viewer_count', 'viewerCount', 'viewers']) : null) ??
-    readFiniteNumber(source, ['viewer_count', 'viewerCount', 'viewers']);
+    readFiniteNumber(source, ['viewer_count', 'viewerCount', 'viewers']) ??
+    readFiniteNumber(rawItem, ['viewer_count', 'viewerCount', 'viewers']);
 
   const category =
-    (livestream ? extractCategoryName(livestream) : null) ?? extractCategoryName(source);
+    (livestream ? extractCategoryName(livestream) : null) ??
+    extractCategoryName(source) ??
+    extractCategoryName(rawItem);
+
+  const categorySlug =
+    (livestream ? extractCategorySlug(livestream) : null) ??
+    extractCategorySlug(source) ??
+    extractCategorySlug(rawItem);
+
+  const streamTitle =
+    (livestream ? extractStreamTitle(livestream) : null) ??
+    extractStreamTitle(source) ??
+    extractStreamTitle(rawItem);
 
   const userObj = isRecord(source.user)
     ? source.user
@@ -298,6 +344,8 @@ function parseSingleChannel(
   if (displayName) info.displayName = displayName;
   if (isFollowed !== undefined) info.isFollowed = isFollowed;
   if (category !== null) info.category = category;
+  if (categorySlug !== null) info.categorySlug = categorySlug;
+  if (streamTitle !== null) info.streamTitle = streamTitle;
   if (viewerCount !== null) info.viewerCount = Math.max(0, viewerCount);
 
   return info;

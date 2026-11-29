@@ -5,6 +5,20 @@ export const MAX_WATCH_SESSIONS = 1000;
 export const MAX_HEALTH_LOG_ENTRIES = 200;
 export const MAX_DEBUG_CAPTURES = 30;
 
+export const DEFAULT_CATEGORY_247_KEYWORDS = [
+  '24/7',
+  '24-7',
+  '247',
+  '24h',
+  'nonstop',
+  'non-stop',
+  'marathon',
+  'subathon',
+  'always on',
+  'rerun',
+  'loop',
+] as const;
+
 export type RarityTier = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic';
 export type CaseType = 'daily' | 'watch_event' | 'other';
 export type ItemCategory = 'emote' | 'badge' | 'collectible' | 'prize' | 'xp' | 'other';
@@ -90,6 +104,8 @@ export interface KeeperConfig {
   priorityChannels: string[];
   fallbackMode: FallbackMode;
   fallbackCategory: string | null;
+  prefer247InCategory: boolean;
+  categoryMatchKeywords: string[];
   fallbackChannels: string[];
   ecoMode160p: boolean;
   tabMute: boolean;
@@ -197,6 +213,8 @@ export function createDefaultAppState(nowIso?: string): AppState {
       priorityChannels: [],
       fallbackMode: 'followed',
       fallbackCategory: null,
+      prefer247InCategory: false,
+      categoryMatchKeywords: [...DEFAULT_CATEGORY_247_KEYWORDS],
       fallbackChannels: [],
       ecoMode160p: true,
       tabMute: true,

@@ -208,6 +208,16 @@ if (!gotSingleInstanceLock) {
         kickWorker.syncPreviewUnmuted(result.snapshot.status.isPreviewUnmuted);
       } else if (action.type === 'KEEPER_START' && result.ok) {
         void runPollTick().catch(() => {});
+      } else if (
+        action.type === 'KEEPER_UPDATE_CONFIG' &&
+        result.ok &&
+        result.snapshot.appState.keeperConfig.enabled &&
+        (action.patch.fallbackMode !== undefined ||
+          action.patch.fallbackCategory !== undefined ||
+          action.patch.prefer247InCategory !== undefined ||
+          action.patch.categoryMatchKeywords !== undefined)
+      ) {
+        void runPollTick().catch(() => {});
       }
       publishSnapshot(result.snapshot);
       return result.ok

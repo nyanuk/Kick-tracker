@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   resolveTargetChannel,
+  normalizeCategorySlug,
+  matchesFarmingKeywords,
+  DEFAULT_CATEGORY_247_KEYWORDS,
   createDefaultAppState,
   type ChannelLiveInfo,
   type KeeperConfig,
@@ -229,6 +232,156 @@ describe('resolveTargetChannel', () => {
       targetSlug: 'fallbackb',
       source: 'fallback',
       reason: 'fallback_selected',
+      shouldNavigate: true,
+    });
+  });
+
+  it('normalizes Kick category slugs accurately', () => {
+    expect(normalizeCategorySlug('Just Chatting')).toBe('just-chatting');
+    expect(normalizeCategorySlug('Slots & Casino')).toBe('slots-casino');
+    expect(normalizeCategorySlug('Counter-Strike 2')).toBe('counter-strike-2');
+    expect(normalizeCategorySlug('   ')).toBe('');
+  });
+
+  it('matches 24/7 and farming keywords across slug, displayName, and streamTitle without false positives', () => {
+    expect(
+      matchesFarmingKeywords({
+        slug: 'chillradio',
+        isLive: true,
+        streamTitle: 'Lofi Beats 24/7 Chill Radio',
+      }),
+    ).toBe(true);
+    expect(
+      matchesFarmingKeywords({
+        slug: 'sleepstream',
+        isLive: true,
+        streamTitle: 'Music 24 / 7 | 24-7 | 24x7',
+      }),
+    ).toBe(true);
+    expect(
+      matchesFarmingKeywords({
+        slug: 'lofi247',
+        isLive: true,
+        streamTitle: 'Relaxing beats',
+      }),
+    ).toBe(true);
+    expect(
+      matchesFarmingKeywords({
+        slug: 'subguy',
+        isLive: true,
+        streamTitle: 'Day 14 Subathon Non-Stop',
+      }),
+    ).toBe(true);
+    expect(
+      matchesFarmingKeywords({
+        slug: 'gamer24h',
+        isLive: true,
+        streamTitle: '24hr Ranked Grind',
+      }),
+    ).toBe(true);
+    expect(
+      matchesFarmingKeywords({
+        slug: 'regularguy',
+        isLive: true,
+        streamTitle: 'Road to 12479 MMR',
+      }),
+    ).toBe(false);
+    expect(
+      matchesFarmingKeywords(
+        {
+          slug: 'afktavern',
+          isLive: true,
+          streamTitle: 'AFK Farming Room',
+        },
+        ['afk'],
+      ),
+    ).toBe(true);
+    expect(DEFAULT_CATEGORY_247_KEYWORDS).toContain('24/7');
+  });
+
+  it('prioritizes 24/7 streams in fallbackCategory when prefer247InCategory is true, falls back to top viewer if none match, upgrades non-24/7 to 24/7, and keeps hysteresis between 24/7 streams', () => {
+    const config = makeConfig({
+      priorityChannels: ['alpha'],
+      fallbackMode: 'category',
+      fallbackCategory: 'Just Chatting',
+      prefer247InCategory: true,
+    });
+
+    const liveMap: Record<string, ChannelLiveInfo> = {
+      alpha: { slug: 'alpha', isLive: false },
+      bigstream: {
+        slug: 'bigstream',
+        isLive: true,
+        category: 'Just Chatting',
+        categorySlug: 'just-chatting',
+        streamTitle: 'Just Hanging Out',
+        viewerCount: 40_000,
+      },
+      radio247: {
+        slug: 'radio247',
+        isLive: true,
+        categorySlug: 'just-chatting',
+        streamTitle: '24/7 Nonstop Vibes',
+        viewerCount: 250,
+      },
+      marathon247: {
+        slug: 'marathon247',
+        isLive: true,
+        category: 'Just Chatting',
+        streamTitle: 'Day 12 Subathon!',
+        viewerCount: 1_200,
+      },
+    };
+
+    // 1. Selects highest-viewer 24/7 match over 40k non-24/7 channel
+    const picked = resolveTargetChannel(config, liveMap, null, 'none');
+    expect(picked).toEqual({
+      targetSlug: 'marathon247',
+      source: 'fallback',
+      reason: 'fallback_selected',
+      shouldNavigate: true,
+    });
+
+    // 2. Hysteresis holds if already watching another live 24/7 stream in the category
+    const stayOn247 = resolveTargetChannel(config, liveMap, 'radio247', 'fallback');
+    expect(stayOn247).toEqual({
+      targetSlug: 'radio247',
+      source: 'fallback',
+      reason: 'stay_current',
+      shouldNavigate: false,
+    });
+
+    // 3. Upgrades from non-24/7 fallback channel to newly discovered 24/7 channel
+    const upgradeFromNon247 = resolveTargetChannel(config, liveMap, 'bigstream', 'fallback');
+    expect(upgradeFromNon247).toEqual({
+      targetSlug: 'marathon247',
+      source: 'fallback',
+      reason: 'fallback_selected',
+      shouldNavigate: true,
+    });
+
+    // 4. Falls back to top viewer stream in category when no 24/7 channel is live
+    const no247Map: Record<string, ChannelLiveInfo> = {
+      alpha: { slug: 'alpha', isLive: false },
+      bigstream: liveMap.bigstream,
+    };
+    const fallbackNoMatch = resolveTargetChannel(config, no247Map, null, 'none');
+    expect(fallbackNoMatch).toEqual({
+      targetSlug: 'bigstream',
+      source: 'fallback',
+      reason: 'fallback_selected',
+      shouldNavigate: true,
+    });
+
+    // 5. Snaps back to #1 priority if priority goes live
+    const priorityBackMap: Record<string, ChannelLiveInfo> = {
+      ...liveMap,
+      alpha: { slug: 'alpha', isLive: true, viewerCount: 10 },
+    };
+    expect(resolveTargetChannel(config, priorityBackMap, 'marathon247', 'fallback')).toEqual({
+      targetSlug: 'alpha',
+      source: 'priority',
+      reason: 'priority_snapback',
       shouldNavigate: true,
     });
   });

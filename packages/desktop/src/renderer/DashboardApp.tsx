@@ -476,6 +476,7 @@ export function DashboardApp({
             onUpdateDesktopConfig={(patch: Partial<DesktopConfig>) =>
               dispatch({ type: 'UPDATE_DESKTOP_CONFIG', patch })
             }
+            onScanCategory={(category) => dispatch({ type: 'SCAN_FALLBACK_CATEGORY', category })}
             onExportChannelsCsv={() => handleExportCsvDialog('channels')}
           />
         )}

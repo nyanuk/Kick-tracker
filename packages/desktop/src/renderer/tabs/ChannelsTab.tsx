@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import type {
-  AppState,
-  ChannelLiveInfo,
-  FallbackMode,
-  HealthLogEntry,
-  KeeperConfig,
+import {
+  DEFAULT_CATEGORY_247_KEYWORDS,
+  matchesCategoryNameOrSlug,
+  matchesFarmingKeywords,
+  type AppState,
+  type ChannelLiveInfo,
+  type FallbackMode,
+  type HealthLogEntry,
+  type KeeperConfig,
 } from '@kick-tracker/core';
 import type { DesktopConfig, DesktopWorkerMode } from '../../shared/desktopConfig.js';
 import type { DesktopDialogResult } from '../../shared/ipc.js';
@@ -25,8 +28,17 @@ export interface ChannelsTabProps {
   liveChannels: Record<string, ChannelLiveInfo>;
   onUpdateKeeperConfig: (patch: Partial<KeeperConfig>) => Promise<DesktopActionOutcome>;
   onUpdateDesktopConfig: (patch: Partial<DesktopConfig>) => Promise<DesktopActionOutcome>;
+  onScanCategory?: (category?: string) => Promise<DesktopActionOutcome>;
   onExportChannelsCsv: () => Promise<DesktopDialogResult>;
 }
+
+const CATEGORY_PRESETS: readonly string[] = [
+  'Just Chatting',
+  'IRL',
+  'Music',
+  'Grand Theft Auto V',
+  'Slots & Casino',
+];
 
 const FALLBACK_MODE_OPTIONS: Array<{ value: FallbackMode; label: string; description: string }> = [
   {
@@ -131,11 +143,15 @@ export function ChannelsTab({
   liveChannels,
   onUpdateKeeperConfig,
   onUpdateDesktopConfig,
+  onScanCategory,
   onExportChannelsCsv,
 }: ChannelsTabProps) {
   const [newPrioritySlug, setNewPrioritySlug] = useState('');
   const [categoryDraft, setCategoryDraft] = useState(
     state.keeperConfig.fallbackCategory ?? '',
+  );
+  const [keywordsDraft, setKeywordsDraft] = useState(
+    (state.keeperConfig.categoryMatchKeywords ?? DEFAULT_CATEGORY_247_KEYWORDS).join(', '),
   );
   const [backupSlugsDraft, setBackupSlugsDraft] = useState(
     state.keeperConfig.fallbackChannels.join(', '),
@@ -149,8 +165,46 @@ export function ChannelsTab({
   }, [state.keeperConfig.fallbackCategory]);
 
   useEffect(() => {
+    setKeywordsDraft(
+      (state.keeperConfig.categoryMatchKeywords ?? DEFAULT_CATEGORY_247_KEYWORDS).join(', '),
+    );
+  }, [state.keeperConfig.categoryMatchKeywords]);
+
+  useEffect(() => {
     setBackupSlugsDraft(state.keeperConfig.fallbackChannels.join(', '));
   }, [state.keeperConfig.fallbackChannels]);
+
+  const activeCategoryLabel = (state.keeperConfig.fallbackCategory ?? categoryDraft).trim();
+  const categoryScanSummary = useMemo(() => {
+    if (!activeCategoryLabel) {
+      return { totalLive: 0, matchedCount: 0, preview: [] as Array<{ info: ChannelLiveInfo; isMatch: boolean }> };
+    }
+    const keywords = state.keeperConfig.categoryMatchKeywords ?? DEFAULT_CATEGORY_247_KEYWORDS;
+    const inCategory = Object.values(liveChannels)
+      .filter(
+        (info) =>
+          info &&
+          info.isLive &&
+          info.hasError !== true &&
+          matchesCategoryNameOrSlug(info, activeCategoryLabel),
+      )
+      .map((info) => ({
+        info,
+        isMatch: matchesFarmingKeywords(info, keywords),
+      }));
+
+    const matchedCount = inCategory.filter((entry) => entry.isMatch).length;
+    inCategory.sort((a, b) => {
+      if (a.isMatch !== b.isMatch) return a.isMatch ? -1 : 1;
+      return (b.info.viewerCount ?? 0) - (a.info.viewerCount ?? 0);
+    });
+
+    return {
+      totalLive: inCategory.length,
+      matchedCount,
+      preview: inCategory.slice(0, 5),
+    };
+  }, [activeCategoryLabel, liveChannels, state.keeperConfig.categoryMatchKeywords]);
 
   const leaderboard = useMemo(
     () =>
@@ -212,6 +266,61 @@ export function ChannelsTab({
       fallbackMode: 'category',
       fallbackCategory: cleanedCategory,
     });
+    if (cleanedCategory && onScanCategory) {
+      setBusy(true);
+      try {
+        const res = await onScanCategory(cleanedCategory);
+        if (!res.ok) setChannelError(res.error);
+      } finally {
+        setBusy(false);
+      }
+    }
+  };
+
+  const handleScanNow = async (): Promise<void> => {
+    const target = (categoryDraft || state.keeperConfig.fallbackCategory || '').trim();
+    if (!target) {
+      setChannelError('Enter a Kick category name first.');
+      return;
+    }
+    if (target !== (state.keeperConfig.fallbackCategory ?? '').trim()) {
+      await persistKeeperConfig({
+        fallbackMode: 'category',
+        fallbackCategory: target,
+      });
+    }
+    if (!onScanCategory) return;
+    setBusy(true);
+    setChannelError(null);
+    try {
+      const res = await onScanCategory(target);
+      if (!res.ok) setChannelError(res.error);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTogglePrefer247 = async (checked: boolean): Promise<void> => {
+    await persistKeeperConfig({ prefer247InCategory: checked });
+    const target = (categoryDraft || state.keeperConfig.fallbackCategory || '').trim();
+    if (checked && target && onScanCategory) {
+      setBusy(true);
+      try {
+        const res = await onScanCategory(target);
+        if (!res.ok) setChannelError(res.error);
+      } finally {
+        setBusy(false);
+      }
+    }
+  };
+
+  const handleSaveKeywords = async (event: FormEvent): Promise<void> => {
+    event.preventDefault();
+    const parsed = keywordsDraft
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter((s, idx, arr) => s.length > 0 && arr.indexOf(s) === idx);
+    await persistKeeperConfig({ categoryMatchKeywords: parsed });
   };
 
   const handleSaveBackupList = async (event: FormEvent): Promise<void> => {
@@ -404,23 +513,183 @@ export function ChannelsTab({
           </div>
 
           {state.keeperConfig.fallbackMode === 'category' && (
-            <form
-              className="kd-row"
-              style={{ gap: '8px', marginBottom: '12px' }}
-              onSubmit={(e) => void handleSaveCategory(e)}
+            <div
+              className="kd-stack"
+              style={{
+                gap: '10px',
+                marginBottom: '12px',
+                padding: '10px 12px',
+                background: KICK_THEME.bg,
+                borderRadius: '8px',
+                border: `1px solid ${KICK_THEME.border}`,
+              }}
             >
-              <input
-                type="text"
-                className="kd-input"
-                aria-label="Fallback category"
-                placeholder="Category name (e.g. Just Chatting)"
-                value={categoryDraft}
-                onChange={(e) => setCategoryDraft(e.target.value)}
-              />
-              <button type="submit" className="kd-btn kd-btn-primary" disabled={busy}>
-                Save Category
-              </button>
-            </form>
+              <form
+                className="kd-row"
+                style={{ gap: '8px', flexWrap: 'wrap' }}
+                onSubmit={(e) => void handleSaveCategory(e)}
+              >
+                <input
+                  type="text"
+                  className="kd-input"
+                  style={{ flex: '1 1 180px' }}
+                  aria-label="Fallback category"
+                  placeholder="Category name (e.g. Just Chatting)"
+                  value={categoryDraft}
+                  onChange={(e) => setCategoryDraft(e.target.value)}
+                />
+                <button type="submit" className="kd-btn kd-btn-primary" disabled={busy}>
+                  Save Category
+                </button>
+                <button
+                  type="button"
+                  className="kd-btn"
+                  disabled={busy}
+                  onClick={() => void handleScanNow()}
+                >
+                  Scan Now
+                </button>
+              </form>
+
+              <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap' }}>
+                <span className="kd-muted" style={{ fontSize: '11px' }}>
+                  Presets:
+                </span>
+                {CATEGORY_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    className="kd-btn"
+                    style={{ fontSize: '11px', padding: '3px 8px' }}
+                    disabled={busy}
+                    onClick={() => {
+                      setCategoryDraft(preset);
+                      void persistKeeperConfig({
+                        fallbackMode: 'category',
+                        fallbackCategory: preset,
+                      }).then(() => onScanCategory?.(preset));
+                    }}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+
+              <label className="kd-toggle-row">
+                <div>
+                  <div style={{ fontWeight: 600 }}>
+                    Auto-Scan Category for 24/7 &amp; Always-On Streams
+                  </div>
+                  <div className="kd-muted" style={{ fontSize: '11px' }}>
+                    Automatically scans live channels in this category and prioritizes streams with
+                    24/7, marathon, or subathon in their name or title (falls back to top viewer if
+                    none match).
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(state.keeperConfig.prefer247InCategory)}
+                  disabled={busy}
+                  onChange={(e) => void handleTogglePrefer247(e.target.checked)}
+                />
+              </label>
+
+              {state.keeperConfig.prefer247InCategory && (
+                <form
+                  className="kd-stack"
+                  style={{ gap: '6px' }}
+                  onSubmit={(e) => void handleSaveKeywords(e)}
+                >
+                  <label className="kd-field">
+                    <span style={{ fontSize: '12px', fontWeight: 600 }}>
+                      24/7 Match Keywords (comma separated)
+                    </span>
+                    <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap' }}>
+                      <input
+                        type="text"
+                        className="kd-input kd-mono"
+                        style={{ flex: '1 1 200px', fontSize: '12px' }}
+                        value={keywordsDraft}
+                        onChange={(e) => setKeywordsDraft(e.target.value)}
+                      />
+                      <button type="submit" className="kd-btn" disabled={busy}>
+                        Save Keywords
+                      </button>
+                      <button
+                        type="button"
+                        className="kd-btn"
+                        disabled={busy}
+                        onClick={() =>
+                          void persistKeeperConfig({
+                            categoryMatchKeywords: [...DEFAULT_CATEGORY_247_KEYWORDS],
+                          })
+                        }
+                      >
+                        Reset Defaults
+                      </button>
+                    </div>
+                  </label>
+                </form>
+              )}
+
+              {activeCategoryLabel && (
+                <div
+                  className="kd-subcard"
+                  style={{ padding: '8px 10px', fontSize: '12px' }}
+                >
+                  <div className="kd-row" style={{ marginBottom: categoryScanSummary.preview.length > 0 ? '6px' : 0, flexWrap: 'wrap', gap: '8px' }}>
+                    <strong>Category Scan ({activeCategoryLabel})</strong>
+                    <span className="kd-muted kd-mono" style={{ fontSize: '11px' }}>
+                      {categoryScanSummary.totalLive} live found •{' '}
+                      <span style={{ color: categoryScanSummary.matchedCount > 0 ? KICK_THEME.accent : undefined }}>
+                        {categoryScanSummary.matchedCount} matching 24/7 keywords
+                      </span>
+                    </span>
+                  </div>
+                  {categoryScanSummary.preview.length > 0 && (
+                    <div className="kd-stack" style={{ gap: '4px' }}>
+                      {categoryScanSummary.preview.map(({ info, isMatch }) => (
+                        <div
+                          key={info.slug}
+                          className="kd-row"
+                          style={{ gap: '8px', flexWrap: 'wrap', fontSize: '11px' }}
+                        >
+                          <strong className="kd-mono">#{info.slug}</strong>
+                          {isMatch && (
+                            <span
+                              className="kd-badge kd-mono"
+                              style={{
+                                color: KICK_THEME.accent,
+                                borderColor: 'rgba(83, 252, 24, 0.35)',
+                                background: 'rgba(83, 252, 24, 0.1)',
+                              }}
+                            >
+                              24/7 MATCH
+                            </span>
+                          )}
+                          <span className="kd-muted kd-mono">
+                            {(info.viewerCount ?? 0).toLocaleString()} viewers
+                          </span>
+                          {info.streamTitle && (
+                            <span
+                              className="kd-muted"
+                              style={{
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                                maxWidth: '340px',
+                              }}
+                            >
+                              {info.streamTitle}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           )}
 
           {state.keeperConfig.fallbackMode === 'backup_list' && (

@@ -48,7 +48,8 @@ export type DesktopRendererAction =
   | { type: 'TOGGLE_KICK_WINDOW'; visible?: boolean }
   | { type: 'SET_PREVIEW_UNMUTED'; unmuted: boolean }
   | { type: 'CLEAR_KICK_SESSION' }
-  | { type: 'IMPORT_KICK_COOKIE'; cookieValue: string };
+  | { type: 'IMPORT_KICK_COOKIE'; cookieValue: string }
+  | { type: 'SCAN_FALLBACK_CATEGORY'; category?: string };
 
 export const IPC_CHANNELS = {
   GET_SNAPSHOT: 'kick-desktop:get-snapshot',

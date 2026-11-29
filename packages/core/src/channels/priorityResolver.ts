@@ -1,4 +1,4 @@
-import type { KeeperConfig } from '../storage/schema.js';
+import { DEFAULT_CATEGORY_247_KEYWORDS, type KeeperConfig } from '../storage/schema.js';
 
 export interface ChannelLiveInfo {
   slug: string;
@@ -6,6 +6,8 @@ export interface ChannelLiveInfo {
   isLive: boolean;
   isFollowed?: boolean;
   category?: string | null;
+  categorySlug?: string | null;
+  streamTitle?: string | null;
   viewerCount?: number;
   hasError?: boolean;
 }
@@ -43,6 +45,74 @@ function normalizeLiveMap(
   return normalized;
 }
 
+/**
+ * Convert a Kick category display name into a URL-safe subcategory slug
+ * (e.g. `'Just Chatting'` -> `'just-chatting'`, `'Slots & Casino'` -> `'slots-casino'`).
+ */
+export function normalizeCategorySlug(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/&/g, ' ')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/**
+ * Determine whether a channel belongs to the target Kick category by comparing
+ * both display name and normalized category slug.
+ */
+export function matchesCategoryNameOrSlug(
+  info: ChannelLiveInfo,
+  targetCategory: string,
+): boolean {
+  const targetRaw = targetCategory.trim().toLowerCase();
+  if (!targetRaw) return false;
+  const targetSlug = normalizeCategorySlug(targetRaw);
+
+  const infoCat = info.category?.trim().toLowerCase() ?? '';
+  const infoCatSlug =
+    info.categorySlug?.trim().toLowerCase() ??
+    (infoCat ? normalizeCategorySlug(infoCat) : '');
+
+  if (infoCat && infoCat === targetRaw) return true;
+  if (targetSlug && infoCatSlug && infoCatSlug === targetSlug) return true;
+  return false;
+}
+
+const SLASH_24_7_RE = /\b24\s*[/\-x×]\s*7\b/i;
+const HOURS_24_RE = /(?:^|[^0-9])24\s*h(?:r|rs|our|ours)?\b/i;
+const COMPACT_247_RE = /(?:^|[^0-9])247(?:[^0-9]|$)/i;
+
+function matchesSingleKeyword(haystack: string, keyword: string): boolean {
+  const trimmed = keyword.trim().toLowerCase();
+  if (!trimmed) return false;
+  if (trimmed === '24/7' || trimmed === '24-7' || trimmed === '24x7') {
+    return SLASH_24_7_RE.test(haystack);
+  }
+  if (trimmed === '24h' || trimmed === '24hr' || trimmed === '24hrs') {
+    return HOURS_24_RE.test(haystack);
+  }
+  if (trimmed === '247') {
+    return COMPACT_247_RE.test(haystack);
+  }
+  return haystack.includes(trimmed);
+}
+
+/**
+ * Determine whether a channel's slug, display name, or stream title matches any
+ * configured 24/7 or farming keywords.
+ */
+export function matchesFarmingKeywords(
+  info: ChannelLiveInfo,
+  keywords?: readonly string[],
+): boolean {
+  const activeKeywords =
+    keywords && keywords.length > 0 ? keywords : DEFAULT_CATEGORY_247_KEYWORDS;
+  const haystack = `${info.slug} ${info.displayName ?? ''} ${info.streamTitle ?? ''}`.toLowerCase();
+  return activeKeywords.some((kw) => matchesSingleKeyword(haystack, kw));
+}
+
 function pickTopByViewers(candidates: ChannelLiveInfo[]): ChannelLiveInfo | null {
   if (candidates.length === 0) return null;
   const sorted = [...candidates].sort((a, b) => {
@@ -70,12 +140,19 @@ function selectFallbackChannel(
   }
 
   if (config.fallbackMode === 'category') {
-    const targetCategory = config.fallbackCategory?.trim().toLowerCase() ?? '';
+    const targetCategory = config.fallbackCategory?.trim() ?? '';
     if (!targetCategory) return null;
     const matched = Object.values(liveMap).filter(
-      (info) =>
-        isHealthyLive(info) && (info.category?.trim().toLowerCase() ?? '') === targetCategory,
+      (info) => isHealthyLive(info) && matchesCategoryNameOrSlug(info, targetCategory),
     );
+    if (config.prefer247InCategory) {
+      const matched247 = matched.filter((info) =>
+        matchesFarmingKeywords(info, config.categoryMatchKeywords),
+      );
+      if (matched247.length > 0) {
+        return pickTopByViewers(matched247)?.slug ?? null;
+      }
+    }
     return pickTopByViewers(matched)?.slug ?? null;
   }
 
@@ -137,19 +214,35 @@ export function resolveTargetChannel(
     };
   }
 
-  // Anti-flap hysteresis: stay on current healthy live fallback stream instead of channel-hopping.
+  // Anti-flap hysteresis: stay on current healthy live fallback stream instead of channel-hopping,
+  // unless prefer247InCategory is enabled and the current fallback is non-24/7 while a 24/7 stream is live.
   if (
     currentSource === 'fallback' &&
     config.fallbackMode !== 'none' &&
     normalizedCurrent !== null &&
     isHealthyLive(normalizedLiveMap[normalizedCurrent])
   ) {
-    return {
-      targetSlug: normalizedCurrent,
-      source: 'fallback',
-      reason: 'stay_current',
-      shouldNavigate: false,
-    };
+    const currentInfo = normalizedLiveMap[normalizedCurrent];
+    const shouldUpgradeTo247 =
+      config.fallbackMode === 'category' &&
+      config.prefer247InCategory === true &&
+      !matchesFarmingKeywords(currentInfo, config.categoryMatchKeywords) &&
+      Object.values(normalizedLiveMap).some(
+        (info) =>
+          isHealthyLive(info) &&
+          config.fallbackCategory &&
+          matchesCategoryNameOrSlug(info, config.fallbackCategory) &&
+          matchesFarmingKeywords(info, config.categoryMatchKeywords),
+      );
+
+    if (!shouldUpgradeTo247) {
+      return {
+        targetSlug: normalizedCurrent,
+        source: 'fallback',
+        reason: 'stay_current',
+        shouldNavigate: false,
+      };
+    }
   }
 
   const fallbackSlug = selectFallbackChannel(config, normalizedLiveMap);

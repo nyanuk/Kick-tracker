@@ -4,6 +4,7 @@ export {
   MAX_WATCH_SESSIONS,
   MAX_HEALTH_LOG_ENTRIES,
   MAX_DEBUG_CAPTURES,
+  DEFAULT_CATEGORY_247_KEYWORDS,
   createDefaultAppState,
   appendXpSample,
   appendWatchSession,
@@ -75,6 +76,9 @@ export {
 
 export {
   resolveTargetChannel,
+  normalizeCategorySlug,
+  matchesCategoryNameOrSlug,
+  matchesFarmingKeywords,
   type ChannelLiveInfo,
   type TargetResolution,
 } from './channels/priorityResolver.js';

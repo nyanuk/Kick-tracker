@@ -5,6 +5,7 @@ import {
   type BrowserWindowConstructorOptions,
 } from 'electron';
 import {
+  normalizeCategorySlug,
   parseKickApiPayload,
   type AppState,
   type ChannelLiveInfo,
@@ -452,9 +453,97 @@ async function fetchSingleChannelLiveInfo(
   }
 }
 
+const CATEGORY_PAGE_LIMIT = 24;
+
+async function fetchCategoryDirectoryPage(
+  subcategorySlug: string,
+  page: number,
+  fetchFn: typeof fetch,
+  nowIso: string,
+  fallbackCategoryLabel: string,
+): Promise<{ channels: ChannelLiveInfo[]; rawCount: number }> {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer =
+    controller !== null ? setTimeout(() => controller.abort(), CHANNEL_FETCH_TIMEOUT_MS) : null;
+
+  try {
+    const url = `https://kick.com/stream/livestreams/en?page=${page}&limit=${CATEGORY_PAGE_LIMIT}&subcategory=${encodeURIComponent(subcategorySlug)}&sort=desc`;
+    const response = await fetchFn(url, {
+      method: 'GET',
+      credentials: 'omit',
+      headers: { Accept: 'application/json' },
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (!response.ok) {
+      return { channels: [], rawCount: 0 };
+    }
+    const contentType = response.headers?.get?.('content-type') ?? '';
+    if (contentType && !contentType.toLowerCase().includes('json')) {
+      return { channels: [], rawCount: 0 };
+    }
+
+    const payload = (await response.json()) as unknown;
+    const rawArray =
+      payload && typeof payload === 'object' && !Array.isArray(payload) && Array.isArray((payload as { data?: unknown }).data)
+        ? (payload as { data: unknown[] }).data
+        : Array.isArray(payload)
+          ? payload
+          : [];
+    const parsed = parseKickApiPayload('/stream/livestreams/en', payload, nowIso);
+    const channels = (parsed.channels ?? []).map((ch) => ({
+      ...ch,
+      category: ch.category ?? fallbackCategoryLabel,
+      categorySlug: ch.categorySlug ?? subcategorySlug,
+    }));
+    return { channels, rawCount: rawArray.length };
+  } catch {
+    return { channels: [], rawCount: 0 };
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+/**
+ * Scan live channels in a Kick category/subcategory directory (page 1, and page 2
+ * when page 1 is full) so Keeper can discover 24/7 or high-viewer farming streams.
+ */
+export async function fetchCategoryLiveChannels(
+  category: string,
+  fetchImpl: typeof fetch | undefined = globalThis.fetch,
+  nowMs = Date.now(),
+): Promise<ChannelLiveInfo[]> {
+  const label = typeof category === 'string' ? category.trim() : '';
+  const slug = normalizeCategorySlug(label);
+  if (!slug || typeof fetchImpl !== 'function') {
+    return [];
+  }
+
+  const nowIso = new Date(nowMs).toISOString();
+  const bySlug = new Map<string, ChannelLiveInfo>();
+
+  const page1 = await fetchCategoryDirectoryPage(slug, 1, fetchImpl, nowIso, label);
+  for (const ch of page1.channels) {
+    bySlug.set(ch.slug, ch);
+  }
+
+  if (page1.rawCount >= CATEGORY_PAGE_LIMIT) {
+    const page2 = await fetchCategoryDirectoryPage(slug, 2, fetchImpl, nowIso, label);
+    for (const ch of page2.channels) {
+      if (!bySlug.has(ch.slug)) {
+        bySlug.set(ch.slug, ch);
+      }
+    }
+  }
+
+  return Array.from(bySlug.values());
+}
+
 /**
  * Poll Kick public channel endpoints in batches of 3 for configured priority,
- * fallback, and active channels while preserving cached followed metadata.
+ * fallback, and active channels while preserving cached followed metadata, and
+ * scan the Kick category directory when `fallbackMode === 'category'`.
  */
 export async function fetchChannelLiveMap(
   state: AppState,
@@ -470,6 +559,10 @@ export async function fetchChannelLiveMap(
     }
   }
 
+  if (typeof fetchImpl !== 'function') {
+    return liveMap;
+  }
+
   const slugsToFetch = new Set<string>();
   for (const raw of state.keeperConfig.priorityChannels) {
     const slug = normalizeSlug(raw);
@@ -482,10 +575,6 @@ export async function fetchChannelLiveMap(
   const activeSlug = normalizeSlug(state.keeperRuntime.activeChannelSlug);
   if (activeSlug) slugsToFetch.add(activeSlug);
 
-  if (typeof fetchImpl !== 'function' || slugsToFetch.size === 0) {
-    return liveMap;
-  }
-
   const nowIso = new Date(nowMs).toISOString();
   const slugList = Array.from(slugsToFetch);
   const batchSize = 3;
@@ -497,6 +586,20 @@ export async function fetchChannelLiveMap(
     );
     for (const info of results) {
       liveMap[info.slug] = info;
+    }
+  }
+
+  const categoryTarget = state.keeperConfig.fallbackCategory?.trim() ?? '';
+  if (state.keeperConfig.fallbackMode === 'category' && categoryTarget) {
+    const scanned = await fetchCategoryLiveChannels(categoryTarget, fetchImpl, nowMs);
+    for (const info of scanned) {
+      const existing = liveMap[info.slug];
+      liveMap[info.slug] = {
+        ...info,
+        ...(info.isFollowed === undefined && existing?.isFollowed !== undefined
+          ? { isFollowed: existing.isFollowed }
+          : {}),
+      };
     }
   }
 
@@ -1070,6 +1173,10 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     },
 
     notify: options.notify,
+
+    scanCategoryChannels(category: string): Promise<ChannelLiveInfo[]> {
+      return fetchCategoryLiveChannels(category);
+    },
 
     async clearSessionStorage(): Promise<void> {
       suppressingCookieMirror = true;

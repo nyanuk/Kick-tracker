@@ -340,6 +340,39 @@ describe('parseKickApiPayload', () => {
       isLive: false,
       isFollowed: true,
     });
+
+    const categoryDirectoryList = parseKickApiPayload(
+      '/stream/livestreams/en',
+      {
+        data: [
+          {
+            id: 1408,
+            session_title: '24/7 Lofi Vibes & Subathon',
+            is_live: true,
+            viewer_count: 1540,
+            viewers: 1540,
+            channel: {
+              slug: 'lofi247',
+              user: { username: 'Lofi247' },
+            },
+            categories: [{ name: 'Just Chatting', slug: 'just-chatting' }],
+          },
+        ],
+      },
+      capturedAtIso,
+    );
+
+    expect(categoryDirectoryList.channels).toEqual([
+      {
+        slug: 'lofi247',
+        displayName: 'Lofi247',
+        isLive: true,
+        viewerCount: 1540,
+        category: 'Just Chatting',
+        categorySlug: 'just-chatting',
+        streamTitle: '24/7 Lofi Vibes & Subathon',
+      },
+    ]);
   });
 
   it('ignores malformed or unrelated payloads without throwing', () => {
