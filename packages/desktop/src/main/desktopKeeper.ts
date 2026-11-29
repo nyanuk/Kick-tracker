@@ -45,6 +45,7 @@ import type { DesktopFileStore } from './fileStore.js';
 import type {
   AccountSyncPayload,
   ChallengeClaimOutcome,
+  CookieImportOutcome,
   DropClaimOutcome,
 } from './kickWorker.js';
 import type { DesktopNotifier } from './notifier.js';
@@ -74,10 +75,10 @@ export interface DesktopKeeperActions {
   notify(key: string, title: string, message: string): Promise<void>;
   setKickWindowVisible?(visible: boolean): Promise<{ loadError?: string } | void>;
   clearSessionStorage?(): Promise<void>;
-  importKickCookie?(rawCookie: string): Promise<{ loadError?: string } | void>;
+  importKickCookie?(rawCookie: string): Promise<CookieImportOutcome | void>;
   importStructuredKickCookies?(
     cookies: readonly PersistedKickCookie[],
-  ): Promise<{ loadError?: string } | void>;
+  ): Promise<CookieImportOutcome | void>;
   startBrowserLogin?(): Promise<BrowserAuthBridgeStatus>;
   cancelBrowserLogin?(): void;
   openExtensionFolder?(): Promise<{ ok: boolean; error?: string }>;
@@ -2272,10 +2273,16 @@ export function createDesktopKeeperEngine(
               };
             }
             let loadError: string | undefined;
+            let authWarning: string | undefined;
             try {
               const res = await actions.importKickCookie?.(trimmed);
-              if (res && typeof res === 'object' && 'loadError' in res && res.loadError) {
-                loadError = res.loadError;
+              if (res && typeof res === 'object') {
+                if ('loadError' in res && res.loadError) {
+                  loadError = res.loadError;
+                }
+                if ('authWarning' in res && res.authWarning) {
+                  authWarning = res.authWarning;
+                }
               }
             } catch (err) {
               loadError = err instanceof Error ? err.message : String(err);
@@ -2305,6 +2312,13 @@ export function createDesktopKeeperEngine(
                   consecutiveReloads: 0,
                 },
               });
+            }
+            if (authWarning) {
+              return {
+                ok: false,
+                error: authWarning,
+                snapshot: buildSnapshot(savedState, desktopConfig),
+              };
             }
             return { ok: true, snapshot: buildSnapshot(savedState, desktopConfig) };
           }
@@ -2493,6 +2507,29 @@ export function createDesktopKeeperEngine(
                 snapshot: buildSnapshot(saved, desktopConfig),
               };
             }
+            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
+          }
+
+          case 'CLEAR_AUTH_BLOCKED': {
+            resetWatchdogTrackers();
+            clearStagnationState(buildXpMarker(state.profileProgress));
+            let nextState = state;
+            if (state.keeperRuntime.playbackState === 'auth_blocked') {
+              nextState = {
+                ...state,
+                keeperRuntime: {
+                  ...state.keeperRuntime,
+                  playbackState: 'idle',
+                  consecutiveReloads: 0,
+                  lastHeartbeatAt: null,
+                },
+              };
+            }
+            if (nextState.keeperConfig.enabled) {
+              await actions.reloadWorker();
+              await actions.setWorkerMuted(computeWorkerMuted());
+            }
+            const saved = await persistIfChanged(state, nextState);
             return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
           }
         }
@@ -3041,10 +3078,20 @@ export function createDesktopKeeperEngine(
           store.loadDesktopConfig(),
         ]);
         let loadError: string | undefined;
+        let authWarning: string | undefined;
+        let verifiedUsername: string | null = null;
         try {
           const res = await actions.importStructuredKickCookies?.(cookies);
-          if (res && typeof res === 'object' && 'loadError' in res && res.loadError) {
-            loadError = res.loadError;
+          if (res && typeof res === 'object') {
+            if ('loadError' in res && res.loadError) {
+              loadError = res.loadError;
+            }
+            if ('authWarning' in res && res.authWarning) {
+              authWarning = res.authWarning;
+            }
+            if ('username' in res && typeof res.username === 'string' && res.username.trim()) {
+              verifiedUsername = res.username.trim();
+            }
           }
         } catch (err) {
           loadError = err instanceof Error ? err.message : String(err);
@@ -3071,9 +3118,16 @@ export function createDesktopKeeperEngine(
           });
         }
 
+        if (authWarning) {
+          runtimeStatus.browserAuth = { phase: 'error', message: authWarning };
+          return { ok: false, error: authWarning, snapshot: buildSnapshot(savedState, desktopConfig) };
+        }
+
         runtimeStatus.browserAuth = {
           phase: 'connected',
-          message: 'Signed in via browser extension and saved Kick session securely.',
+          message: verifiedUsername
+            ? `Signed in as @${verifiedUsername} and saved Kick session securely.`
+            : 'Signed in via browser extension and saved Kick session securely.',
         };
         return { ok: true, snapshot: buildSnapshot(savedState, desktopConfig) };
       });

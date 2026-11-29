@@ -71,7 +71,8 @@ export type DesktopRendererAction =
   | { type: 'SCAN_FALLBACK_CATEGORY'; category?: string }
   | { type: 'SCAN_DROPS_NOW' }
   | { type: 'SYNC_ACCOUNT_NOW' }
-  | { type: 'CLAIM_READY_NOW' };
+  | { type: 'CLAIM_READY_NOW' }
+  | { type: 'CLEAR_AUTH_BLOCKED' };
 
 export const IPC_CHANNELS = {
   GET_SNAPSHOT: 'kick-desktop:get-snapshot',

@@ -1415,4 +1415,50 @@ describe('Task 7 hardening regressions (Important 1-5 & Minors)', () => {
       percentToNextLevel: 75,
     });
   });
+
+  it('does not falsely flag auth_blocked for chat login boxes, hidden turnstile frames, or optional login prompts while video is mounted', () => {
+    const chatBox = new MockElement({
+      tagName: 'div',
+      attributes: { 'data-testid': 'chatroom' },
+      textContent: 'Log in to your Kick account Sign in to continue',
+    });
+    const hydratingDoc = createMockDocument({
+      url: 'https://kick.com/mikeses',
+      title: 'Mikeses Live Stream - Watch Live on KICK',
+      children: [
+        new MockElement({ tagName: 'div', textContent: 'Mikeses Live' }),
+        chatBox,
+      ],
+    });
+    expect(readVideoHeartbeat(hydratingDoc, 'https://kick.com/mikeses').isAuthOrChallengePage).toBe(
+      false,
+    );
+
+    const video = new MockElement({
+      tagName: 'video',
+      paused: false,
+      currentTime: 25,
+      readyState: 4,
+    });
+    const hiddenChallenge = new MockElement({
+      tagName: 'iframe',
+      attributes: {
+        src: 'https://challenges.cloudflare.com/turnstile/v0/api.js',
+        hidden: 'true',
+      },
+    });
+    const loginOverlay = new MockElement({
+      tagName: 'div',
+      attributes: { role: 'dialog' },
+      textContent: 'Log in to your Kick account',
+    });
+    const mountedDoc = createMockDocument({
+      url: 'https://kick.com/mikeses',
+      title: 'Mikeses Live Stream - Watch Live on KICK',
+      children: [video, hiddenChallenge, loginOverlay],
+    });
+    expect(readVideoHeartbeat(mountedDoc, 'https://kick.com/mikeses').isAuthOrChallengePage).toBe(
+      false,
+    );
+  });
 });

@@ -471,6 +471,14 @@ export function DashboardApp({
               >
                 Show Kick Window
               </button>
+              <button
+                type="button"
+                className="kd-btn"
+                disabled={busyWorkerControl}
+                onClick={() => void runHeaderAction({ type: 'CLEAR_AUTH_BLOCKED' })}
+              >
+                Resume / Clear Auth Block
+              </button>
             </div>
           </div>
         </div>

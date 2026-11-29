@@ -146,4 +146,43 @@ describe('kickPreload auth/challenge visible-text filtering', () => {
         .isAuthOrChallengePage,
     ).toBe(true);
   });
+
+  it('ignores chat login prompts while video is hydrating and ignores dismissible login dialogs while video is mounted', () => {
+    const chatBox: MockPreloadElement = {
+      tagName: 'DIV',
+      textContent: 'Log in to your Kick account to chat Sign in to continue',
+      children: [],
+      parentElement: null,
+      getAttribute: (attr) => (attr === 'data-testid' ? 'chatroom' : null),
+    };
+    const hydratingBody = makeEl('body', {
+      children: [makeEl('div', { textContent: 'SXB Live Stream' }), chatBox],
+    });
+    expect(
+      readVideoHeartbeat(makeDoc(hydratingBody, 'https://kick.com/sxb'), 'https://kick.com/sxb')
+        .isAuthOrChallengePage,
+    ).toBe(false);
+
+    const hiddenTurnstile = {
+      getAttribute: (attr: string) =>
+        attr === 'src' ? 'https://challenges.cloudflare.com/turnstile' : null,
+      hasAttribute: () => true,
+    };
+    const loginDialog = makeEl('div', { textContent: 'Log in to your Kick account' });
+    const mockDoc = {
+      title: 'SXB Live Stream - Watch Live on KICK',
+      location: { href: 'https://kick.com/sxb' },
+      body: makeEl('body', { children: [loginDialog] }),
+      documentElement: makeEl('html'),
+      querySelector: (sel: string) =>
+        sel === 'video' ? { paused: false, currentTime: 10, readyState: 4 } : null,
+      querySelectorAll: (sel: string) => {
+        if (sel.includes('turnstile')) return [hiddenTurnstile];
+        if (sel.includes('dialog')) return [loginDialog];
+        return [];
+      },
+    } as unknown as Document;
+
+    expect(readVideoHeartbeat(mockDoc, 'https://kick.com/sxb').isAuthOrChallengePage).toBe(false);
+  });
 });

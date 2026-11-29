@@ -543,10 +543,10 @@ export function SettingsTab({
             }}
           >
             <div className="kd-muted" style={{ fontSize: '11px', flex: '1 1 300px' }}>
-              <strong>One-time setup:</strong> Open <code>opera://extensions</code> (or{' '}
-              <code>chrome://extensions</code>) → enable Developer mode →{' '}
-              <strong>Load unpacked</strong> (or click <strong>Reload</strong> if already installed)
-              and select the extension folder.
+              <strong>One-time setup (or update after upgrade):</strong> Open{' '}
+              <code>opera://extensions</code> (or <code>chrome://extensions</code>) → enable
+              Developer mode → <strong>Load unpacked</strong> (or click <strong>Reload</strong> if
+              an older version is already installed) and point to this folder.
             </div>
             <button
               type="button"

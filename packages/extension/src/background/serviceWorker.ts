@@ -404,7 +404,21 @@ export async function handleDesktopAuthSync(
 
   let rawCookies: DesktopAuthCookieRecord[];
   try {
-    rawCookies = await getAllCookies({ domain: 'kick.com' });
+    const byDomain = await getAllCookies({ domain: 'kick.com' });
+    const extraUrl =
+      !deps.getAllCookies && typeof globalThis.chrome?.cookies?.getAll === 'function'
+        ? ((await chrome.cookies.getAll({ url: 'https://kick.com/' })) as DesktopAuthCookieRecord[])
+        : [];
+    const seen = new Set<string>();
+    rawCookies = [];
+    for (const c of [...byDomain, ...extraUrl]) {
+      if (!c || typeof c.name !== 'string') continue;
+      const key = `${c.name}|${c.domain ?? ''}|${c.path ?? '/'}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        rawCookies.push(c);
+      }
+    }
   } catch (err) {
     return {
       ok: false,
@@ -425,7 +439,12 @@ export async function handleDesktopAuthSync(
       ...(typeof c.expirationDate === 'number' && Number.isFinite(c.expirationDate)
         ? { expirationDate: c.expirationDate }
         : {}),
-    }));
+    }))
+    .sort((a, b) => {
+      const aSess = DESKTOP_SESSION_COOKIE_RE.test(a.name) ? 0 : 1;
+      const bSess = DESKTOP_SESSION_COOKIE_RE.test(b.name) ? 0 : 1;
+      return aSess - bSess;
+    });
 
   if (!sanitized.some((c) => DESKTOP_SESSION_COOKIE_RE.test(c.name))) {
     return { ok: true, desktopAuthStatus: 'waiting_login' };

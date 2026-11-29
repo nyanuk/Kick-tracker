@@ -1104,6 +1104,49 @@ function isBlankOrEmptyUrl(url: string | null | undefined): boolean {
   return trimmed.length === 0 || trimmed === 'about:blank';
 }
 
+function isCoreKickAuthCookieName(name: string): boolean {
+  const lower = name.trim().toLowerCase();
+  return (
+    isSessionCookieName(name) ||
+    lower === 'xsrf-token' ||
+    lower === 'kick_session'
+  );
+}
+
+function resolveCookieTargetUrl(cookie: PersistedKickCookie): {
+  url: string;
+  domain?: string;
+  path: string;
+  secure: boolean;
+} {
+  const lowerName = cookie.name.trim().toLowerCase();
+  const isHostPrefixed = cookie.name.startsWith('__Host-');
+  const isSecurePrefixed = cookie.name.startsWith('__Secure-');
+  const isCoreClientCookie = lowerName === 'session_token' || lowerName === 'xsrf-token';
+  const rawDomain = isCoreClientCookie ? '.kick.com' : cookie.domain || '.kick.com';
+  const cleanHost = rawDomain.replace(/^\.+/, '').trim().toLowerCase() || 'kick.com';
+  const path = isHostPrefixed ? '/' : cookie.path || '/';
+  const secure =
+    isHostPrefixed ||
+    isSecurePrefixed ||
+    cookie.sameSite === 'no_restriction' ||
+    Boolean(cookie.secure ?? true);
+
+  return {
+    url: `https://${cleanHost}${path.startsWith('/') ? path : `/${path}`}`,
+    ...(isHostPrefixed ? {} : { domain: rawDomain }),
+    path,
+    secure,
+  };
+}
+
+export interface CookieImportOutcome {
+  loadError?: string;
+  authVerified?: boolean;
+  username?: string | null;
+  authWarning?: string;
+}
+
 export interface KickWorkerManagerOptions {
   preloadPath: string;
   initialConfig: DesktopConfig;
@@ -1305,27 +1348,43 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     if (!kickSession.cookies || typeof kickSession.cookies.set !== 'function') {
       return;
     }
+    const sorted = [...cookies].sort((a, b) => {
+      const aCore = isCoreKickAuthCookieName(a.name) ? 0 : 1;
+      const bCore = isCoreKickAuthCookieName(b.name) ? 0 : 1;
+      return aCore - bCore;
+    });
     const nowSec = Math.floor(Date.now() / 1000);
     const oneYearFromNow = nowSec + 365 * 24 * 3600;
-    for (const cookie of cookies) {
-      const isHostPrefixed = cookie.name.startsWith('__Host-');
+    for (const cookie of sorted) {
       const isHttpOnly = resolveCookieHttpOnly(cookie.name, cookie.httpOnly);
+      const target = resolveCookieTargetUrl(cookie);
       const expirationDate =
         typeof cookie.expirationDate === 'number' && cookie.expirationDate > nowSec + 60
           ? cookie.expirationDate
           : oneYearFromNow;
 
-      await kickSession.cookies.set({
-        url: 'https://kick.com',
-        name: cookie.name,
-        value: cookie.value,
-        ...(isHostPrefixed ? {} : { domain: cookie.domain || '.kick.com' }),
-        path: isHostPrefixed ? '/' : cookie.path || '/',
-        secure: isHostPrefixed ? true : (cookie.secure ?? true),
-        httpOnly: isHttpOnly,
-        ...(cookie.sameSite ? { sameSite: cookie.sameSite } : {}),
-        expirationDate,
-      });
+      const lower = cookie.name.trim().toLowerCase();
+      if ((lower === 'session_token' || lower === 'xsrf-token') && typeof kickSession.cookies.remove === 'function') {
+        await kickSession.cookies.remove('https://kick.com/', cookie.name).catch(() => {});
+      }
+
+      try {
+        await kickSession.cookies.set({
+          url: target.url,
+          name: cookie.name,
+          value: cookie.value,
+          ...(target.domain ? { domain: target.domain } : {}),
+          path: target.path,
+          secure: target.secure,
+          httpOnly: isHttpOnly,
+          ...(cookie.sameSite ? { sameSite: cookie.sameSite } : {}),
+          expirationDate,
+        });
+      } catch (err) {
+        options.logDiagnostic?.(
+          `cookie-set-failed name=${cookie.name} domain=${target.domain ?? '(host)'}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
     }
     await kickSession.cookies.flushStore?.().catch(() => {});
   }
@@ -1636,9 +1695,38 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     return win;
   }
 
+  async function verifySessionAuthStatus(
+    kickSession: ResourceFilterSession,
+    cookies: ReadonlyArray<PersistedKickCookie>,
+  ): Promise<{ checked: boolean; verified: boolean; status: number; username: string | null }> {
+    if (typeof kickSession.fetch !== 'function') {
+      return { checked: false, verified: false, status: 0, username: null };
+    }
+    const rawToken = cookies.find((c) => c.name.toLowerCase() === 'session_token')?.value ?? null;
+    const token = decodeCookieToken(rawToken);
+    const sesFetch = kickSession.fetch.bind(kickSession);
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    const res = await fetchJsonWithTimeout(
+      ((input: string | URL | Request, init?: RequestInit) =>
+        sesFetch(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url, init)) as typeof fetch,
+      KICK_USER_URL,
+      {
+        method: 'GET',
+        credentials: 'include',
+        headers,
+      },
+    );
+    const parsedUser = res.ok ? parseKickUserPayload(res.data) : { userId: null, username: null };
+    const verified = res.ok && Boolean(parsedUser.username || parsedUser.userId);
+    return { checked: true, verified, status: res.status, username: parsedUser.username };
+  }
+
   async function importStructuredKickCookiesImpl(
     cookies: readonly PersistedKickCookie[],
-  ): Promise<{ loadError?: string }> {
+  ): Promise<CookieImportOutcome> {
     const oneYearFromNow = Math.floor(Date.now() / 1000) + 365 * 24 * 3600;
     const toPersist: PersistedKickCookie[] = [];
     for (const c of cookies) {
@@ -1646,10 +1734,17 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
       const value = typeof c?.value === 'string' ? c.value.trim() : '';
       if (!name || !value) continue;
       const isHostPrefixed = name.startsWith('__Host-');
+      const lowerName = name.toLowerCase();
+      const domain =
+        isHostPrefixed
+          ? undefined
+          : lowerName === 'session_token' || lowerName === 'xsrf-token'
+            ? '.kick.com'
+            : c.domain || '.kick.com';
       toPersist.push({
         name,
         value,
-        ...(isHostPrefixed ? {} : { domain: c.domain || '.kick.com' }),
+        ...(domain ? { domain } : {}),
         path: isHostPrefixed ? '/' : c.path || '/',
         secure: isHostPrefixed ? true : (c.secure ?? true),
         httpOnly: resolveCookieHttpOnly(name, c.httpOnly),
@@ -1668,15 +1763,44 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     await applyCookiesToSession(kickSession, toPersist);
     await options.cookieVault?.upsert(toPersist).catch(() => false);
     const partitionAfter = await readPartitionKickCookies(kickSession);
-    const summary = summarizeCookies(partitionAfter.length > 0 ? partitionAfter : toPersist);
+    const effective = partitionAfter.length > 0 ? partitionAfter : toPersist;
+    const summary = summarizeCookies(effective);
     options.onCookiesChanged?.(summary);
 
-    currentUrl = DEFAULT_KICK_URL;
+    const authCheck = await verifySessionAuthStatus(kickSession, effective);
+    const targetUrl =
+      currentUrl && !isBlankOrEmptyUrl(currentUrl) && isAllowedKickNavigationUrl(currentUrl)
+        ? currentUrl
+        : DEFAULT_KICK_URL;
+    currentUrl = targetUrl;
     const win = ensureWorkerWindow();
     applyEnforcement();
-    const navRes = await safeLoadUrl(win, DEFAULT_KICK_URL, kickSession);
+    const navRes = await safeLoadUrl(win, targetUrl, kickSession);
     applyEnforcement();
-    return navRes.ok ? {} : { loadError: navRes.error };
+    if (!navRes.ok) {
+      return { loadError: navRes.error };
+    }
+
+    if (!summary.hasSavedSessionCookie) {
+      return {
+        authVerified: false,
+        authWarning:
+          'Cookies saved, but no Kick session_token cookie was found (kick_session alone is a guest cookie). Update/reload the companion extension in Opera GX or paste your session_token cookie from DevTools.',
+      };
+    }
+
+    if (authCheck.checked && !authCheck.verified) {
+      return {
+        authVerified: false,
+        authWarning:
+          `Kick session cookies were imported, but Kick rejected the session (HTTP ${authCheck.status || 'network'}). Refresh Kick.com in Opera GX while signed in and click Sign in via Browser again.`,
+      };
+    }
+
+    return {
+      authVerified: true,
+      ...(authCheck.username ? { username: authCheck.username } : {}),
+    };
   }
 
   async function readRawSessionToken(): Promise<string | null> {
@@ -1820,11 +1944,38 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
       const existingPartition = await readPartitionKickCookies(kickSession);
       const vaulted = options.cookieVault ? await options.cookieVault.load().catch(() => []) : [];
 
-      const existingNames = new Set(existingPartition.map((c) => c.name));
-      const missingInPartition = vaulted.filter((c) => !existingNames.has(c.name));
+      const existingByName = new Map<string, PersistedKickCookie>();
+      for (const c of existingPartition) {
+        if (!existingByName.has(c.name)) {
+          existingByName.set(c.name, c);
+        }
+      }
 
-      if (missingInPartition.length > 0) {
-        await applyCookiesToSession(kickSession, missingInPartition);
+      const toApply: PersistedKickCookie[] = [];
+      for (const vc of vaulted) {
+        const current = existingByName.get(vc.name);
+        const lower = vc.name.trim().toLowerCase();
+        const needsHttpOnlyRepair =
+          current !== undefined &&
+          (lower === 'session_token' || lower === 'xsrf-token') &&
+          current.httpOnly !== false;
+        if (!current || needsHttpOnlyRepair) {
+          toApply.push(needsHttpOnlyRepair ? { ...current, httpOnly: false, domain: '.kick.com' } : vc);
+        }
+      }
+      for (const ec of existingPartition) {
+        const lower = ec.name.trim().toLowerCase();
+        if (
+          (lower === 'session_token' || lower === 'xsrf-token') &&
+          ec.httpOnly !== false &&
+          !toApply.some((x) => x.name === ec.name)
+        ) {
+          toApply.push({ ...ec, httpOnly: false, domain: '.kick.com' });
+        }
+      }
+
+      if (toApply.length > 0) {
+        await applyCookiesToSession(kickSession, toApply);
       }
 
       if (existingPartition.length > 0 && options.cookieVault) {
@@ -1851,10 +2002,10 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
       return summarizeCookies(effective);
     },
 
-    async importKickCookie(rawCookie: string): Promise<{ loadError?: string }> {
+    importKickCookie(rawCookie: string): Promise<CookieImportOutcome> {
       const parsed = parseKickCookieInput(rawCookie);
       if (parsed.length === 0) {
-        return { loadError: 'No valid cookies found.' };
+        return Promise.resolve({ loadError: 'No valid cookies found.' });
       }
       const oneYearFromNow = Math.floor(Date.now() / 1000) + 365 * 24 * 3600;
       const toPersist: PersistedKickCookie[] = parsed.map((cookie) => {
@@ -1874,7 +2025,7 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
 
     importStructuredKickCookies(
       cookies: readonly PersistedKickCookie[],
-    ): Promise<{ loadError?: string }> {
+    ): Promise<CookieImportOutcome> {
       return importStructuredKickCookiesImpl(cookies);
     },
 

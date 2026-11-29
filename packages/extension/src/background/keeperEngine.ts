@@ -1841,5 +1841,30 @@ export async function applyRuntimeMessage(
         response: { ok: true, state },
       };
     }
+
+    case 'KEEPER_CLEAR_AUTH_BLOCKED': {
+      const store = await loadWatchdogStore();
+      store.keeper = createEmptyKeeperWatchdog(state.keeperRuntime.keeperTabId);
+      await saveWatchdogStore(store);
+
+      const nextState: AppState = {
+        ...state,
+        keeperRuntime: {
+          ...state.keeperRuntime,
+          playbackState: 'idle',
+          consecutiveReloads: 0,
+          lastHeartbeatAt: null,
+        },
+      };
+
+      if (nextState.keeperConfig.enabled && nextState.keeperRuntime.keeperTabId !== null) {
+        await actions.reloadTab(nextState.keeperRuntime.keeperTabId);
+      }
+
+      return {
+        state: nextState,
+        response: { ok: true, state: nextState },
+      };
+    }
   }
 }

@@ -1572,5 +1572,86 @@ describe('createKickWorkerManager', () => {
         JSON.stringify({ reward_id: 'rew-1', campaign_id: 'camp-1' }),
       );
     });
+
+    it('isolates subdomain/bad cookie failures, repairs stale httpOnly session_token in partition, and verifies auth via /api/v1/user', async () => {
+      const harness = createSessionAndVaultHarness();
+      const baseSession = harness.getSession();
+      const removedCalls: Array<{ url: string; name: string }> = [];
+      const setCalls: Array<{ url: string; name: string; domain?: string; httpOnly?: boolean }> = [];
+
+      const customSession: ResourceFilterSession = {
+        ...baseSession,
+        cookies: {
+          ...baseSession.cookies!,
+          remove: async (url, name) => {
+            removedCalls.push({ url, name });
+          },
+          set: async (details) => {
+            setCalls.push({
+              url: details.url,
+              name: details.name,
+              domain: details.domain,
+              httpOnly: details.httpOnly,
+            });
+            if (details.name === 'bad_subdomain_cookie') {
+              throw new Error('Invalid cookie domain');
+            }
+            return baseSession.cookies!.set(details);
+          },
+        },
+        fetch: async (url: string) => {
+          if (url.includes('/api/v1/user')) {
+            return new Response(JSON.stringify({ id: 42, username: 'verified_user' }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+          return new Response('{}', { status: 404 });
+        },
+      };
+
+      const diagnostics: string[] = [];
+      const manager = createKickWorkerManager({
+        preloadPath: 'kickPreload.cjs',
+        initialConfig: createDefaultDesktopConfig(),
+        notify: async () => {},
+        isAppQuitting: () => false,
+        createWindow: harness.createWindow,
+        getSession: () => customSession,
+        cookieVault: harness.cookieVault,
+        logDiagnostic: (line) => diagnostics.push(line),
+        retryDelayMs: 0,
+      });
+
+      const outcome = await manager.actions.importStructuredKickCookies?.([
+        { name: 'bad_subdomain_cookie', value: 'x', domain: '.web.kick.com' },
+        { name: 'session_token', value: '999%7Cverified', domain: 'kick.com', httpOnly: true },
+        { name: 'cf_clearance', value: 'cf123', domain: '.kick.com', sameSite: 'no_restriction', secure: false },
+      ]);
+
+      expect(outcome?.authVerified).toBe(true);
+      expect(outcome?.username).toBe('verified_user');
+      expect(outcome?.authWarning).toBeUndefined();
+      expect(removedCalls).toContainEqual({ url: 'https://kick.com/', name: 'session_token' });
+      expect(setCalls.find((c) => c.name === 'session_token')).toMatchObject({
+        url: 'https://kick.com/',
+        domain: '.kick.com',
+        httpOnly: false,
+      });
+      expect(diagnostics.some((d) => d.includes('cookie-set-failed name=bad_subdomain_cookie'))).toBe(
+        true,
+      );
+
+      // Even if persist:kick already holds a stale httpOnly=true session_token, restoreSavedCookies repairs it
+      harness.storedCookies[0] = {
+        name: 'session_token',
+        value: '999%7Cverified',
+        domain: 'kick.com',
+        httpOnly: true,
+      };
+      harness.setVaultCookies([{ name: 'session_token', value: '999%7Cverified', domain: '.kick.com' }]);
+      await manager.actions.restoreSavedCookies?.();
+      expect(harness.storedCookies.find((c) => c.name === 'session_token')?.httpOnly).toBe(false);
+    });
   });
 });

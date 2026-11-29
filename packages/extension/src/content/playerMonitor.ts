@@ -129,16 +129,42 @@ function clickElement(el: Element): void {
   }
 }
 
-function hasTurnstileOrChallengeDom(doc: Document): boolean {
-  const directMatch = doc.querySelector?.(
-    'iframe[src*="challenges.cloudflare.com"], iframe[src*="turnstile"], iframe[src*="hcaptcha"], iframe[src*="recaptcha"], .cf-turnstile, .h-captcha, .g-recaptcha, [id*="cf-turnstile"], [data-testid*="turnstile"], [data-testid*="captcha"]',
-  );
-  if (directMatch) return true;
+function isHiddenDomElement(el: Element, doc: Document, videoExists: boolean): boolean {
+  if (el.hasAttribute?.('hidden') || el.getAttribute?.('aria-hidden') === 'true') {
+    return true;
+  }
+  const style = (el as HTMLElement).style;
+  if (style && (style.display === 'none' || style.visibility === 'hidden')) {
+    return true;
+  }
+  if (
+    videoExists &&
+    typeof (doc.documentElement as HTMLElement | null)?.getBoundingClientRect === 'function'
+  ) {
+    const docRect = (doc.documentElement as HTMLElement).getBoundingClientRect();
+    const rect = (el as HTMLElement).getBoundingClientRect?.();
+    if (docRect.width > 0 && rect && (rect.width === 0 || rect.height === 0)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasTurnstileOrChallengeDom(doc: Document, videoExists = false): boolean {
+  const selectors =
+    'iframe[src*="challenges.cloudflare.com"], iframe[src*="turnstile"], iframe[src*="hcaptcha"], iframe[src*="recaptcha"], .cf-turnstile, .h-captcha, .g-recaptcha, [id*="cf-turnstile"], [data-testid*="turnstile"], [data-testid*="captcha"]';
+  for (const match of queryAll(doc, selectors)) {
+    if (!isHiddenDomElement(match, doc, videoExists)) {
+      return true;
+    }
+  }
 
   for (const frame of queryAll(doc, 'iframe')) {
     const src = frame.getAttribute('src') ?? '';
     if (/challenges\.cloudflare\.com|turnstile|hcaptcha|recaptcha|arkoselabs/i.test(src)) {
-      return true;
+      if (!isHiddenDomElement(frame, doc, videoExists)) {
+        return true;
+      }
     }
   }
   return false;
@@ -253,15 +279,38 @@ export function extractVisibleElementText(el: Element | null | undefined): strin
   return parts.join(' ');
 }
 
+function extractVisibleNonChatText(el: Element | null | undefined): string {
+  if (!el) return '';
+  if (isInsideChatContainer(el)) return '';
+  const children = el.children ? Array.from(el.children) : [];
+  if (children.length === 0) {
+    return extractVisibleElementText(el);
+  }
+  const parts: string[] = [];
+  for (const child of children) {
+    const tag = typeof child.tagName === 'string' ? child.tagName.toLowerCase() : '';
+    if (tag && NON_VISIBLE_TEXT_TAGS.has(tag)) continue;
+    if (isInsideChatContainer(child)) continue;
+    if (child.hasAttribute?.('hidden') || child.getAttribute?.('aria-hidden') === 'true') continue;
+    const text = extractVisibleNonChatText(child);
+    if (text) parts.push(text);
+  }
+  return parts.join(' ');
+}
+
 function getChallengeCheckBodyText(doc: Document, videoExists: boolean): string {
-  // When a video element is mounted, avoid scanning live chat messages for
-  // challenge keywords like "cloudflare" or "just a moment"; inspect only dialogs.
+  // When a video element is mounted, ignore optional login modals/sidebars and
+  // inspect only visible dialogs for Cloudflare/CAPTCHA/2FA challenge phrases.
   if (videoExists) {
-    return queryAll(doc, '[role="dialog"], [aria-modal="true"]')
+    const dialogText = queryAll(doc, '[role="dialog"], [aria-modal="true"]')
       .map((dialog) => extractVisibleElementText(dialog))
       .join(' ');
+    return CHALLENGE_TEXT_RE.test(dialogText) ||
+      /\b(?:enter your verification code|two-factor authentication)\b/i.test(dialogText)
+      ? dialogText
+      : '';
   }
-  return extractVisibleElementText(doc.body);
+  return extractVisibleNonChatText(doc.body);
 }
 
 function isDocAuthOrChallenge(doc: Document, url: string, videoExists: boolean): boolean {
@@ -269,7 +318,7 @@ function isDocAuthOrChallenge(doc: Document, url: string, videoExists: boolean):
     url,
     doc.title ?? '',
     getChallengeCheckBodyText(doc, videoExists),
-    hasTurnstileOrChallengeDom(doc),
+    hasTurnstileOrChallengeDom(doc, videoExists),
   );
 }
 

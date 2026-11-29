@@ -391,9 +391,28 @@ export function DashboardApp({
 
       {appState.keeperRuntime.playbackState === 'auth_blocked' && (
         <div className="kd-alert">
-          <strong>Auth Blocked:</strong> Kick login or Cloudflare verification challenge detected on
-          the Keeper tab. Reloads, channel switching, and auto-claim are halted until you complete
-          verification manually in the Keeper tab.
+          <div className="kd-row" style={{ flexWrap: 'wrap', gap: '10px' }}>
+            <div>
+              <strong>Auth Blocked:</strong> Kick login or Cloudflare verification challenge detected
+              on the Keeper tab. Reloads, channel switching, and auto-claim are halted until you
+              complete verification manually in the Keeper tab or resume below.
+            </div>
+            <button
+              type="button"
+              className="kd-btn"
+              disabled={busyKeeper}
+              onClick={() =>
+                void sendMutation(
+                  { type: 'KEEPER_CLEAR_AUTH_BLOCKED' },
+                  'Failed to clear auth block.',
+                ).then((res) => {
+                  if (!res.ok) setHeaderError(res.error);
+                })
+              }
+            >
+              Resume / Clear Auth Block
+            </button>
+          </div>
         </div>
       )}
 

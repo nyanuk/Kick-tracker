@@ -2015,4 +2015,27 @@ describe('desktopKeeperEngine', () => {
     expect(immediateSnap.appState.rewardUnpacks.some((r) => r.itemName === 'Sunset Badge')).toBe(true);
     expect(immediateSnap.status.kickChallenges.every((c) => c.status === 'claimed')).toBe(true);
   });
+
+  it('CLEAR_AUTH_BLOCKED clears auth_blocked state, resets reloads, and reloads worker', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const mock = createMockActions();
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+
+    await engine.dispatchAction({ type: 'KEEPER_START' });
+    await store.updateAppState((prev) => ({
+      ...prev,
+      keeperRuntime: {
+        ...prev.keeperRuntime,
+        playbackState: 'auth_blocked',
+        consecutiveReloads: 3,
+      },
+    }));
+
+    const clearRes = await engine.dispatchAction({ type: 'CLEAR_AUTH_BLOCKED' });
+    expect(clearRes.ok).toBe(true);
+    expect(clearRes.snapshot.appState.keeperRuntime.playbackState).toBe('idle');
+    expect(clearRes.snapshot.appState.keeperRuntime.consecutiveReloads).toBe(0);
+    expect(mock.reloadCount).toBeGreaterThanOrEqual(1);
+  });
 });

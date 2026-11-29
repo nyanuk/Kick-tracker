@@ -1538,4 +1538,30 @@ describe('keeperEngine & notifier & serviceWorker', () => {
       (globalThis as { chrome?: unknown }).chrome = originalChrome;
     }
   });
+
+  it('KEEPER_CLEAR_AUTH_BLOCKED resets auth_blocked to idle and reloads active keeper tab', async () => {
+    const mock = createMockActions();
+    let state = createDefaultAppState('2026-11-28T16:00:00.000Z');
+    state = {
+      ...state,
+      keeperConfig: { ...state.keeperConfig, enabled: true },
+      keeperRuntime: {
+        ...state.keeperRuntime,
+        keeperTabId: 88,
+        playbackState: 'auth_blocked',
+        consecutiveReloads: 2,
+      },
+    };
+    const res = await applyRuntimeMessage(
+      state,
+      { type: 'KEEPER_CLEAR_AUTH_BLOCKED' },
+      Date.parse('2026-11-29T16:00:00.000Z'),
+      mock.actions,
+      null,
+    );
+    expect(res.response?.ok).toBe(true);
+    expect(res.state.keeperRuntime.playbackState).toBe('idle');
+    expect(res.state.keeperRuntime.consecutiveReloads).toBe(0);
+    expect(mock.reloadedTabIds).toContain(88);
+  });
 });

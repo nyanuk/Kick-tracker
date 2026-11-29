@@ -92,6 +92,7 @@ export interface ResourceFilterSession {
         expirationDate?: number;
       }>
     >;
+    remove?: (url: string, name: string) => Promise<void>;
     flushStore?: () => Promise<void>;
     on?: (event: 'changed', listener: (...args: any[]) => void) => void;
   };
