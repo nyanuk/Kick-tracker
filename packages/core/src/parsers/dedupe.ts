@@ -209,6 +209,9 @@ function mergeRewardRecords(
       ? `${existingNotes}; ${incomingNotes}`
       : existingNotes || incomingNotes || undefined;
 
+  const imageUrl = existing.imageUrl || incoming.imageUrl;
+  const collectibleId = existing.collectibleId || incoming.collectibleId;
+
   return {
     id: existing.id || incoming.id,
     dedupeKey: existing.dedupeKey || incoming.dedupeKey,
@@ -221,6 +224,8 @@ function mergeRewardRecords(
     isDuplicate: existing.isDuplicate || incoming.isDuplicate,
     bonusWatchMinutes: Math.max(existingBonus, incomingBonus),
     source: pickHigherSource(existing.source, incoming.source),
+    ...(imageUrl ? { imageUrl } : {}),
+    ...(collectibleId ? { collectibleId } : {}),
     ...(notes !== undefined ? { notes } : {}),
   };
 }

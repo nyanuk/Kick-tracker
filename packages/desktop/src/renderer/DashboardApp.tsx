@@ -676,6 +676,9 @@ export function DashboardApp({
             status={status}
             onUpdateKeeperConfig={(patch) => dispatch({ type: 'KEEPER_UPDATE_CONFIG', patch })}
             onSyncAccountNow={() => dispatch({ type: 'SYNC_ACCOUNT_NOW' })}
+            onDownloadCollectiblesLibrary={() =>
+              dispatch({ type: 'DOWNLOAD_COLLECTIBLES_LIBRARY' })
+            }
             onClaimReadyNow={() => dispatch({ type: 'CLAIM_READY_NOW' })}
             onLogReward={(record: ManualRewardPayload) =>
               dispatch({ type: 'LOG_MANUAL_REWARD', record })

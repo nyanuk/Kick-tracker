@@ -18,6 +18,7 @@ export {
   type XpSample,
   type StreakState,
   type RewardUnpackRecord,
+  type CollectibleCatalogItem,
   type ChannelStats,
   type WatchSession,
   type KeeperMode,
@@ -117,6 +118,7 @@ export {
   parseGamificationChallengesPayload,
   parseChallengeClaimResponse,
   parseCollectiblesInventoryPayload,
+  mergeCollectiblesCatalog,
   parseUserRewardsInventoryPayload,
   extractClaimedDropRewards,
 } from './parsers/accountSyncParser.js';

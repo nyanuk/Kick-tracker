@@ -72,7 +72,20 @@ export interface RewardUnpackRecord {
   isDuplicate: boolean;
   bonusWatchMinutes: number;
   source: CaptureSource;
+  imageUrl?: string;
+  collectibleId?: string;
   notes?: string;
+}
+
+export interface CollectibleCatalogItem {
+  id: string;
+  name: string;
+  itemCategory: ItemCategory;
+  rarity: RarityTier;
+  unlocked: boolean;
+  unlockedAt: string | null;
+  imageUrl: string | null;
+  description?: string | null;
 }
 
 export interface ChannelStats {
@@ -149,6 +162,7 @@ export interface AccountSyncSummary {
   claimableChallengesCount: number;
   boxedRewardsCount: number;
   collectiblesOwnedCount: number;
+  collectiblesTotalCount?: number;
   rewardsInventoryCount: number;
   claimedDropsCount: number;
   followedChannelsCount: number;
@@ -243,6 +257,7 @@ export interface AppState {
   xpSamples: XpSample[]; // cap 500
   streakState: StreakState;
   rewardUnpacks: RewardUnpackRecord[];
+  collectiblesCatalog?: CollectibleCatalogItem[];
   channelStats: Record<string, ChannelStats>;
   watchSessions: WatchSession[]; // cap 1000
   keeperConfig: KeeperConfig;
@@ -273,6 +288,7 @@ export function createDefaultAppState(nowIso?: string): AppState {
       updatedAt: nowIso ?? null,
     },
     rewardUnpacks: [],
+    collectiblesCatalog: [],
     channelStats: {},
     watchSessions: [],
     keeperConfig: {

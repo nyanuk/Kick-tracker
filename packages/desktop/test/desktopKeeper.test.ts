@@ -2116,4 +2116,125 @@ describe('desktopKeeperEngine', () => {
     });
     expect(found.snapshot.status.liveChannels.xqc?.viewerCount).toBe(24500);
   });
+
+  it('persists full collectiblesCatalog, saves minimal auto-opened cases, enriches imageUrl, and downloads library cache', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const mock = createMockActions();
+    const nowNoon = Date.parse('2026-11-29T12:00:00.000Z');
+
+    mock.actions.syncAccountAndInventory = vi.fn(async () => ({
+      authenticated: true,
+      username: 'nanuk_tv',
+      collectiblesCatalog: [
+        {
+          id: 'c-epic',
+          name: 'Golden Clap',
+          itemCategory: 'emote' as const,
+          rarity: 'epic' as const,
+          unlocked: true,
+          unlockedAt: '2026-11-29T11:00:00.000Z',
+          imageUrl: 'https://files.kick.com/collectibles/c-epic.png',
+        },
+        {
+          id: 'c-mythic',
+          name: 'KICK Crown',
+          itemCategory: 'badge' as const,
+          rarity: 'mythic' as const,
+          unlocked: false,
+          unlockedAt: null,
+          imageUrl: 'https://files.kick.com/collectibles/c-mythic.png',
+        },
+      ],
+      challenges: [
+        {
+          id: 'ch-daily',
+          name: 'Daily Reward',
+          description: null,
+          recurrence: 'daily',
+          contributesToStreak: true,
+          status: 'claimable' as const,
+          progressMinutes: null,
+          targetMinutes: null,
+          resetsAtIso: null,
+          eventEndsAtIso: null,
+        },
+      ],
+      boxedRewardIds: [],
+      inventoryRewards: [
+        {
+          id: 'kick-collectible:c-epic',
+          dedupeKey: 'kick:collectible:c-epic',
+          openedAt: '2026-11-29T11:00:00.000Z',
+          caseType: 'other' as const,
+          caseName: 'Kick Inventory (Collectible)',
+          itemName: 'Golden Clap',
+          itemCategory: 'emote' as const,
+          rarity: 'epic' as const,
+          isDuplicate: false,
+          bonusWatchMinutes: 0,
+          source: 'auto_api' as const,
+          collectibleId: 'c-epic',
+          imageUrl: 'https://files.kick.com/collectibles/c-epic.png',
+        },
+      ],
+      dropsCampaigns: [],
+      followedChannels: [],
+      summary: {
+        syncedAt: new Date(nowNoon).toISOString(),
+        authenticated: true,
+        username: 'nanuk_tv',
+        levelSynced: false,
+        streakSynced: false,
+        challengesCount: 1,
+        claimableChallengesCount: 1,
+        boxedRewardsCount: 0,
+        collectiblesOwnedCount: 1,
+        collectiblesTotalCount: 2,
+        rewardsInventoryCount: 0,
+        claimedDropsCount: 0,
+        followedChannelsCount: 0,
+      },
+    }));
+
+    // Auto-claim succeeds with minimal payload (no reward object returned) -> still saved cleanly!
+    mock.actions.claimChallenge = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+    }));
+
+    mock.actions.syncCollectiblesCache = vi.fn(async (catalog) => ({
+      cachedMap: {
+        [catalog[0].id]: 'kick-asset://collectibles/c-epic-1234.png',
+        [catalog[1].id]: 'kick-asset://collectibles/c-mythic-5678.png',
+      },
+      totalWithImages: 2,
+      cachedCount: 2,
+    }));
+
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+    await engine.dispatchAction({
+      type: 'KEEPER_UPDATE_CONFIG',
+      patch: { autoClaimEnabled: true, autoClaimCutoffHourLocal: null },
+    });
+
+    const synced = await engine.dispatchAction({ type: 'SYNC_ACCOUNT_NOW' }, nowNoon);
+    expect(synced.ok).toBe(true);
+    expect(synced.snapshot.appState.collectiblesCatalog).toHaveLength(2);
+    expect(synced.snapshot.appState.rewardUnpacks.some((r) => r.caseName === 'Daily Reward')).toBe(true);
+
+    const downloaded = await engine.dispatchAction(
+      { type: 'DOWNLOAD_COLLECTIBLES_LIBRARY' },
+      nowNoon + 1_000,
+    );
+    expect(downloaded.ok).toBe(true);
+    expect(downloaded.snapshot.status.collectiblesAssetMap['c-mythic']).toBe(
+      'kick-asset://collectibles/c-mythic-5678.png',
+    );
+    expect(downloaded.snapshot.status.collectiblesCacheStats).toEqual({
+      totalWithImages: 2,
+      cachedCount: 2,
+      syncing: false,
+    });
+  });
 });

@@ -7,6 +7,7 @@ import {
   extractClaimedDropRewards,
   isAutoClaimCutoffReached,
   importStateFromJson,
+  mergeCollectiblesCatalog,
   parseDomProfileSnapshot,
   parseDomRewardsModalSnapshot,
   parseKickApiPayload,
@@ -18,6 +19,7 @@ import {
   type AccountSyncSummary,
   type AppState,
   type ChannelLiveInfo,
+  type CollectibleCatalogItem,
   type DomProfileSnapshot,
   type DomRewardsModalSnapshot,
   type DropCampaignProgress,
@@ -100,6 +102,14 @@ export interface DesktopKeeperActions {
     ids: readonly string[],
   ): Promise<{ ok: boolean; status: number; authBlocked?: boolean }>;
   claimDropReward?(campaignId: string, rewardId: string): Promise<DropClaimOutcome>;
+  loadCollectiblesCache?(): Promise<Record<string, string>>;
+  syncCollectiblesCache?(
+    catalog: readonly CollectibleCatalogItem[],
+  ): Promise<{
+    cachedMap: Record<string, string>;
+    totalWithImages: number;
+    cachedCount: number;
+  }>;
   getWorkerMemoryMb?(): Promise<number | null>;
   syncKeeperConfig?(keeperConfig: Pick<AppState['keeperConfig'], 'enabled' | 'ecoMode160p'>): void;
 }
@@ -165,6 +175,11 @@ export interface DesktopKeeperEngine {
     nowMs?: number,
   ): Promise<DesktopStateSnapshot>;
   syncAccountAndInventory(nowMs?: number): Promise<DesktopStateSnapshot>;
+  updateCollectiblesCacheResult(result: {
+    cachedMap: Record<string, string>;
+    totalWithImages: number;
+    cachedCount: number;
+  }): Promise<DesktopStateSnapshot>;
   handleBrowserAuthCookies(
     cookies: readonly PersistedKickCookie[],
   ): Promise<{ ok: boolean; error?: string; username?: string; snapshot: DesktopStateSnapshot }>;
@@ -566,7 +581,57 @@ export function createDesktopKeeperEngine(
       kickChallenges: runtimeStatus.kickChallenges.map((c) => ({ ...c })),
       boxedRewardIds: [...runtimeStatus.boxedRewardIds],
       accountSync: runtimeStatus.accountSync ? { ...runtimeStatus.accountSync } : null,
+      collectiblesAssetMap: { ...runtimeStatus.collectiblesAssetMap },
+      collectiblesCacheStats: { ...runtimeStatus.collectiblesCacheStats },
     };
+  }
+
+  function enrichRewardWithCatalog(
+    reward: RewardUnpackRecord,
+    catalog: readonly CollectibleCatalogItem[],
+  ): RewardUnpackRecord {
+    if (catalog.length === 0) return reward;
+    const normName = reward.itemName.trim().toLowerCase();
+    const matched =
+      (reward.collectibleId
+        ? catalog.find((c) => c.id === reward.collectibleId)
+        : undefined) ??
+      catalog.find((c) => c.name.trim().toLowerCase() === normName);
+    if (!matched) return reward;
+    const nextImageUrl = reward.imageUrl || matched.imageUrl || undefined;
+    const nextCollectibleId = reward.collectibleId || matched.id;
+    if (
+      nextImageUrl === reward.imageUrl &&
+      nextCollectibleId === reward.collectibleId
+    ) {
+      return reward;
+    }
+    return {
+      ...reward,
+      ...(nextImageUrl ? { imageUrl: nextImageUrl } : {}),
+      ...(nextCollectibleId ? { collectibleId: nextCollectibleId } : {}),
+    };
+  }
+
+  function computeCatalogStats(
+    catalog: readonly CollectibleCatalogItem[] | undefined,
+    assetMap: Record<string, string>,
+  ): { totalWithImages: number; cachedCount: number } {
+    const items = Array.isArray(catalog) ? catalog : [];
+    const seen = new Set<string>();
+    let totalWithImages = 0;
+    let cachedCount = 0;
+    for (const c of items) {
+      if (!c?.id || seen.has(c.id)) continue;
+      seen.add(c.id);
+      if (c.imageUrl) {
+        totalWithImages += 1;
+        if (assetMap[c.id]) {
+          cachedCount += 1;
+        }
+      }
+    }
+    return { totalWithImages, cachedCount };
   }
 
   function applyAccountSyncResult(
@@ -576,6 +641,26 @@ export function createDesktopKeeperEngine(
   ): { nextState: AppState; newlyImportedRewardsCount: number } {
     const nowIso = new Date(nowMs).toISOString();
     let nextState = state;
+
+    const incomingCatalog = Array.isArray(syncPayload.collectiblesCatalog)
+      ? syncPayload.collectiblesCatalog
+      : [];
+    const mergedCatalog =
+      incomingCatalog.length > 0
+        ? mergeCollectiblesCatalog(nextState.collectiblesCatalog ?? [], incomingCatalog)
+        : nextState.collectiblesCatalog ?? [];
+    if (incomingCatalog.length > 0) {
+      nextState = {
+        ...nextState,
+        collectiblesCatalog: mergedCatalog,
+      };
+      const stats = computeCatalogStats(mergedCatalog, runtimeStatus.collectiblesAssetMap);
+      runtimeStatus.collectiblesCacheStats = {
+        ...runtimeStatus.collectiblesCacheStats,
+        totalWithImages: stats.totalWithImages,
+        cachedCount: stats.cachedCount,
+      };
+    }
 
     if (syncPayload.profileProgress) {
       const { nextProfile, shouldAppendSample } = mergeProfileUpdate(
@@ -633,14 +718,21 @@ export function createDesktopKeeperEngine(
     let newlyImportedRewardsCount = 0;
 
     for (const reward of allIncomingRewards) {
-      const res = upsertRewardUnpack(rewardUnpacks, reward);
+      const enriched = enrichRewardWithCatalog(reward, nextState.collectiblesCatalog ?? []);
+      const res = upsertRewardUnpack(rewardUnpacks, enriched);
       rewardUnpacks = res.records;
       if (res.inserted) {
         newlyImportedRewardsCount += 1;
       }
-      if (reward.id.startsWith('kick-challenge:')) {
-        streakState = mergeRewardClaimState({ ...nextState, streakState }, reward, nowMs);
+      if (enriched.id.startsWith('kick-challenge:')) {
+        streakState = mergeRewardClaimState({ ...nextState, streakState }, enriched, nowMs);
       }
+    }
+
+    if ((nextState.collectiblesCatalog ?? []).length > 0) {
+      rewardUnpacks = rewardUnpacks.map((rec) =>
+        enrichRewardWithCatalog(rec, nextState.collectiblesCatalog ?? []),
+      );
     }
 
     nextState = {
@@ -799,14 +891,30 @@ export function createDesktopKeeperEngine(
             };
           }
 
-          if (outcome.reward) {
-            const upserted = upsertRewardUnpack(nextState.rewardUnpacks, outcome.reward);
-            nextState = {
-              ...nextState,
-              rewardUnpacks: upserted.records,
-              streakState: mergeRewardClaimState(nextState, outcome.reward, nowMs),
-            };
-          }
+          const effectiveReward: RewardUnpackRecord = enrichRewardWithCatalog(
+            outcome.reward ?? {
+              id: `kick-challenge:${ch.id}:${currentCycleKey}`,
+              dedupeKey: `kick:challenge:${ch.id}:${currentCycleKey}`,
+              openedAt: nowIso,
+              caseType:
+                ch.contributesToStreak || /\bdaily\b/i.test(ch.name) ? 'daily' : 'watch_event',
+              caseName: ch.name || 'Kick Reward Case',
+              itemName: `${ch.name || 'Kick Case'} Reward`,
+              itemCategory: 'other',
+              rarity: 'common',
+              isDuplicate: false,
+              bonusWatchMinutes: 0,
+              source: 'auto_api',
+              notes: 'Auto-opened Kick case (syncing item details)',
+            },
+            nextState.collectiblesCatalog ?? [],
+          );
+          const upserted = upsertRewardUnpack(nextState.rewardUnpacks, effectiveReward);
+          nextState = {
+            ...nextState,
+            rewardUnpacks: upserted.records,
+            streakState: mergeRewardClaimState(nextState, effectiveReward, nowMs),
+          };
 
           nextState = addHealthEntry(
             nextState,
@@ -2518,6 +2626,67 @@ export function createDesktopKeeperEngine(
             return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
           }
 
+          case 'DOWNLOAD_COLLECTIBLES_LIBRARY': {
+            let workingState = state;
+            if (actions.syncAccountAndInventory) {
+              const currentCycleKey = computeStreakTimers(
+                workingState.streakState,
+                workingState.uiPrefs.notifications.streakWarningHoursBeforeReset,
+                nowMs,
+              ).cycleKey;
+              const syncPayload = await actions.syncAccountAndInventory(currentCycleKey);
+              if (
+                syncPayload.authenticated ||
+                (syncPayload.collectiblesCatalog?.length ?? 0) > 0 ||
+                syncPayload.inventoryRewards.length > 0
+              ) {
+                workingState = applyAccountSyncResult(workingState, syncPayload, nowMs).nextState;
+              }
+            }
+
+            const catalog = workingState.collectiblesCatalog ?? [];
+            if (actions.syncCollectiblesCache && catalog.length > 0) {
+              runtimeStatus.collectiblesCacheStats = {
+                ...runtimeStatus.collectiblesCacheStats,
+                syncing: true,
+              };
+              try {
+                const cacheRes = await actions.syncCollectiblesCache(catalog);
+                runtimeStatus.collectiblesAssetMap = { ...cacheRes.cachedMap };
+                runtimeStatus.collectiblesCacheStats = {
+                  totalWithImages: cacheRes.totalWithImages,
+                  cachedCount: cacheRes.cachedCount,
+                  syncing: false,
+                };
+              } catch (err) {
+                runtimeStatus.collectiblesCacheStats = {
+                  ...runtimeStatus.collectiblesCacheStats,
+                  syncing: false,
+                };
+                const savedOnErr = await persistIfChanged(state, workingState);
+                return {
+                  ok: false,
+                  error:
+                    err instanceof Error
+                      ? err.message
+                      : 'Failed downloading collectibles artwork library.',
+                  snapshot: buildSnapshot(savedOnErr, desktopConfig),
+                };
+              }
+            }
+
+            const saved = await persistIfChanged(state, workingState);
+            if (catalog.length === 0) {
+              return {
+                ok: false,
+                error:
+                  'No Kick Collectibles found yet. Sign in to Kick first so Kick Tracker can download your library.',
+                snapshot: buildSnapshot(saved, desktopConfig),
+              };
+            }
+            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
+          }
+
           case 'CLAIM_READY_NOW': {
             if (state.keeperRuntime.playbackState === 'auth_blocked') {
               return {
@@ -3023,6 +3192,15 @@ export function createDesktopKeeperEngine(
         applyCookieSummary(cookieSummary);
         await refreshWorkerMemoryMb();
 
+        const loadedAssetMap = (await actions.loadCollectiblesCache?.()) ?? {};
+        runtimeStatus.collectiblesAssetMap = { ...loadedAssetMap };
+        const initialCacheStats = computeCatalogStats(state.collectiblesCatalog, loadedAssetMap);
+        runtimeStatus.collectiblesCacheStats = {
+          totalWithImages: initialCacheStats.totalWithImages,
+          cachedCount: initialCacheStats.cachedCount,
+          syncing: false,
+        };
+
         const nextState = clearEphemeralRuntimeState(state);
         const saved = await persistIfChanged(state, nextState);
         actions.syncKeeperConfig?.(saved.keeperConfig);
@@ -3159,6 +3337,26 @@ export function createDesktopKeeperEngine(
         const saved = await persistIfChanged(state, claimRes.nextState);
         await notifier?.dispatchCycleNotifications(saved, nowMs);
         return buildSnapshot(saved, desktopConfig);
+      });
+    },
+
+    updateCollectiblesCacheResult(result: {
+      cachedMap: Record<string, string>;
+      totalWithImages: number;
+      cachedCount: number;
+    }): Promise<DesktopStateSnapshot> {
+      return enqueue(async () => {
+        const [state, desktopConfig] = await Promise.all([
+          store.loadAppState(),
+          store.loadDesktopConfig(),
+        ]);
+        runtimeStatus.collectiblesAssetMap = { ...result.cachedMap };
+        runtimeStatus.collectiblesCacheStats = {
+          totalWithImages: result.totalWithImages,
+          cachedCount: result.cachedCount,
+          syncing: false,
+        };
+        return buildSnapshot(state, desktopConfig);
       });
     },
 

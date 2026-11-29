@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   extractClaimedDropRewards,
+  mergeCollectiblesCatalog,
   parseChallengeClaimResponse,
   parseCollectiblesInventoryPayload,
   parseGamificationChallengesPayload,
@@ -161,21 +162,76 @@ describe('accountSyncParser', () => {
     });
   });
 
-  it('filters owned collectibles and maps v2/boxed rewards with stable dedupe keys', () => {
+  it('filters owned collectibles into rewards while keeping full catalog (unlocked + locked + imageUrl)', () => {
     const collectibles = parseCollectiblesInventoryPayload(
       {
         data: [
-          { id: 'c1', name: 'Golden Kick', owned: true, rarity: 'legendary', type: 'collectible', unlocked_at: '2026-11-20T10:00:00Z' },
-          { id: 'c2', name: 'Locked Item', owned: false, rarity: 'mythic' },
+          {
+            id: 'c1',
+            name: 'Golden Kick',
+            owned: true,
+            rarity: 'legendary',
+            type: 'collectible',
+            image_url: 'https://files.kick.com/collectibles/c1.png',
+            unlocked_at: '2026-11-20T10:00:00Z',
+          },
+          {
+            id: 'c2',
+            name: 'Locked Item',
+            owned: false,
+            rarity: 'mythic',
+            type: 'badge',
+            image_url: '//files.kick.com/collectibles/c2.webp',
+          },
         ],
       },
       NOW_ISO,
     );
+    expect(collectibles.totalCount).toBe(2);
     expect(collectibles.ownedCount).toBe(1);
+    expect(collectibles.catalog).toEqual([
+      {
+        id: 'c1',
+        name: 'Golden Kick',
+        itemCategory: 'collectible',
+        rarity: 'legendary',
+        unlocked: true,
+        unlockedAt: '2026-11-20T10:00:00.000Z',
+        imageUrl: 'https://files.kick.com/collectibles/c1.png',
+      },
+      {
+        id: 'c2',
+        name: 'Locked Item',
+        itemCategory: 'badge',
+        rarity: 'mythic',
+        unlocked: false,
+        unlockedAt: null,
+        imageUrl: 'https://files.kick.com/collectibles/c2.webp',
+      },
+    ]);
     expect(collectibles.rewards[0]).toMatchObject({
       dedupeKey: 'kick:collectible:c1',
       rarity: 'legendary',
       itemName: 'Golden Kick',
+      imageUrl: 'https://files.kick.com/collectibles/c1.png',
+      collectibleId: 'c1',
+    });
+
+    const merged = mergeCollectiblesCatalog(collectibles.catalog, [
+      {
+        id: 'c2',
+        name: 'Locked Item',
+        itemCategory: 'badge',
+        rarity: 'mythic',
+        unlocked: true,
+        unlockedAt: '2026-11-29T18:00:00.000Z',
+        imageUrl: null,
+      },
+    ]);
+    expect(merged.find((c) => c.id === 'c2')).toMatchObject({
+      unlocked: true,
+      unlockedAt: '2026-11-29T18:00:00.000Z',
+      imageUrl: 'https://files.kick.com/collectibles/c2.webp',
     });
 
     const boxed = parseUserRewardsInventoryPayload(

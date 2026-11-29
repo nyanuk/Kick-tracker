@@ -7,6 +7,7 @@ import {
   dialog,
   ipcMain,
   Notification,
+  protocol,
   safeStorage,
   shell,
   type IpcMainEvent,
@@ -17,6 +18,7 @@ import {
   exportRewardsToCsv,
   exportStateToJson,
   selectNextDropCampaign,
+  type CollectibleCatalogItem,
 } from '@kick-tracker/core';
 import {
   IPC_CHANNELS,
@@ -33,6 +35,11 @@ import {
   type WorkerDomRewardsPayload,
 } from '../shared/workerIpc.js';
 import { createBrowserAuthBridge } from './browserAuthBridge.js';
+import {
+  createCollectiblesCache,
+  getMimeTypeForFilename,
+  KICK_ASSET_PROTOCOL,
+} from './collectiblesCache.js';
 import {
   createDesktopKeeperEngine,
   type DesktopAutoClaimResult,
@@ -54,6 +61,17 @@ app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.kicktracker.desktop');
 }
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: KICK_ASSET_PROTOCOL,
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+    },
+  },
+]);
 
 function resolveTrayIconPath(): string {
   const candidates = [
@@ -117,7 +135,32 @@ if (!gotSingleInstanceLock) {
     });
     const store = createFileStore(dataDir);
     const cookieVault = createCookieVault(dataDir, safeStorage);
+    const collectiblesCache = createCollectiblesCache(dataDir);
     const initialConfig = await store.loadDesktopConfig();
+
+    protocol.handle(KICK_ASSET_PROTOCOL, async (request) => {
+      try {
+        const reqUrl = new URL(request.url);
+        if (reqUrl.hostname !== 'collectibles') {
+          return new Response('Not found', { status: 404 });
+        }
+        const filename = reqUrl.pathname.replace(/^\/+/, '');
+        const resolved = collectiblesCache.resolveAssetFilePath(filename);
+        if (!resolved) {
+          return new Response('Not found', { status: 404 });
+        }
+        const fileData = await fs.readFile(resolved);
+        return new Response(fileData, {
+          status: 200,
+          headers: {
+            'Content-Type': getMimeTypeForFilename(filename),
+            'Cache-Control': 'public, max-age=31536000, immutable',
+          },
+        });
+      } catch {
+        return new Response('Not found', { status: 404 });
+      }
+    });
 
     const notifier = createDesktopNotifier(dataDir, (title, body) => {
       if (Notification.isSupported()) {
@@ -234,6 +277,18 @@ if (!gotSingleInstanceLock) {
           const openErr = await shell.openPath(extPath);
           return openErr ? { ok: false, error: openErr } : { ok: true };
         },
+        loadCollectiblesCache: () => collectiblesCache.loadCachedMap(),
+        syncCollectiblesCache: async (catalog: readonly CollectibleCatalogItem[]) => {
+          const res = await collectiblesCache.syncCatalogImages(
+            catalog,
+            kickWorker.getSessionFetch() ?? globalThis.fetch,
+          );
+          return {
+            cachedMap: res.cachedMap,
+            totalWithImages: res.totalWithImages,
+            cachedCount: res.cachedCount,
+          };
+        },
       },
       notifier,
     });
@@ -305,6 +360,11 @@ if (!gotSingleInstanceLock) {
         void runAccountSyncTick()
           .then(() => (result.snapshot.appState.keeperConfig.enabled ? runPollTick() : undefined))
           .catch(() => {});
+      } else if (action.type === 'CLAIM_READY_NOW' && result.ok) {
+        const t = setTimeout(() => {
+          void runAccountSyncTick().catch(() => {});
+        }, 1_500);
+        t.unref?.();
       } else if (
         action.type === 'KEEPER_UPDATE_CONFIG' &&
         result.ok &&
@@ -354,10 +414,35 @@ if (!gotSingleInstanceLock) {
       publishSnapshot(snapshot);
     };
 
+    let collectiblesCacheSyncInFlight = false;
+    const syncCollectiblesCacheInBackground = async (
+      catalog: readonly CollectibleCatalogItem[] | undefined,
+    ): Promise<void> => {
+      if (collectiblesCacheSyncInFlight || !catalog || catalog.length === 0) return;
+      collectiblesCacheSyncInFlight = true;
+      try {
+        const res = await collectiblesCache.syncCatalogImages(
+          catalog,
+          kickWorker.getSessionFetch() ?? globalThis.fetch,
+        );
+        const snap = await engine.updateCollectiblesCacheResult({
+          cachedMap: res.cachedMap,
+          totalWithImages: res.totalWithImages,
+          cachedCount: res.cachedCount,
+        });
+        publishSnapshot(snap);
+      } catch {
+        // Non-fatal background image cache error
+      } finally {
+        collectiblesCacheSyncInFlight = false;
+      }
+    };
+
     const runAccountSyncTick = async (): Promise<void> => {
       if (kickWorker.actions.syncAccountAndInventory) {
         const snapshot = await engine.syncAccountAndInventory();
         publishSnapshot(snapshot);
+        void syncCollectiblesCacheInBackground(snapshot.appState.collectiblesCatalog);
         if (snapshot.status.accountSync?.authenticated) {
           return;
         }
@@ -589,7 +674,15 @@ if (!gotSingleInstanceLock) {
         if (!isFromKickWorker(event) || !result) return;
         void engine
           .handleAutoClaimResult(result)
-          .then((snap) => publishSnapshot(snap))
+          .then((snap) => {
+            publishSnapshot(snap);
+            if (result.attempted) {
+              const t = setTimeout(() => {
+                void runAccountSyncTick().catch(() => {});
+              }, 1_500);
+              t.unref?.();
+            }
+          })
           .catch(() => {});
       },
     );

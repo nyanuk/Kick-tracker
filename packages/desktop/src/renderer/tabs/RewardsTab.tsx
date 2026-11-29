@@ -5,6 +5,7 @@ import {
   RARITY_ORDER,
   type AppState,
   type CaseType,
+  type CollectibleCatalogItem,
   type ItemCategory,
   type KeeperConfig,
   type RarityTier,
@@ -38,6 +39,7 @@ export interface RewardsTabProps {
   status?: DesktopRuntimeStatus;
   onUpdateKeeperConfig?: (patch: Partial<KeeperConfig>) => Promise<DesktopActionOutcome>;
   onSyncAccountNow?: () => Promise<DesktopActionOutcome>;
+  onDownloadCollectiblesLibrary?: () => Promise<DesktopActionOutcome>;
   onClaimReadyNow?: () => Promise<DesktopActionOutcome>;
   onLogReward: (record: ManualRewardPayload) => Promise<DesktopActionOutcome>;
   onUpdateReward: (
@@ -45,6 +47,49 @@ export interface RewardsTabProps {
     patch: Partial<RewardUnpackRecord>,
   ) => Promise<DesktopActionOutcome>;
   onDeleteReward: (id: string) => Promise<DesktopActionOutcome>;
+}
+
+const DESCENDING_RARITIES: readonly RarityTier[] = [
+  'mythic',
+  'legendary',
+  'epic',
+  'rare',
+  'uncommon',
+  'common',
+];
+
+type CollectiblesSortMode = 'rarity' | 'unlocked' | 'type';
+type CollectiblesUnlockFilter = 'all' | 'unlocked' | 'locked';
+
+type InspectModalTarget =
+  | { kind: 'collectible'; item: CollectibleCatalogItem; imageUrl: string | null }
+  | { kind: 'reward'; record: RewardUnpackRecord; imageUrl: string | null };
+
+function resolveDisplayImageUrl(
+  collectibleId: string | undefined | null,
+  itemName: string,
+  directImageUrl: string | undefined | null,
+  assetMap: Record<string, string>,
+  catalog: readonly CollectibleCatalogItem[],
+): string | null {
+  if (collectibleId && assetMap[collectibleId]) {
+    return assetMap[collectibleId];
+  }
+  const norm = itemName.trim().toLowerCase();
+  const catalogMatch =
+    (collectibleId ? catalog.find((c) => c.id === collectibleId) : undefined) ??
+    catalog.find((c) => c.name.trim().toLowerCase() === norm);
+  if (catalogMatch && assetMap[catalogMatch.id]) {
+    return assetMap[catalogMatch.id];
+  }
+  return directImageUrl || catalogMatch?.imageUrl || null;
+}
+
+function getCollectibleFrameBorder(tier: RarityTier, unlocked: boolean): string {
+  const color = KICK_THEME.rarityColors[tier];
+  if (!unlocked) return '#24292E';
+  if (tier === 'mythic') return '#EC4899';
+  return color;
 }
 
 /**
@@ -148,6 +193,7 @@ export function RewardsTab({
   status,
   onUpdateKeeperConfig,
   onSyncAccountNow,
+  onDownloadCollectiblesLibrary,
   onClaimReadyNow,
   onLogReward,
   onUpdateReward,
@@ -155,6 +201,11 @@ export function RewardsTab({
 }: RewardsTabProps) {
   const [filter, setFilter] = useState<RewardStatsFilter>({ scope: 'all' });
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [collectiblesSort, setCollectiblesSort] = useState<CollectiblesSortMode>('rarity');
+  const [collectiblesFilter, setCollectiblesFilter] =
+    useState<CollectiblesUnlockFilter>('all');
+  const [collectiblesSearch, setCollectiblesSearch] = useState<string>('');
+  const [inspectTarget, setInspectTarget] = useState<InspectModalTarget | null>(null);
   const [busy, setBusy] = useState<boolean>(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [automationFeedback, setAutomationFeedback] = useState<{
@@ -189,6 +240,141 @@ export function RewardsTab({
   const [bonusWatchMinutes, setBonusWatchMinutes] = useState<string>('0');
   const [notes, setNotes] = useState<string>('');
   const [modalError, setModalError] = useState<string | null>(null);
+
+  const collectiblesCatalog = state.collectiblesCatalog ?? [];
+  const collectiblesAssetMap = status?.collectiblesAssetMap ?? {};
+  const collectiblesCacheStats = status?.collectiblesCacheStats;
+
+  const unlockedCollectiblesCount = useMemo(
+    () => collectiblesCatalog.filter((c) => c.unlocked).length,
+    [collectiblesCatalog],
+  );
+
+  const filteredCollectibles = useMemo(() => {
+    const q = collectiblesSearch.trim().toLowerCase();
+    return collectiblesCatalog.filter((item) => {
+      if (collectiblesFilter === 'unlocked' && !item.unlocked) return false;
+      if (collectiblesFilter === 'locked' && item.unlocked) return false;
+      if (!q) return true;
+      return (
+        item.name.toLowerCase().includes(q) ||
+        item.rarity.toLowerCase().includes(q) ||
+        item.itemCategory.toLowerCase().includes(q)
+      );
+    });
+  }, [collectiblesCatalog, collectiblesFilter, collectiblesSearch]);
+
+  const groupedCollectibles = useMemo(() => {
+    const groups: Array<{
+      key: string;
+      title: string;
+      unlockedInGroup: number;
+      totalInGroup: number;
+      items: CollectibleCatalogItem[];
+    }> = [];
+
+    if (collectiblesSort === 'rarity') {
+      for (const tier of DESCENDING_RARITIES) {
+        const allOfTier = collectiblesCatalog.filter((c) => c.rarity === tier);
+        const visibleOfTier = filteredCollectibles
+          .filter((c) => c.rarity === tier)
+          .slice()
+          .sort((a, b) => {
+            if (a.unlocked !== b.unlocked) return a.unlocked ? -1 : 1;
+            return a.name.localeCompare(b.name);
+          });
+        if (visibleOfTier.length === 0) continue;
+        groups.push({
+          key: tier,
+          title: RARITY_META[tier].label,
+          unlockedInGroup: allOfTier.filter((c) => c.unlocked).length,
+          totalInGroup: allOfTier.length,
+          items: visibleOfTier,
+        });
+      }
+      return groups;
+    }
+
+    if (collectiblesSort === 'unlocked') {
+      const unlockedList = filteredCollectibles
+        .filter((c) => c.unlocked)
+        .slice()
+        .sort(
+          (a, b) =>
+            RARITY_META[b.rarity].rank - RARITY_META[a.rarity].rank ||
+            a.name.localeCompare(b.name),
+        );
+      const lockedList = filteredCollectibles
+        .filter((c) => !c.unlocked)
+        .slice()
+        .sort(
+          (a, b) =>
+            RARITY_META[b.rarity].rank - RARITY_META[a.rarity].rank ||
+            a.name.localeCompare(b.name),
+        );
+      if (unlockedList.length > 0) {
+        groups.push({
+          key: 'unlocked',
+          title: 'Unlocked',
+          unlockedInGroup: unlockedList.length,
+          totalInGroup: unlockedList.length,
+          items: unlockedList,
+        });
+      }
+      if (lockedList.length > 0) {
+        groups.push({
+          key: 'locked',
+          title: 'Locked',
+          unlockedInGroup: 0,
+          totalInGroup: lockedList.length,
+          items: lockedList,
+        });
+      }
+      return groups;
+    }
+
+    const categories: ItemCategory[] = ['emote', 'badge', 'collectible', 'prize', 'xp', 'other'];
+    for (const cat of categories) {
+      const allOfCat = collectiblesCatalog.filter((c) => c.itemCategory === cat);
+      const visibleOfCat = filteredCollectibles
+        .filter((c) => c.itemCategory === cat)
+        .slice()
+        .sort(
+          (a, b) =>
+            Number(b.unlocked) - Number(a.unlocked) ||
+            RARITY_META[b.rarity].rank - RARITY_META[a.rarity].rank ||
+            a.name.localeCompare(b.name),
+        );
+      if (visibleOfCat.length === 0) continue;
+      groups.push({
+        key: cat,
+        title: cat.charAt(0).toUpperCase() + cat.slice(1) + 's',
+        unlockedInGroup: allOfCat.filter((c) => c.unlocked).length,
+        totalInGroup: allOfCat.length,
+        items: visibleOfCat,
+      });
+    }
+    return groups;
+  }, [collectiblesCatalog, collectiblesSort, filteredCollectibles]);
+
+  const handleDownloadLibrary = async (): Promise<void> => {
+    if (!onDownloadCollectiblesLibrary) return;
+    setBusy(true);
+    setAutomationFeedback(null);
+    try {
+      const res = await onDownloadCollectiblesLibrary();
+      if (!res.ok) {
+        setAutomationFeedback({ tone: 'error', message: res.error });
+      } else {
+        setAutomationFeedback({
+          tone: 'success',
+          message: 'Downloaded Kick Collectibles library and cached item artwork locally.',
+        });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const uniqueCaseNames = useMemo(() => {
     const names = new Set<string>();
@@ -612,6 +798,206 @@ export function RewardsTab({
         className="kd-card"
         style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
       >
+        <div className="kd-row" style={{ marginBottom: '10px', flexWrap: 'wrap', gap: '10px' }}>
+          <div>
+            <div className="kd-row" style={{ justifyContent: 'flex-start', gap: '8px' }}>
+              <h2 className="kd-section-title">Collectibles</h2>
+              <span className="kd-badge kd-mono" style={{ color: KICK_THEME.accent }}>
+                {unlockedCollectiblesCount} of {collectiblesCatalog.length} Unlocked
+              </span>
+              {collectiblesCacheStats && collectiblesCacheStats.totalWithImages > 0 && (
+                <span className="kd-badge kd-mono kd-muted">
+                  {collectiblesCacheStats.syncing
+                    ? 'Downloading images...'
+                    : `${collectiblesCacheStats.cachedCount}/${collectiblesCacheStats.totalWithImages} cached locally`}
+                </span>
+              )}
+            </div>
+            <p className="kd-muted kd-subtext">
+              Full Kick collectibles library showing unlocked vs. locked emotes, badges, and
+              collectibles. Click any card to inspect full artwork.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            className="kd-btn kd-btn-primary"
+            disabled={busy || !onDownloadCollectiblesLibrary}
+            onClick={() => void handleDownloadLibrary()}
+          >
+            {busy ? 'Downloading...' : 'Download Library'}
+          </button>
+        </div>
+
+        <div className="kd-row" style={{ flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
+          <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className={collectiblesFilter === 'all' ? 'kd-seg kd-seg-active' : 'kd-seg'}
+              onClick={() => setCollectiblesFilter('all')}
+            >
+              All ({collectiblesCatalog.length})
+            </button>
+            <button
+              type="button"
+              className={collectiblesFilter === 'unlocked' ? 'kd-seg kd-seg-active' : 'kd-seg'}
+              onClick={() => setCollectiblesFilter('unlocked')}
+            >
+              Unlocked ({unlockedCollectiblesCount})
+            </button>
+            <button
+              type="button"
+              className={collectiblesFilter === 'locked' ? 'kd-seg kd-seg-active' : 'kd-seg'}
+              onClick={() => setCollectiblesFilter('locked')}
+            >
+              Locked ({Math.max(0, collectiblesCatalog.length - unlockedCollectiblesCount)})
+            </button>
+          </div>
+
+          <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+            <input
+              type="search"
+              className="kd-input"
+              style={{ width: '200px' }}
+              placeholder="Search collectibles..."
+              value={collectiblesSearch}
+              onChange={(e) => setCollectiblesSearch(e.target.value)}
+            />
+            <label className="kd-row" style={{ gap: '6px' }}>
+              <span className="kd-muted" style={{ fontSize: '12px' }}>
+                Sort by:
+              </span>
+              <select
+                aria-label="Sort collectibles by"
+                className="kd-input"
+                style={{ width: '130px' }}
+                value={collectiblesSort}
+                onChange={(e) => setCollectiblesSort(e.target.value as CollectiblesSortMode)}
+              >
+                <option value="rarity">Rarity</option>
+                <option value="unlocked">Unlocked</option>
+                <option value="type">Type</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        {collectiblesCatalog.length === 0 ? (
+          <div className="kd-empty">
+            No Kick Collectibles downloaded yet. Sign in to Kick and click{' '}
+            <strong>Download Library</strong> above to pull the full catalog and artwork cache.
+          </div>
+        ) : groupedCollectibles.length === 0 ? (
+          <div className="kd-empty">No collectibles match your current filter.</div>
+        ) : (
+          <div className="kd-stack" style={{ gap: '14px' }}>
+            {groupedCollectibles.map((group) => (
+              <div key={group.key}>
+                <div style={{ marginBottom: '8px' }}>
+                  <div style={{ fontWeight: 700, fontSize: '14px' }}>{group.title}</div>
+                  <div className="kd-muted kd-mono" style={{ fontSize: '11px' }}>
+                    {group.unlockedInGroup} of {group.totalInGroup} Unlocked
+                  </div>
+                </div>
+                <div className="kd-collectible-grid">
+                  {group.items.map((item) => {
+                    const imgSrc = resolveDisplayImageUrl(
+                      item.id,
+                      item.name,
+                      item.imageUrl,
+                      collectiblesAssetMap,
+                      collectiblesCatalog,
+                    );
+                    const borderColor = getCollectibleFrameBorder(item.rarity, item.unlocked);
+                    const tierColor = KICK_THEME.rarityColors[item.rarity];
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={
+                          item.unlocked
+                            ? 'kd-collectible-card'
+                            : 'kd-collectible-card kd-collectible-card-locked'
+                        }
+                        style={{
+                          borderColor,
+                          boxShadow:
+                            item.unlocked && item.rarity === 'mythic'
+                              ? '0 0 12px rgba(236, 72, 153, 0.25)'
+                              : undefined,
+                        }}
+                        onClick={() =>
+                          setInspectTarget({ kind: 'collectible', item, imageUrl: imgSrc })
+                        }
+                      >
+                        {!item.unlocked && (
+                          <span
+                            className="kd-collectible-lock-badge"
+                            title="Locked collectible"
+                            aria-label="Locked"
+                          >
+                            🔒
+                          </span>
+                        )}
+                        <span
+                          className="kd-mono"
+                          style={{
+                            fontSize: '9px',
+                            fontWeight: 700,
+                            letterSpacing: '0.06em',
+                            textTransform: 'uppercase',
+                            color: item.unlocked ? tierColor : '#6B7280',
+                          }}
+                        >
+                          {item.itemCategory}
+                        </span>
+                        <div className="kd-collectible-thumb-box">
+                          {imgSrc ? (
+                            <img
+                              src={imgSrc}
+                              alt={item.name}
+                              loading="lazy"
+                              className="kd-collectible-thumb"
+                            />
+                          ) : (
+                            <span
+                              className="kd-mono"
+                              style={{
+                                fontSize: '18px',
+                                fontWeight: 800,
+                                color: tierColor,
+                              }}
+                            >
+                              {item.name.slice(0, 2).toUpperCase()}
+                            </span>
+                          )}
+                        </div>
+                        <span
+                          className="kd-mono"
+                          style={{
+                            fontSize: '10px',
+                            fontWeight: 700,
+                            textTransform: 'uppercase',
+                            wordBreak: 'break-word',
+                            lineHeight: 1.2,
+                          }}
+                        >
+                          {item.name}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section
+        className="kd-card"
+        style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+      >
         <div className="kd-row" style={{ flexWrap: 'wrap', gap: '10px' }}>
           <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap' }}>
             <button
@@ -838,9 +1224,22 @@ export function RewardsTab({
                   const meta = RARITY_META[record.rarity];
                   const color = KICK_THEME.rarityColors[record.rarity];
                   const confirming = confirmDeleteId === record.id;
+                  const rowImgSrc = resolveDisplayImageUrl(
+                    record.collectibleId,
+                    record.itemName,
+                    record.imageUrl,
+                    collectiblesAssetMap,
+                    collectiblesCatalog,
+                  );
 
                   return (
-                    <tr key={record.id}>
+                    <tr
+                      key={record.id}
+                      className="kd-history-row-clickable"
+                      onClick={() =>
+                        setInspectTarget({ kind: 'reward', record, imageUrl: rowImgSrc })
+                      }
+                    >
                       <td className="kd-mono kd-muted" style={{ whiteSpace: 'nowrap' }}>
                         {formatDateTimeCompact(record.openedAt)}
                       </td>
@@ -851,10 +1250,46 @@ export function RewardsTab({
                         </div>
                       </td>
                       <td>
-                        <div style={{ fontWeight: 600 }}>{record.itemName}</div>
-                        <div className="kd-muted" style={{ fontSize: '11px' }}>
-                          {record.itemCategory}
-                          {record.notes ? ` • ${record.notes}` : ''}
+                        <div
+                          className="kd-row"
+                          style={{ justifyContent: 'flex-start', gap: '8px' }}
+                        >
+                          <div
+                            style={{
+                              width: '32px',
+                              height: '32px',
+                              borderRadius: '6px',
+                              border: `1px solid ${color}`,
+                              background: '#0B0E0F',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0,
+                              overflow: 'hidden',
+                            }}
+                          >
+                            {rowImgSrc ? (
+                              <img
+                                src={rowImgSrc}
+                                alt={record.itemName}
+                                className="kd-collectible-thumb"
+                              />
+                            ) : (
+                              <span
+                                className="kd-mono"
+                                style={{ fontSize: '11px', fontWeight: 700, color }}
+                              >
+                                {record.itemName.slice(0, 2).toUpperCase()}
+                              </span>
+                            )}
+                          </div>
+                          <div>
+                            <div style={{ fontWeight: 600 }}>{record.itemName}</div>
+                            <div className="kd-muted" style={{ fontSize: '11px' }}>
+                              {record.itemCategory}
+                              {record.notes ? ` • ${record.notes}` : ''}
+                            </div>
+                          </div>
                         </div>
                       </td>
                       <td>
@@ -870,7 +1305,21 @@ export function RewardsTab({
                       </td>
                       <td className="kd-mono kd-muted">{record.source}</td>
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        <div className="kd-row" style={{ justifyContent: 'flex-end', gap: '6px' }}>
+                        <div
+                          className="kd-row"
+                          style={{ justifyContent: 'flex-end', gap: '6px' }}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            className="kd-btn"
+                            disabled={busy}
+                            onClick={() =>
+                              setInspectTarget({ kind: 'reward', record, imageUrl: rowImgSrc })
+                            }
+                          >
+                            View
+                          </button>
                           <button
                             type="button"
                             className="kd-btn"
@@ -918,6 +1367,146 @@ export function RewardsTab({
           </div>
         )}
       </section>
+
+      {inspectTarget && (
+        <div
+          className="kd-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Inspect Reward Image"
+          onClick={() => setInspectTarget(null)}
+        >
+          <div className="kd-modal" onClick={(e) => e.stopPropagation()}>
+            {(() => {
+              const isCollectible = inspectTarget.kind === 'collectible';
+              const title = isCollectible
+                ? inspectTarget.item.name
+                : inspectTarget.record.itemName;
+              const tier = isCollectible
+                ? inspectTarget.item.rarity
+                : inspectTarget.record.rarity;
+              const category = isCollectible
+                ? inspectTarget.item.itemCategory
+                : inspectTarget.record.itemCategory;
+              const unlocked = isCollectible ? inspectTarget.item.unlocked : true;
+              const tierColor = KICK_THEME.rarityColors[tier];
+              const meta = RARITY_META[tier];
+
+              return (
+                <>
+                  <div className="kd-row">
+                    <strong style={{ fontSize: '16px' }}>{title}</strong>
+                    <button
+                      type="button"
+                      className="kd-btn"
+                      onClick={() => setInspectTarget(null)}
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  <div
+                    className="kd-inspect-showcase"
+                    style={{
+                      border: `2px solid ${getCollectibleFrameBorder(tier, unlocked)}`,
+                      boxShadow: unlocked ? `0 0 24px ${tierColor}33` : undefined,
+                      opacity: unlocked ? 1 : 0.65,
+                    }}
+                  >
+                    {inspectTarget.imageUrl ? (
+                      <img
+                        src={inspectTarget.imageUrl}
+                        alt={title}
+                        className="kd-collectible-thumb"
+                      />
+                    ) : (
+                      <span
+                        className="kd-mono"
+                        style={{ fontSize: '36px', fontWeight: 800, color: tierColor }}
+                      >
+                        {title.slice(0, 2).toUpperCase()}
+                      </span>
+                    )}
+                  </div>
+
+                  <div
+                    className="kd-row"
+                    style={{ justifyContent: 'center', gap: '8px', flexWrap: 'wrap' }}
+                  >
+                    <span className="kd-badge" style={{ gap: '6px' }}>
+                      <span className="kd-rarity-swatch" style={{ background: tierColor }} />
+                      <span>{meta.label}</span>
+                    </span>
+                    <span className="kd-badge kd-mono">{category}</span>
+                    <span
+                      className="kd-badge kd-mono"
+                      style={
+                        unlocked
+                          ? {
+                              color: KICK_THEME.accent,
+                              borderColor: 'rgba(83, 252, 24, 0.35)',
+                            }
+                          : undefined
+                      }
+                    >
+                      {unlocked ? 'Unlocked' : 'Locked'}
+                    </span>
+                  </div>
+
+                  {isCollectible ? (
+                    <div className="kd-subcard kd-muted" style={{ fontSize: '12px' }}>
+                      {inspectTarget.item.unlockedAt
+                        ? `Unlocked: ${formatDateTimeCompact(inspectTarget.item.unlockedAt)}`
+                        : unlocked
+                          ? 'Unlocked in your Kick Inventory.'
+                          : 'Locked — keep opening Daily & 3h Watch Cases to unlock.'}
+                      {inspectTarget.item.description && (
+                        <div style={{ marginTop: '4px' }}>{inspectTarget.item.description}</div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="kd-subcard kd-stack" style={{ gap: '4px', fontSize: '12px' }}>
+                      <div>
+                        <strong>Case:</strong> {inspectTarget.record.caseName} (
+                        {inspectTarget.record.caseType})
+                      </div>
+                      <div>
+                        <strong>Opened:</strong>{' '}
+                        {formatDateTimeCompact(inspectTarget.record.openedAt)}
+                      </div>
+                      <div>
+                        <strong>Result:</strong>{' '}
+                        {inspectTarget.record.isDuplicate
+                          ? `Duplicate (+${inspectTarget.record.bonusWatchMinutes}m bonus watch time)`
+                          : 'New Unlock'}
+                      </div>
+                      {inspectTarget.record.notes && (
+                        <div className="kd-muted">{inspectTarget.record.notes}</div>
+                      )}
+                    </div>
+                  )}
+
+                  {!isCollectible && (
+                    <div className="kd-row" style={{ justifyContent: 'flex-end', gap: '8px' }}>
+                      <button
+                        type="button"
+                        className="kd-btn"
+                        onClick={() => {
+                          const targetRecord = inspectTarget.record;
+                          setInspectTarget(null);
+                          openEditModal(targetRecord);
+                        }}
+                      >
+                        Edit Record
+                      </button>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+          </div>
+        </div>
+      )}
 
       {modalOpen && (
         <div

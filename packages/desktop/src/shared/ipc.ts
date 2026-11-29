@@ -40,6 +40,12 @@ export interface DesktopRuntimeStatus {
   kickChallenges: KickChallengeStatus[];
   boxedRewardIds: string[];
   accountSync: AccountSyncSummary | null;
+  collectiblesAssetMap: Record<string, string>;
+  collectiblesCacheStats: {
+    totalWithImages: number;
+    cachedCount: number;
+    syncing: boolean;
+  };
 }
 
 export interface DesktopStateSnapshot {
@@ -75,6 +81,7 @@ export type DesktopRendererAction =
   | { type: 'SCAN_FALLBACK_CATEGORY'; category?: string }
   | { type: 'SCAN_DROPS_NOW' }
   | { type: 'SYNC_ACCOUNT_NOW' }
+  | { type: 'DOWNLOAD_COLLECTIBLES_LIBRARY' }
   | { type: 'CLAIM_READY_NOW' }
   | { type: 'CLEAR_AUTH_BLOCKED' };
 
@@ -133,5 +140,11 @@ export function createDefaultRuntimeStatus(): DesktopRuntimeStatus {
     kickChallenges: [],
     boxedRewardIds: [],
     accountSync: null,
+    collectiblesAssetMap: {},
+    collectiblesCacheStats: {
+      totalWithImages: 0,
+      cachedCount: 0,
+      syncing: false,
+    },
   };
 }

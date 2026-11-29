@@ -1088,4 +1088,84 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(html).toContain('24/7 Drops Online');
     expect(html).toContain('+ Add to Priority');
   });
+
+  it('RewardsTab renders Kick-style Collectibles Library with rarity groups, locked/unlocked counts, local assets, and unpack thumbnails', () => {
+    const baseApp = createPopulatedAppState();
+    const librarySnap = createPopulatedSnapshot({
+      appState: {
+        ...baseApp,
+        rewardUnpacks: [
+          makeReward({
+            id: 'r-img',
+            caseName: 'Daily Reward',
+            itemName: 'Golden K',
+            rarity: 'legendary',
+            itemCategory: 'badge',
+            collectibleId: 'col-leg',
+            imageUrl: 'https://files.kick.com/collectibles/col-leg.png',
+          }),
+        ],
+        collectiblesCatalog: [
+          {
+            id: 'col-myth',
+            name: 'Immortal Crown',
+            itemCategory: 'badge',
+            rarity: 'mythic',
+            unlocked: false,
+            unlockedAt: null,
+            imageUrl: 'https://files.kick.com/collectibles/col-myth.png',
+          },
+          {
+            id: 'col-leg',
+            name: 'Golden K',
+            itemCategory: 'badge',
+            rarity: 'legendary',
+            unlocked: true,
+            unlockedAt: '2026-11-28T12:00:00.000Z',
+            imageUrl: 'https://files.kick.com/collectibles/col-leg.png',
+          },
+          {
+            id: 'col-epic',
+            name: 'Golden W',
+            itemCategory: 'emote',
+            rarity: 'epic',
+            unlocked: false,
+            unlockedAt: null,
+            imageUrl: 'https://files.kick.com/collectibles/col-epic.png',
+          },
+        ],
+      },
+      status: {
+        ...createDefaultRuntimeStatus(),
+        collectiblesAssetMap: {
+          'col-leg': 'kick-asset://collectibles/col-leg-abc123.png',
+        },
+        collectiblesCacheStats: {
+          totalWithImages: 3,
+          cachedCount: 1,
+          syncing: false,
+        },
+      },
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(DashboardApp, {
+        initialSnapshot: librarySnap,
+        initialTab: 'rewards',
+        nowMsOverride: NOW_MS,
+      }),
+    );
+
+    expect(html).toContain('Collectibles');
+    expect(html).toContain('1 of 3 Unlocked');
+    expect(html).toContain('Download Library');
+    expect(html).toContain('1/3 cached locally');
+    expect(html).toContain('0 of 1 Unlocked');
+    expect(html).toContain('1 of 1 Unlocked');
+    expect(html).toContain('Immortal Crown');
+    expect(html).toContain('Golden K');
+    expect(html).toContain('kick-asset://collectibles/col-leg-abc123.png');
+    expect(html).toContain('aria-label="Locked"');
+    expect(html).toContain('View');
+  });
 });

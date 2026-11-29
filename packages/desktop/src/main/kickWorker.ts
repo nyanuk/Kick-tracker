@@ -19,6 +19,7 @@ import {
   type AccountSyncSummary,
   type AppState,
   type ChannelLiveInfo,
+  type CollectibleCatalogItem,
   type DropCampaignProgress,
   type KickChallengeStatus,
   type ProfileProgress,
@@ -511,6 +512,7 @@ export interface AccountSyncPayload {
   streakPatch?: Partial<StreakState>;
   challenges: KickChallengeStatus[];
   boxedRewardIds: string[];
+  collectiblesCatalog?: CollectibleCatalogItem[];
   inventoryRewards: RewardUnpackRecord[];
   dropsCampaigns: DropCampaignProgress[];
   followedChannels: ChannelLiveInfo[];
@@ -598,6 +600,7 @@ export async function fetchKickAccountAndInventory(options: {
       username: null,
       challenges: [],
       boxedRewardIds: [],
+      collectiblesCatalog: [],
       inventoryRewards: [],
       dropsCampaigns: options.existingDropsCampaigns ? [...options.existingDropsCampaigns] : [],
       followedChannels: [],
@@ -611,6 +614,7 @@ export async function fetchKickAccountAndInventory(options: {
         claimableChallengesCount: 0,
         boxedRewardsCount: 0,
         collectiblesOwnedCount: 0,
+        collectiblesTotalCount: 0,
         rewardsInventoryCount: 0,
         claimedDropsCount: 0,
         followedChannelsCount: 0,
@@ -671,7 +675,7 @@ export async function fetchKickAccountAndInventory(options: {
     : { challenges: [], claimedRewards: [] };
   const collectibles = collectiblesRes.ok
     ? parseCollectiblesInventoryPayload(collectiblesRes.data, nowIso)
-    : { ownedCount: 0, rewards: [] };
+    : { totalCount: 0, ownedCount: 0, catalog: [], rewards: [] };
   const userRewards = rewardsRes.ok
     ? parseUserRewardsInventoryPayload(rewardsRes.data, nowIso, { boxed: false })
     : { totalCount: 0, boxedIds: [], rewards: [] };
@@ -712,6 +716,7 @@ export async function fetchKickAccountAndInventory(options: {
     ...(streakPatch ? { streakPatch } : {}),
     challenges: challengesParsed.challenges,
     boxedRewardIds: boxedRewards.boxedIds,
+    collectiblesCatalog: collectibles.catalog,
     inventoryRewards,
     dropsCampaigns,
     followedChannels,
@@ -725,6 +730,7 @@ export async function fetchKickAccountAndInventory(options: {
       claimableChallengesCount,
       boxedRewardsCount: boxedRewards.boxedIds.length,
       collectiblesOwnedCount: collectibles.ownedCount,
+      collectiblesTotalCount: collectibles.totalCount,
       rewardsInventoryCount: userRewards.totalCount,
       claimedDropsCount: claimedDropRewards.length,
       followedChannelsCount: followedChannels.length,
@@ -1166,6 +1172,7 @@ export interface KickWorkerManagerOptions {
 export interface KickWorkerManager {
   actions: DesktopKeeperActions;
   getWebContentsId(): number | null;
+  getSessionFetch(): typeof fetch | undefined;
   syncDesktopConfig(nextConfig: DesktopConfig): Promise<void>;
   syncPreviewUnmuted(unmuted: boolean): void;
   fetchChannelLiveMapForState(
@@ -2170,6 +2177,10 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     syncPreviewUnmuted(unmuted: boolean): void {
       allowPreviewUnmute = unmuted;
       applyEnforcement();
+    },
+
+    getSessionFetch(): typeof fetch | undefined {
+      return resolveSessionFetch();
     },
 
     fetchChannelLiveMapForState(

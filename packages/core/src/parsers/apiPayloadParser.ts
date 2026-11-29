@@ -6,6 +6,7 @@ import {
   normalizeItemCategory,
   normalizeRarityTier,
 } from './dedupe.js';
+import { extractImageUrl } from './accountSyncParser.js';
 
 export interface ParsedApiPayload {
   progress?: ProfileProgress;
@@ -536,6 +537,10 @@ function extractReward(
 
     const dedupeKey = buildRewardDedupeKey(caseType, itemName, capturedAtIso);
     const rawId = readNonEmptyString(obj, ['id', 'unpack_id', 'reward_id']);
+    const imageUrl = extractImageUrl(obj) ?? (nestedItem ? extractImageUrl(nestedItem) : null);
+    const collectibleId =
+      readNonEmptyString(obj, ['collectible_id', 'collectibleId']) ??
+      (nestedItem ? readNonEmptyString(nestedItem, ['collectible_id', 'collectibleId', 'id']) : null);
 
     return {
       id: rawId ?? `api:${dedupeKey}`,
@@ -549,6 +554,8 @@ function extractReward(
       isDuplicate,
       bonusWatchMinutes,
       source: 'auto_api',
+      ...(imageUrl ? { imageUrl } : {}),
+      ...(collectibleId ? { collectibleId } : {}),
     };
   }
 

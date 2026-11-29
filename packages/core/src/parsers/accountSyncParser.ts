@@ -1,4 +1,5 @@
 import type {
+  CollectibleCatalogItem,
   DropCampaignProgress,
   KickChallengeStatus,
   ProfileProgress,
@@ -64,6 +65,77 @@ function toIsoOrNull(raw: string | null): string | null {
   if (!raw) return null;
   const ms = Date.parse(raw);
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+const IMAGE_URL_STRING_KEYS = [
+  'image_url',
+  'imageUrl',
+  'icon_url',
+  'iconUrl',
+  'thumbnail_url',
+  'thumbnailUrl',
+  'asset_url',
+  'assetUrl',
+  'media_url',
+  'mediaUrl',
+  'emote_url',
+  'badge_url',
+  'image',
+  'icon',
+  'src',
+  'url',
+] as const;
+
+const IMAGE_URL_NESTED_KEYS = [
+  'emote',
+  'badge',
+  'collectible',
+  'reward',
+  'item',
+  'media',
+  'asset',
+  'assets',
+  'icon',
+  'image',
+] as const;
+
+function normalizeSafeHttpsImageUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || /\s/.test(trimmed)) return null;
+  let candidate = trimmed;
+  if (candidate.startsWith('//')) {
+    candidate = `https:${candidate}`;
+  } else if (candidate.startsWith('/')) {
+    candidate = `https://kick.com${candidate}`;
+  }
+  if (!/^https:\/\/[a-z0-9.-]+(?:[/?#].*)?$/i.test(candidate)) {
+    return null;
+  }
+  return candidate;
+}
+
+/**
+ * Extract a sanitized HTTPS artwork/thumbnail URL from a Kick reward or collectible object.
+ */
+export function extractImageUrl(obj: Record<string, unknown>, depth = 0): string | null {
+  for (const key of IMAGE_URL_STRING_KEYS) {
+    const val = obj[key];
+    if (typeof val === 'string') {
+      const safe = normalizeSafeHttpsImageUrl(val);
+      if (safe) return safe;
+    }
+  }
+  if (depth >= 2) {
+    return null;
+  }
+  for (const nestedKey of IMAGE_URL_NESTED_KEYS) {
+    const val = obj[nestedKey];
+    if (isRecord(val)) {
+      const nestedUrl = extractImageUrl(val, depth + 1);
+      if (nestedUrl) return nestedUrl;
+    }
+  }
+  return null;
 }
 
 function unwrapDataObject(raw: unknown): Record<string, unknown> | null {
@@ -344,6 +416,12 @@ function extractWinnerOrConsolationReward(
     readString(obj, ['rarity', 'tier']);
   const rarity = normalizeRarityTier(rawRarity);
 
+  const imageUrl =
+    (winner ? extractImageUrl(winner) : null) ?? extractImageUrl(obj);
+  const collectibleId = winner
+    ? readIdString(winner, ['collectible_id', 'collectibleId', 'item_id', 'itemId', 'id'])
+    : null;
+
   const stableKey = `kick:challenge:${challenge.id}:${cycleKey}`;
   return {
     id: `kick-challenge:${challenge.id}:${cycleKey}`,
@@ -357,6 +435,8 @@ function extractWinnerOrConsolationReward(
     isDuplicate,
     bonusWatchMinutes,
     source,
+    ...(imageUrl ? { imageUrl } : {}),
+    ...(collectibleId ? { collectibleId } : {}),
     ...(isDuplicate ? { notes: `Duplicate consolation (+${bonusWatchMinutes}m)` } : {}),
   };
 }
@@ -492,6 +572,8 @@ export function parseChallengeClaimResponse(
     readString(obj, ['item_name', 'itemName', 'reward_name', 'name', 'title']) ??
     `${challenge.name} Reward`;
   const caseType = challenge.contributesToStreak ? 'daily' : 'watch_event';
+  const imageUrl = extractImageUrl(obj);
+  const collectibleId = readIdString(obj, ['collectible_id', 'collectibleId', 'item_id', 'itemId']);
   return {
     id: `kick-challenge:${challenge.id}:${cycleKey}`,
     dedupeKey: `kick:challenge:${challenge.id}:${cycleKey}`,
@@ -504,40 +586,85 @@ export function parseChallengeClaimResponse(
     isDuplicate: readBoolean(obj, ['is_duplicate', 'duplicate']) ?? false,
     bonusWatchMinutes: Math.max(0, Math.floor(readNumber(obj, ['bonus_watch_minutes', 'watch_time_minutes']) ?? 0)),
     source: 'auto_api',
+    ...(imageUrl ? { imageUrl } : {}),
+    ...(collectibleId ? { collectibleId } : {}),
     notes: 'Auto-claimed Kick case',
   };
 }
 
 /**
- * Parse `GET https://web.kick.com/api/v1/gamification/collectibles` into owned inventory records.
+ * Parse `GET https://web.kick.com/api/v1/gamification/collectibles` into the full catalog
+ * (both unlocked and locked collectibles with artwork URLs) plus owned inventory records.
  */
 export function parseCollectiblesInventoryPayload(
   raw: unknown,
   capturedAtIso: string,
-): { ownedCount: number; rewards: RewardUnpackRecord[] } {
+): {
+  totalCount: number;
+  ownedCount: number;
+  catalog: CollectibleCatalogItem[];
+  rewards: RewardUnpackRecord[];
+} {
   const items = unwrapDataArray(raw, ['collectibles', 'items', 'inventory']);
+  const catalog: CollectibleCatalogItem[] = [];
   const rewards: RewardUnpackRecord[] = [];
   const seenIds = new Set<string>();
 
   for (const item of items) {
-    const ownedExplicit = readBoolean(item, ['owned', 'is_owned', 'isOwned', 'unlocked']);
-    if (ownedExplicit === false) continue;
+    const nestedMeta =
+      (isRecord(item.collectible) ? item.collectible : null) ??
+      (isRecord(item.emote) ? item.emote : null) ??
+      (isRecord(item.badge) ? item.badge : null);
 
-    const id = readIdString(item, ['id', 'collectible_id', 'collectibleId', 'slug', 'name']);
-    const name = readString(item, ['name', 'title', 'label']);
+    const id =
+      readIdString(item, ['id', 'collectible_id', 'collectibleId', 'slug', 'name']) ??
+      (nestedMeta ? readIdString(nestedMeta, ['id', 'slug', 'name']) : null);
+    const name =
+      readString(item, ['name', 'title', 'label']) ??
+      (nestedMeta ? readString(nestedMeta, ['name', 'title', 'label']) : null);
     if (!id || !name || seenIds.has(id)) continue;
     seenIds.add(id);
 
-    const rarity = normalizeRarityTier(readString(item, ['rarity', 'rarity_tier', 'tier']));
-    const itemCategory = normalizeItemCategory(readString(item, ['type', 'category', 'kind']) ?? 'collectible');
-    const openedAt =
-      toIsoOrNull(readString(item, ['collected_at', 'unlocked_at', 'acquired_at', 'created_at', 'updated_at'])) ??
-      capturedAtIso;
+    const explicitOwned =
+      readBoolean(item, ['owned', 'is_owned', 'isOwned', 'unlocked', 'is_unlocked', 'isUnlocked']) ??
+      (nestedMeta ? readBoolean(nestedMeta, ['owned', 'unlocked']) : null);
+    const explicitUnlockedAt = toIsoOrNull(
+      readString(item, ['collected_at', 'unlocked_at', 'acquired_at', 'created_at', 'updated_at']),
+    );
+    const unlocked = explicitOwned !== null ? explicitOwned : true;
+
+    const rarity = normalizeRarityTier(
+      readString(item, ['rarity', 'rarity_tier', 'tier']) ??
+        (nestedMeta ? readString(nestedMeta, ['rarity', 'rarity_tier', 'tier']) : null),
+    );
+    const itemCategory = normalizeItemCategory(
+      readString(item, ['type', 'category', 'kind']) ??
+        (nestedMeta ? readString(nestedMeta, ['type', 'category', 'kind']) : null) ??
+        'collectible',
+    );
+    const imageUrl =
+      extractImageUrl(item) ?? (nestedMeta ? extractImageUrl(nestedMeta) : null);
+    const description =
+      readString(item, ['description', 'subtitle']) ??
+      (nestedMeta ? readString(nestedMeta, ['description']) : null);
+
+    catalog.push({
+      id,
+      name,
+      itemCategory,
+      rarity,
+      unlocked,
+      unlockedAt: unlocked ? (explicitUnlockedAt ?? null) : null,
+      imageUrl,
+      ...(description ? { description } : {}),
+    });
+
+    if (!unlocked) continue;
 
     rewards.push({
       id: `kick-collectible:${id}`,
       dedupeKey: `kick:collectible:${id}`,
-      openedAt,
+      openedAt: explicitUnlockedAt ?? capturedAtIso,
       caseType: 'other',
       caseName: 'Kick Inventory (Collectible)',
       itemName: name,
@@ -546,14 +673,62 @@ export function parseCollectiblesInventoryPayload(
       isDuplicate: false,
       bonusWatchMinutes: 0,
       source: 'auto_api',
+      ...(imageUrl ? { imageUrl } : {}),
+      collectibleId: id,
       notes: 'Synced from Kick Inventory',
     });
   }
 
   return {
+    totalCount: catalog.length,
     ownedCount: rewards.length,
+    catalog,
     rewards,
   };
+}
+
+/**
+ * Merge incoming Kick Collectibles Catalog snapshots into existing catalog without losing
+ * known items, unlock flags, unlock timestamps, or artwork URLs.
+ */
+export function mergeCollectiblesCatalog(
+  existing: readonly CollectibleCatalogItem[],
+  incoming: readonly CollectibleCatalogItem[],
+): CollectibleCatalogItem[] {
+  const byId = new Map<string, CollectibleCatalogItem>();
+  for (const item of existing) {
+    if (!item || !item.id) continue;
+    byId.set(item.id, { ...item });
+  }
+  for (const inc of incoming) {
+    if (!inc || !inc.id) continue;
+    const prev = byId.get(inc.id);
+    if (!prev) {
+      byId.set(inc.id, { ...inc });
+      continue;
+    }
+    const unlocked = Boolean(prev.unlocked || inc.unlocked);
+    const unlockedAt = !unlocked
+      ? null
+      : prev.unlockedAt && inc.unlockedAt
+        ? Date.parse(inc.unlockedAt) < Date.parse(prev.unlockedAt)
+          ? inc.unlockedAt
+          : prev.unlockedAt
+        : prev.unlockedAt ?? inc.unlockedAt;
+    byId.set(inc.id, {
+      id: inc.id,
+      name: inc.name || prev.name,
+      itemCategory: inc.itemCategory !== 'other' ? inc.itemCategory : prev.itemCategory,
+      rarity: inc.rarity || prev.rarity,
+      unlocked,
+      unlockedAt: unlockedAt ?? null,
+      imageUrl: inc.imageUrl ?? prev.imageUrl ?? null,
+      ...(inc.description ?? prev.description
+        ? { description: inc.description ?? prev.description }
+        : {}),
+    });
+  }
+  return Array.from(byId.values());
 }
 
 /**
@@ -607,6 +782,11 @@ export function parseUserRewardsInventoryPayload(
     const openedAt =
       toIsoOrNull(readString(item, ['claimed_at', 'unlocked_at', 'created_at', 'updated_at'])) ??
       capturedAtIso;
+    const imageUrl =
+      extractImageUrl(item) ?? (nestedReward ? extractImageUrl(nestedReward) : null);
+    const collectibleId =
+      readIdString(item, ['collectible_id', 'collectibleId']) ??
+      (nestedReward ? readIdString(nestedReward, ['collectible_id', 'collectibleId']) : null);
 
     rewards.push({
       id: `kick-reward:${id}`,
@@ -620,6 +800,8 @@ export function parseUserRewardsInventoryPayload(
       isDuplicate,
       bonusWatchMinutes,
       source: 'auto_api',
+      ...(imageUrl ? { imageUrl } : {}),
+      ...(collectibleId ? { collectibleId } : {}),
       notes: opts?.boxed ? 'Boxed Kick Reward' : 'Synced from Kick Rewards',
     });
   }

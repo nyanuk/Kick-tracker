@@ -7,6 +7,7 @@ import {
   MAX_XP_SAMPLES,
   type AppState,
   type ChannelStats,
+  type CollectibleCatalogItem,
   type DebugCaptureEntry,
   type HealthLogEntry,
   type KeeperConfig,
@@ -19,6 +20,7 @@ import {
   type WatchSession,
   type XpSample,
 } from './schema.js';
+import { mergeCollectiblesCatalog } from '../parsers/accountSyncParser.js';
 
 export type ImportResult =
   | { ok: true; state: AppState }
@@ -146,7 +148,23 @@ function isRewardUnpackRecord(value: unknown): value is RewardUnpackRecord {
     isBoolean(value.isDuplicate) &&
     isFiniteNumber(value.bonusWatchMinutes) &&
     isOneOf(value.source, CAPTURE_SOURCES) &&
+    (value.imageUrl === undefined || isString(value.imageUrl)) &&
+    (value.collectibleId === undefined || isString(value.collectibleId)) &&
     (value.notes === undefined || isString(value.notes))
+  );
+}
+
+function isCollectibleCatalogItem(value: unknown): value is CollectibleCatalogItem {
+  if (!isPlainObject(value)) return false;
+  return (
+    isString(value.id) &&
+    isString(value.name) &&
+    isOneOf(value.itemCategory, ITEM_CATEGORIES) &&
+    isOneOf(value.rarity, RARITY_TIERS) &&
+    isBoolean(value.unlocked) &&
+    isNullableString(value.unlockedAt) &&
+    isNullableString(value.imageUrl) &&
+    (value.description === undefined || isNullableString(value.description))
   );
 }
 
@@ -272,8 +290,21 @@ function sanitizeForExport(state: AppState): AppState {
   const keywords = Array.isArray(kc.categoryMatchKeywords)
     ? [...kc.categoryMatchKeywords]
     : [...DEFAULT_CATEGORY_247_KEYWORDS];
+  const collectiblesCatalog = Array.isArray(state.collectiblesCatalog)
+    ? state.collectiblesCatalog.map((item) => ({
+        id: item.id,
+        name: item.name,
+        itemCategory: item.itemCategory,
+        rarity: item.rarity,
+        unlocked: Boolean(item.unlocked),
+        unlockedAt: item.unlockedAt ?? null,
+        imageUrl: item.imageUrl ?? null,
+        ...(item.description !== undefined ? { description: item.description } : {}),
+      }))
+    : [];
   return {
     ...state,
+    collectiblesCatalog,
     keeperConfig: {
       ...kc,
       prefer247InCategory: Boolean(kc.prefer247InCategory ?? false),
@@ -313,6 +344,13 @@ function validateAppStateShape(raw: Record<string, unknown>): raw is Record<stri
     !raw.watchSessions.every(isWatchSession) ||
     !Array.isArray(raw.debugCaptures) ||
     !raw.debugCaptures.every(isDebugCaptureEntry)
+  ) {
+    return false;
+  }
+  if (
+    raw.collectiblesCatalog !== undefined &&
+    (!Array.isArray(raw.collectiblesCatalog) ||
+      !raw.collectiblesCatalog.every(isCollectibleCatalogItem))
   ) {
     return false;
   }
@@ -509,6 +547,10 @@ export function importStateFromJson(
         existingState.rewardUnpacks,
         incoming.rewardUnpacks,
         (r) => r.dedupeKey,
+      ),
+      collectiblesCatalog: mergeCollectiblesCatalog(
+        existingState.collectiblesCatalog ?? [],
+        incoming.collectiblesCatalog ?? [],
       ),
       channelStats: mergeChannelStats(existingState.channelStats, incoming.channelStats),
       watchSessions: mergedSessions,
