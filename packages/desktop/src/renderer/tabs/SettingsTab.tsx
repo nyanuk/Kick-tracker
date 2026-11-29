@@ -18,6 +18,7 @@ export interface SettingsTabProps {
   state: AppState;
   desktopConfig: DesktopConfig;
   status?: DesktopRuntimeStatus;
+  onOpenInAppLogin?: () => Promise<DesktopActionOutcome>;
   onStartBrowserLogin?: () => Promise<DesktopActionOutcome>;
   onCancelBrowserLogin?: () => Promise<DesktopActionOutcome>;
   onOpenExtensionFolder?: () => Promise<DesktopActionOutcome>;
@@ -67,6 +68,7 @@ export function SettingsTab({
   state,
   desktopConfig,
   status,
+  onOpenInAppLogin,
   onStartBrowserLogin,
   onCancelBrowserLogin,
   onOpenExtensionFolder,
@@ -478,9 +480,28 @@ export function SettingsTab({
               </div>
             </div>
             <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+              {onOpenInAppLogin && (
+                <button
+                  type="button"
+                  className="kd-btn kd-btn-primary"
+                  disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    setSettingsError(null);
+                    setSyncFeedback(null);
+                    void onOpenInAppLogin()
+                      .then((res) => {
+                        if (!res.ok) setSettingsError(res.error);
+                      })
+                      .finally(() => setBusy(false));
+                  }}
+                >
+                  Sign in Inside App (Email / Password)
+                </button>
+              )}
               <button
                 type="button"
-                className="kd-btn kd-btn-primary"
+                className={onOpenInAppLogin ? 'kd-btn' : 'kd-btn kd-btn-primary'}
                 disabled={busy}
                 onClick={() => void handleStartBrowserLogin()}
               >

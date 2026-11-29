@@ -135,6 +135,8 @@ if (!gotSingleInstanceLock) {
     let openDashboardRef: (() => void) | null = null;
     let runPollTickRef: (() => Promise<void>) | null = null;
     let runAccountSyncTickRef: (() => Promise<void>) | null = null;
+    let lastKnownHasSessionCookie = false;
+    let autoSyncFromLoginInFlight = false;
 
     const publishSnapshot = (snapshot: DesktopStateSnapshot): void => {
       trayRef?.update(snapshot);
@@ -150,9 +152,28 @@ if (!gotSingleInstanceLock) {
       logDiagnostic: appendWorkerLog,
       onCookiesChanged: (summary) => {
         if (!engineRef) return;
+        const wasInAppLogin = engineRef.getRuntimeStatus().inAppLoginPending;
+        const newlySignedIn =
+          summary.hasSavedSessionCookie && (!lastKnownHasSessionCookie || wasInAppLogin);
+        lastKnownHasSessionCookie = summary.hasSavedSessionCookie;
+
         void engineRef
           .updateSavedCookieSummary(summary)
-          .then((snap) => publishSnapshot(snap))
+          .then(async (snap) => {
+            publishSnapshot(snap);
+            if (newlySignedIn && !autoSyncFromLoginInFlight) {
+              autoSyncFromLoginInFlight = true;
+              try {
+                openDashboardRef?.();
+                await (runAccountSyncTickRef?.() ?? runDropsScanTick());
+                if (snap.appState.keeperConfig.enabled) {
+                  await runPollTickRef?.();
+                }
+              } finally {
+                autoSyncFromLoginInFlight = false;
+              }
+            }
+          })
           .catch(() => {});
       },
       notify: async (key, title, message) => {
@@ -271,6 +292,8 @@ if (!gotSingleInstanceLock) {
         await kickWorker.syncDesktopConfig(result.snapshot.desktopConfig);
       } else if (action.type === 'SET_PREVIEW_UNMUTED') {
         kickWorker.syncPreviewUnmuted(result.snapshot.status.isPreviewUnmuted);
+      } else if (action.type === 'CLEAR_KICK_SESSION') {
+        lastKnownHasSessionCookie = false;
       } else if (action.type === 'KEEPER_START' && result.ok) {
         void runPollTick().catch(() => {});
       } else if (action.type === 'SCAN_DROPS_NOW' && result.ok && result.snapshot.appState.keeperConfig.enabled) {
@@ -573,6 +596,7 @@ if (!gotSingleInstanceLock) {
 
     // Reconcile startup state, mute worker, update tray, and start background timers
     const startupSnapshot = await engine.reconcileStartup();
+    lastKnownHasSessionCookie = startupSnapshot.status.hasSavedSessionCookie;
     publishSnapshot(startupSnapshot);
 
     if (!startupSnapshot.desktopConfig.startMinimizedToTray) {

@@ -1013,8 +1013,28 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     );
 
     expect(loggedOutHtml).toContain('Connect Your Kick Account');
+    expect(loggedOutHtml).toContain('Sign in Inside App');
     expect(loggedOutHtml).toContain('Sign in with Browser');
     expect(loggedOutHtml).toContain('Setup Guide');
+    expect(loggedOutHtml).toContain('Account Sync &amp; Data Backtrack');
+    expect(loggedOutHtml).toContain('Backtrack &amp; Sync All Data');
+
+    const inAppWaitingSnap = createPopulatedSnapshot({
+      ...loggedOutSnap,
+      status: {
+        ...loggedOutSnap.status,
+        inAppLoginPending: true,
+      },
+    });
+    const inAppHtml = renderToStaticMarkup(
+      createElement(DashboardApp, {
+        initialSnapshot: inAppWaitingSnap,
+        initialTab: 'overview',
+        nowMsOverride: NOW_MS,
+      }),
+    );
+    expect(inAppHtml).toContain('Kick sign-in window is open');
+    expect(inAppHtml).toContain('Focus Login Window');
 
     const waitingSnap = createPopulatedSnapshot({
       ...loggedOutSnap,
@@ -1034,5 +1054,38 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(waitingHtml).toContain('Browser opened');
     expect(waitingHtml).toContain('Open Browser Again');
     expect(waitingHtml).toContain('Extension Setup Help');
+  });
+
+  it('ChannelsTab renders Quick Kick Channel Lookup and shows lastChannelLookup result', () => {
+    const baseApp = createPopulatedAppState();
+    const lookupSnap = createPopulatedSnapshot({
+      appState: baseApp,
+      status: {
+        ...createDefaultRuntimeStatus(),
+        lastChannelLookup: {
+          slug: 'drophouse',
+          displayName: 'DropHouse',
+          isLive: true,
+          category: 'Grand Theft Auto V',
+          streamTitle: '24/7 Drops Online',
+          viewerCount: 1850,
+        },
+      },
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(DashboardApp, {
+        initialSnapshot: lookupSnap,
+        initialTab: 'channels',
+        nowMsOverride: NOW_MS,
+      }),
+    );
+
+    expect(html).toContain('Quick Kick Channel Lookup');
+    expect(html).toContain('Lookup Channel');
+    expect(html).toContain('DropHouse');
+    expect(html).toContain('Grand Theft Auto V');
+    expect(html).toContain('24/7 Drops Online');
+    expect(html).toContain('+ Add to Priority');
   });
 });

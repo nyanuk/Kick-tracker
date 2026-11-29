@@ -449,8 +449,15 @@ export function DashboardApp({
             <div>
               <strong>Action Needed — Auth Blocked:</strong> Kick login or Cloudflare verification
               challenge detected. Automatic reloads, channel switching, and auto-claim are halted
-              until you click <strong>Sign in via Browser</strong> or{' '}
-              <strong>Show Kick Window</strong> and complete verification.
+              until you click <strong>Sign in Inside App</strong>,{' '}
+              <strong>Sign in via Browser</strong>, or <strong>Show Kick Window</strong> and
+              complete verification.
+              {status.inAppLoginPending && (
+                <div style={{ marginTop: '4px', color: KICK_THEME.accent, fontSize: '12px' }}>
+                  Kick sign-in window is open — log in with your Kick email/password and Kick
+                  Tracker will automatically sync everything.
+                </div>
+              )}
               {status.browserAuth?.phase === 'waiting' && (
                 <div style={{ marginTop: '4px', color: '#FDE68A', fontSize: '12px' }}>
                   Waiting for you to finish signing in on Kick.com in your browser...
@@ -461,6 +468,14 @@ export function DashboardApp({
               <button
                 type="button"
                 className="kd-btn kd-btn-primary"
+                disabled={busyWorkerControl}
+                onClick={() => void runHeaderAction({ type: 'OPEN_IN_APP_LOGIN' })}
+              >
+                Sign in Inside App
+              </button>
+              <button
+                type="button"
+                className="kd-btn"
                 disabled={busyWorkerControl}
                 onClick={() => void runHeaderAction({ type: 'START_BROWSER_LOGIN' })}
               >
@@ -506,9 +521,28 @@ export function DashboardApp({
                   Connect Your Kick Account
                 </div>
                 <div className="kd-muted" style={{ fontSize: '12px', marginTop: '4px' }}>
-                  Sign in once with Opera GX or Chrome to sync your Kick level, daily streak, drops,
-                  and automatic case claims.
+                  Use <strong>Sign in Inside App</strong> for Kick email/password (no extension
+                  needed — automatically syncs &amp; backtracks your data), or{' '}
+                  <strong>Sign in with Browser</strong> for Google / Apple sign-in via Opera GX or
+                  Chrome.
                 </div>
+                {status.inAppLoginPending && (
+                  <div
+                    style={{
+                      marginTop: '8px',
+                      padding: '6px 10px',
+                      borderRadius: '6px',
+                      background: 'rgba(83, 252, 24, 0.1)',
+                      border: '1px solid rgba(83, 252, 24, 0.35)',
+                      color: KICK_THEME.accent,
+                      fontSize: '12px',
+                    }}
+                  >
+                    Kick sign-in window is open — log in with your Kick email/password and Kick
+                    Tracker will automatically close it, sync your profile, and backtrack your
+                    rewards.
+                  </div>
+                )}
                 {status.browserAuth?.phase === 'waiting' && (
                   <div
                     style={{
@@ -544,7 +578,28 @@ export function DashboardApp({
                   )}
               </div>
               <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
-                {status.browserAuth?.phase === 'waiting' ? (
+                {status.inAppLoginPending ? (
+                  <>
+                    <button
+                      type="button"
+                      className="kd-btn kd-btn-primary"
+                      disabled={busyWorkerControl}
+                      onClick={() => void runHeaderAction({ type: 'OPEN_IN_APP_LOGIN' })}
+                    >
+                      Focus Login Window
+                    </button>
+                    <button
+                      type="button"
+                      className="kd-btn"
+                      disabled={busyWorkerControl}
+                      onClick={() =>
+                        void runHeaderAction({ type: 'TOGGLE_KICK_WINDOW', visible: false })
+                      }
+                    >
+                      Cancel
+                    </button>
+                  </>
+                ) : status.browserAuth?.phase === 'waiting' ? (
                   <>
                     <button
                       type="button"
@@ -575,6 +630,14 @@ export function DashboardApp({
                     <button
                       type="button"
                       className="kd-btn kd-btn-primary"
+                      disabled={busyWorkerControl}
+                      onClick={() => void runHeaderAction({ type: 'OPEN_IN_APP_LOGIN' })}
+                    >
+                      Sign in Inside App
+                    </button>
+                    <button
+                      type="button"
+                      className="kd-btn"
                       disabled={busyWorkerControl}
                       onClick={() => void runHeaderAction({ type: 'START_BROWSER_LOGIN' })}
                     >
@@ -627,6 +690,7 @@ export function DashboardApp({
             state={appState}
             desktopConfig={desktopConfig}
             liveChannels={status.liveChannels}
+            lastChannelLookup={status.lastChannelLookup}
             dropsCampaigns={status.dropsCampaigns}
             activeDropCampaignId={status.activeDropCampaignId}
             dropsLastScannedAt={status.dropsLastScannedAt}
@@ -634,6 +698,7 @@ export function DashboardApp({
             onUpdateDesktopConfig={(patch: Partial<DesktopConfig>) =>
               dispatch({ type: 'UPDATE_DESKTOP_CONFIG', patch })
             }
+            onLookupChannel={(slug) => dispatch({ type: 'LOOKUP_KICK_CHANNEL', slug })}
             onScanCategory={(category) => dispatch({ type: 'SCAN_FALLBACK_CATEGORY', category })}
             onScanDrops={() => dispatch({ type: 'SCAN_DROPS_NOW' })}
             onExportChannelsCsv={() => handleExportCsvDialog('channels')}
@@ -645,6 +710,7 @@ export function DashboardApp({
             state={appState}
             desktopConfig={desktopConfig}
             status={status}
+            onOpenInAppLogin={() => dispatch({ type: 'OPEN_IN_APP_LOGIN' })}
             onStartBrowserLogin={() => dispatch({ type: 'START_BROWSER_LOGIN' })}
             onCancelBrowserLogin={() => dispatch({ type: 'CANCEL_BROWSER_LOGIN' })}
             onOpenExtensionFolder={() => dispatch({ type: 'OPEN_EXTENSION_FOLDER' })}

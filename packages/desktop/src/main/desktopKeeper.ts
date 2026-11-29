@@ -85,6 +85,7 @@ export interface DesktopKeeperActions {
   openExtensionFolder?(): Promise<{ ok: boolean; error?: string }>;
   restoreSavedCookies?(): Promise<SavedCookieSummary>;
   getSavedCookieSummary?(): Promise<SavedCookieSummary>;
+  lookupChannel?(slug: string): Promise<ChannelLiveInfo | null>;
   scanCategoryChannels?(category: string): Promise<ChannelLiveInfo[]>;
   fetchDropsCampaigns?(): Promise<DropCampaignProgress[]>;
   syncAccountAndInventory?(
@@ -554,6 +555,9 @@ export function createDesktopKeeperEngine(
       liveChannels: { ...runtimeStatus.liveChannels },
       savedCookieNames: [...runtimeStatus.savedCookieNames],
       browserAuth: { ...runtimeStatus.browserAuth },
+      lastChannelLookup: runtimeStatus.lastChannelLookup
+        ? { ...runtimeStatus.lastChannelLookup }
+        : null,
       dropsCampaigns: runtimeStatus.dropsCampaigns.map((c) => ({
         ...c,
         eligibleChannelSlugs: [...c.eligibleChannelSlugs],
@@ -2212,9 +2216,35 @@ export function createDesktopKeeperEngine(
             return { ok: true, snapshot: buildSnapshot(state, nextDesktopConfig) };
           }
 
+          case 'OPEN_IN_APP_LOGIN': {
+            runtimeStatus.inAppLoginPending = true;
+            runtimeStatus.isKickWindowVisible = true;
+            let loadError: string | undefined;
+            try {
+              const res = await actions.setKickWindowVisible?.(true);
+              if (res && typeof res === 'object' && 'loadError' in res && res.loadError) {
+                loadError = res.loadError;
+              }
+            } catch (err) {
+              loadError = err instanceof Error ? err.message : String(err);
+            }
+            await actions.setWorkerMuted(computeWorkerMuted());
+            if (loadError) {
+              return {
+                ok: false,
+                error: `Kick login window opened, but loading Kick failed (${loadError}). Try reloading or check your connection.`,
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
+          }
+
           case 'TOGGLE_KICK_WINDOW': {
             const nextVisible = action.visible ?? !runtimeStatus.isKickWindowVisible;
             runtimeStatus.isKickWindowVisible = nextVisible;
+            if (!nextVisible) {
+              runtimeStatus.inAppLoginPending = false;
+            }
             let loadError: string | undefined;
             try {
               const res = await actions.setKickWindowVisible?.(nextVisible);
@@ -2244,6 +2274,7 @@ export function createDesktopKeeperEngine(
           case 'CLEAR_KICK_SESSION': {
             resetWatchdogTrackers();
             clearStagnationState(null);
+            runtimeStatus.inAppLoginPending = false;
             await actions.clearSessionStorage?.();
             applyCookieSummary({
               hasSavedSessionCookie: false,
@@ -2366,6 +2397,31 @@ export function createDesktopKeeperEngine(
                 snapshot: buildSnapshot(state, desktopConfig),
               };
             }
+            return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
+          }
+
+          case 'LOOKUP_KICK_CHANNEL': {
+            const cleaned = action.slug.trim().toLowerCase().replace(/^@/, '');
+            if (!cleaned || !/^[a-z0-9_-]{1,64}$/.test(cleaned)) {
+              return {
+                ok: false,
+                error: 'Enter a valid Kick channel username (letters, numbers, _, -).',
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            const info = (await actions.lookupChannel?.(cleaned)) ?? null;
+            if (!info) {
+              return {
+                ok: false,
+                error: `Could not find Kick channel "${cleaned}".`,
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            runtimeStatus.liveChannels = {
+              ...runtimeStatus.liveChannels,
+              [info.slug]: info,
+            };
+            runtimeStatus.lastChannelLookup = info;
             return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
           }
 
@@ -2985,6 +3041,9 @@ export function createDesktopKeeperEngine(
           store.loadDesktopConfig(),
         ]);
         runtimeStatus.isKickWindowVisible = visible;
+        if (!visible) {
+          runtimeStatus.inAppLoginPending = false;
+        }
         try {
           await actions.setKickWindowVisible?.(visible);
         } catch {
@@ -3002,8 +3061,41 @@ export function createDesktopKeeperEngine(
           store.loadAppState(),
           store.loadDesktopConfig(),
         ]);
+        const wasLoggedIn = runtimeStatus.hasSavedSessionCookie;
+        const wasInAppLogin = runtimeStatus.inAppLoginPending;
         applyCookieSummary(summary);
-        return buildSnapshot(state, desktopConfig);
+        let savedState = state;
+
+        if (summary.hasSavedSessionCookie && (!wasLoggedIn || wasInAppLogin)) {
+          if (state.keeperRuntime.playbackState === 'auth_blocked') {
+            resetWatchdogTrackers();
+            savedState = await persistIfChanged(state, {
+              ...state,
+              keeperRuntime: {
+                ...state.keeperRuntime,
+                playbackState: 'idle',
+                consecutiveReloads: 0,
+              },
+            });
+          }
+          if (wasInAppLogin) {
+            runtimeStatus.inAppLoginPending = false;
+            runtimeStatus.isKickWindowVisible = false;
+            try {
+              await actions.setKickWindowVisible?.(false);
+            } catch {
+              // Ignore hide errors cleanly.
+            }
+            await actions.setWorkerMuted(computeWorkerMuted());
+            runtimeStatus.browserAuth = {
+              phase: 'connected',
+              message:
+                'Signed in inside Kick Tracker — syncing profile, drops, and reward history...',
+            };
+          }
+        }
+
+        return buildSnapshot(savedState, desktopConfig);
       });
     },
 

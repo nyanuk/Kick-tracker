@@ -32,6 +32,8 @@ export interface DesktopRuntimeStatus {
   savedCookieCount: number;
   savedCookieNames: string[];
   browserAuth: BrowserAuthBridgeStatus;
+  inAppLoginPending: boolean;
+  lastChannelLookup: ChannelLiveInfo | null;
   dropsCampaigns: DropCampaignProgress[];
   activeDropCampaignId: string | null;
   dropsLastScannedAt: string | null;
@@ -65,9 +67,11 @@ export type DesktopRendererAction =
   | { type: 'SET_PREVIEW_UNMUTED'; unmuted: boolean }
   | { type: 'CLEAR_KICK_SESSION' }
   | { type: 'IMPORT_KICK_COOKIE'; cookieValue: string }
+  | { type: 'OPEN_IN_APP_LOGIN' }
   | { type: 'START_BROWSER_LOGIN' }
   | { type: 'CANCEL_BROWSER_LOGIN' }
   | { type: 'OPEN_EXTENSION_FOLDER' }
+  | { type: 'LOOKUP_KICK_CHANNEL'; slug: string }
   | { type: 'SCAN_FALLBACK_CATEGORY'; category?: string }
   | { type: 'SCAN_DROPS_NOW' }
   | { type: 'SYNC_ACCOUNT_NOW' }
@@ -121,6 +125,8 @@ export function createDefaultRuntimeStatus(): DesktopRuntimeStatus {
     savedCookieCount: 0,
     savedCookieNames: [],
     browserAuth: { phase: 'idle' },
+    inAppLoginPending: false,
+    lastChannelLookup: null,
     dropsCampaigns: [],
     activeDropCampaignId: null,
     dropsLastScannedAt: null,

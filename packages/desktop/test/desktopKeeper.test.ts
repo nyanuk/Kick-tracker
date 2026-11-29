@@ -2038,4 +2038,82 @@ describe('desktopKeeperEngine', () => {
     expect(clearRes.snapshot.appState.keeperRuntime.consecutiveReloads).toBe(0);
     expect(mock.reloadCount).toBeGreaterThanOrEqual(1);
   });
+
+  it('OPEN_IN_APP_LOGIN opens login window, auto-closes and clears auth_blocked once session cookie lands', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const mock = createMockActions();
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+
+    await store.updateAppState((prev) => ({
+      ...prev,
+      keeperRuntime: {
+        ...prev.keeperRuntime,
+        playbackState: 'auth_blocked',
+        consecutiveReloads: 2,
+      },
+    }));
+
+    const opened = await engine.dispatchAction({ type: 'OPEN_IN_APP_LOGIN' });
+    expect(opened.ok).toBe(true);
+    expect(opened.snapshot.status.inAppLoginPending).toBe(true);
+    expect(opened.snapshot.status.isKickWindowVisible).toBe(true);
+    expect(mock.visibilityHistory).toContain(true);
+
+    const updated = await engine.updateSavedCookieSummary({
+      hasSavedSessionCookie: true,
+      savedCookieCount: 2,
+      savedCookieNames: ['session_token', 'XSRF-TOKEN'],
+    });
+    expect(updated.status.inAppLoginPending).toBe(false);
+    expect(updated.status.isKickWindowVisible).toBe(false);
+    expect(updated.status.browserAuth.phase).toBe('connected');
+    expect(updated.appState.keeperRuntime.playbackState).toBe('idle');
+    expect(mock.visibilityHistory[mock.visibilityHistory.length - 1]).toBe(false);
+  });
+
+  it('LOOKUP_KICK_CHANNEL fetches live channel info into status and rejects missing/invalid channels', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const mock = createMockActions();
+    mock.actions.lookupChannel = vi.fn(async (slug: string): Promise<ChannelLiveInfo | null> => {
+      if (slug === 'xqc') {
+        return {
+          slug: 'xqc',
+          displayName: 'xQc',
+          isLive: true,
+          category: 'Just Chatting',
+          streamTitle: 'Checking Kick Lookup',
+          viewerCount: 24500,
+        };
+      }
+      return null;
+    });
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+
+    const badSlug = await engine.dispatchAction({
+      type: 'LOOKUP_KICK_CHANNEL',
+      slug: 'invalid slug!',
+    });
+    expect(badSlug.ok).toBe(false);
+
+    const missing = await engine.dispatchAction({
+      type: 'LOOKUP_KICK_CHANNEL',
+      slug: 'nonexistent',
+    });
+    expect(missing.ok).toBe(false);
+
+    const found = await engine.dispatchAction({
+      type: 'LOOKUP_KICK_CHANNEL',
+      slug: '@xQc',
+    });
+    expect(found.ok).toBe(true);
+    expect(found.snapshot.status.lastChannelLookup).toMatchObject({
+      slug: 'xqc',
+      displayName: 'xQc',
+      isLive: true,
+      category: 'Just Chatting',
+    });
+    expect(found.snapshot.status.liveChannels.xqc?.viewerCount).toBe(24500);
+  });
 });

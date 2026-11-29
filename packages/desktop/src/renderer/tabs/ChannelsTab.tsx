@@ -27,11 +27,13 @@ export interface ChannelsTabProps {
   state: AppState;
   desktopConfig: DesktopConfig;
   liveChannels: Record<string, ChannelLiveInfo>;
+  lastChannelLookup?: ChannelLiveInfo | null;
   dropsCampaigns?: DropCampaignProgress[];
   activeDropCampaignId?: string | null;
   dropsLastScannedAt?: string | null;
   onUpdateKeeperConfig: (patch: Partial<KeeperConfig>) => Promise<DesktopActionOutcome>;
   onUpdateDesktopConfig: (patch: Partial<DesktopConfig>) => Promise<DesktopActionOutcome>;
+  onLookupChannel?: (slug: string) => Promise<DesktopActionOutcome>;
   onScanCategory?: (category?: string) => Promise<DesktopActionOutcome>;
   onScanDrops?: () => Promise<DesktopActionOutcome>;
   onExportChannelsCsv: () => Promise<DesktopDialogResult>;
@@ -149,16 +151,19 @@ export function ChannelsTab({
   state,
   desktopConfig,
   liveChannels,
+  lastChannelLookup = null,
   dropsCampaigns = [],
   activeDropCampaignId = null,
   dropsLastScannedAt = null,
   onUpdateKeeperConfig,
   onUpdateDesktopConfig,
+  onLookupChannel,
   onScanCategory,
   onScanDrops,
   onExportChannelsCsv,
 }: ChannelsTabProps) {
   const [newPrioritySlug, setNewPrioritySlug] = useState('');
+  const [lookupSlugDraft, setLookupSlugDraft] = useState('');
   const [categoryDraft, setCategoryDraft] = useState(
     state.keeperConfig.fallbackCategory ?? '',
   );
@@ -269,6 +274,24 @@ export function ChannelsTab({
     const nextList = addChannelToList(state.keeperConfig.priorityChannels, cleaned);
     await persistKeeperConfig({ priorityChannels: nextList });
     setNewPrioritySlug('');
+  };
+
+  const handleLookupChannel = async (event: FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (!onLookupChannel) return;
+    const cleaned = cleanChannelSlug(lookupSlugDraft);
+    if (!cleaned) {
+      setChannelError('Enter a valid Kick channel slug or URL.');
+      return;
+    }
+    setBusy(true);
+    setChannelError(null);
+    try {
+      const res = await onLookupChannel(cleaned);
+      if (!res.ok) setChannelError(res.error);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleSaveCategory = async (event: FormEvent): Promise<void> => {
@@ -389,6 +412,101 @@ export function ChannelsTab({
   return (
     <div className="kd-stack">
       {channelError && <div className="kd-alert">{channelError}</div>}
+
+      <section
+        className="kd-card"
+        style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+      >
+        <div style={{ marginBottom: '10px' }}>
+          <h2 className="kd-section-title">Quick Kick Channel Lookup</h2>
+          <p className="kd-muted kd-subtext">
+            Look up any Kick streamer live inside the app to check online status, category,
+            viewers, and add them directly to Priority.
+          </p>
+        </div>
+
+        <form
+          className="kd-row"
+          style={{ gap: '8px', marginBottom: lastChannelLookup ? '10px' : '0' }}
+          onSubmit={(e) => void handleLookupChannel(e)}
+        >
+          <input
+            type="text"
+            className="kd-input"
+            placeholder="Look up any Kick channel (e.g. xqc)..."
+            value={lookupSlugDraft}
+            onChange={(e) => setLookupSlugDraft(e.target.value)}
+          />
+          <button
+            type="submit"
+            className="kd-btn kd-btn-primary"
+            disabled={busy || !onLookupChannel}
+          >
+            Lookup Channel
+          </button>
+        </form>
+
+        {lastChannelLookup && (() => {
+          const alreadyPriority = state.keeperConfig.priorityChannels.some(
+            (s) => s.toLowerCase() === lastChannelLookup.slug.toLowerCase(),
+          );
+          return (
+            <div className="kd-subcard">
+              <div className="kd-row" style={{ flexWrap: 'wrap', gap: '8px' }}>
+                <div style={{ flex: '1 1 260px' }}>
+                  <div className="kd-row" style={{ justifyContent: 'flex-start', gap: '8px', flexWrap: 'wrap' }}>
+                    <strong className="kd-mono">
+                      {lastChannelLookup.displayName || lastChannelLookup.slug}
+                    </strong>
+                    <span
+                      className="kd-badge kd-mono"
+                      style={
+                        lastChannelLookup.isLive
+                          ? {
+                              color: KICK_THEME.accent,
+                              borderColor: 'rgba(83, 252, 24, 0.35)',
+                              background: 'rgba(83, 252, 24, 0.12)',
+                            }
+                          : undefined
+                      }
+                    >
+                      {lastChannelLookup.isLive ? 'LIVE' : 'Offline'}
+                    </span>
+                    {lastChannelLookup.category && (
+                      <span className="kd-badge kd-mono">{lastChannelLookup.category}</span>
+                    )}
+                    {typeof lastChannelLookup.viewerCount === 'number' && (
+                      <span className="kd-muted kd-mono" style={{ fontSize: '11px' }}>
+                        {lastChannelLookup.viewerCount.toLocaleString()} viewers
+                      </span>
+                    )}
+                  </div>
+                  {lastChannelLookup.streamTitle && (
+                    <div className="kd-muted" style={{ fontSize: '12px', marginTop: '4px' }}>
+                      {lastChannelLookup.streamTitle}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className={alreadyPriority ? 'kd-btn' : 'kd-btn kd-btn-primary'}
+                  disabled={busy || alreadyPriority}
+                  onClick={() =>
+                    void persistKeeperConfig({
+                      priorityChannels: addChannelToList(
+                        state.keeperConfig.priorityChannels,
+                        lastChannelLookup.slug,
+                      ),
+                    })
+                  }
+                >
+                  {alreadyPriority ? 'In Priority' : '+ Add to Priority'}
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      </section>
 
       <section
         className="kd-card"

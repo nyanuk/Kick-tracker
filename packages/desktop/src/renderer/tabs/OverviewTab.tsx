@@ -133,6 +133,7 @@ export function OverviewTab({
 
   const [syncBusy, setSyncBusy] = useState<boolean>(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncSuccess, setSyncSuccess] = useState<string | null>(null);
   const [targetLevelInput, setTargetLevelInput] = useState<string>(() =>
     String(currentLevel > 0 ? currentLevel + 5 : 10),
   );
@@ -360,6 +361,135 @@ export function OverviewTab({
           </div>
         </section>
       </div>
+
+      <section
+        className="kd-card"
+        style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+      >
+        <div className="kd-row" style={{ marginBottom: '10px', flexWrap: 'wrap', gap: '10px' }}>
+          <div>
+            <h2 className="kd-section-title">Account Sync &amp; Data Backtrack</h2>
+            <p className="kd-muted kd-subtext">
+              Pulls your Kick profile, XP curve, daily streak, collectibles, reward history, boxed
+              cases, drops, and followed channels automatically.
+            </p>
+          </div>
+          {onSyncAccountNow && (
+            <button
+              type="button"
+              className="kd-btn kd-btn-primary"
+              disabled={syncBusy}
+              onClick={() => {
+                setSyncBusy(true);
+                setSyncError(null);
+                setSyncSuccess(null);
+                void onSyncAccountNow()
+                  .then((res) => {
+                    if (!res.ok) {
+                      setSyncError(res.error);
+                    } else {
+                      setSyncSuccess(
+                        'Account data and historical rewards backtracked and synced successfully.',
+                      );
+                    }
+                  })
+                  .finally(() => setSyncBusy(false));
+              }}
+            >
+              {syncBusy ? 'Backtracking...' : 'Backtrack & Sync All Data'}
+            </button>
+          )}
+        </div>
+
+        {syncSuccess && (
+          <div className="kd-alert kd-alert-success" style={{ marginBottom: '10px' }}>
+            {syncSuccess}
+          </div>
+        )}
+
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+            gap: '8px',
+          }}
+        >
+          <div className="kd-subcard">
+            <div className="kd-muted kd-label">Profile &amp; Level</div>
+            <div
+              className="kd-mono"
+              style={{
+                fontSize: '13px',
+                fontWeight: 700,
+                color:
+                  status?.accountSync?.levelSynced || state.profileProgress
+                    ? KICK_THEME.accent
+                    : KICK_THEME.mutedText,
+              }}
+            >
+              {state.profileProgress
+                ? `${state.profileProgress.username ? `@${state.profileProgress.username} • ` : ''}Lvl ${state.profileProgress.level}`
+                : 'Not synced'}
+            </div>
+          </div>
+
+          <div className="kd-subcard">
+            <div className="kd-muted kd-label">Daily Streak</div>
+            <div
+              className="kd-mono"
+              style={{
+                fontSize: '13px',
+                fontWeight: 700,
+                color:
+                  status?.accountSync?.streakSynced || state.streakState.currentStreakDays > 0
+                    ? KICK_THEME.accent
+                    : KICK_THEME.mutedText,
+              }}
+            >
+              {status?.accountSync?.streakSynced || state.streakState.currentStreakDays > 0
+                ? `x${state.streakState.currentStreakDays} days • ${state.streakState.freezeCount} freeze${state.streakState.freezeCount === 1 ? '' : 's'}`
+                : 'Not synced'}
+            </div>
+          </div>
+
+          <div className="kd-subcard">
+            <div className="kd-muted kd-label">Rewards &amp; Collectibles</div>
+            <div className="kd-mono" style={{ fontSize: '13px', fontWeight: 700 }}>
+              {state.rewardUnpacks.length} tracked
+            </div>
+            {status?.accountSync && (
+              <div className="kd-muted kd-mono" style={{ fontSize: '10px' }}>
+                {status.accountSync.collectiblesOwnedCount} collectibles •{' '}
+                {status.accountSync.rewardsInventoryCount} rewards
+              </div>
+            )}
+          </div>
+
+          <div className="kd-subcard">
+            <div className="kd-muted kd-label">Drops Campaigns</div>
+            <div className="kd-mono" style={{ fontSize: '13px', fontWeight: 700 }}>
+              {status?.dropsCampaigns?.length ?? 0} active •{' '}
+              {status?.accountSync?.claimedDropsCount ?? 0} claimed
+            </div>
+          </div>
+
+          <div className="kd-subcard">
+            <div className="kd-muted kd-label">Followed Channels</div>
+            <div className="kd-mono" style={{ fontSize: '13px', fontWeight: 700 }}>
+              {status?.accountSync?.followedChannelsCount ?? 0} followed
+            </div>
+          </div>
+        </div>
+
+        {status?.accountSync &&
+          !status.accountSync.authenticated &&
+          !status.hasSavedSessionCookie && (
+            <div className="kd-muted" style={{ fontSize: '12px', marginTop: '8px' }}>
+              Sign in above to pull your Kick level, streak, past rewards, and drop progress
+              automatically.
+            </div>
+          )}
+      </section>
 
       <section
         className="kd-card"

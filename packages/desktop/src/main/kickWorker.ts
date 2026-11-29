@@ -621,6 +621,8 @@ export async function fetchKickAccountAndInventory(options: {
   const authHeaders: Record<string, string> = {
     Accept: 'application/json',
     Authorization: `Bearer ${token}`,
+    Origin: 'https://kick.com',
+    Referer: 'https://kick.com/',
   };
   const authGetInit: RequestInit = {
     method: 'GET',
@@ -1865,6 +1867,21 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     },
 
     notify: options.notify,
+
+    async lookupChannel(slug: string): Promise<ChannelLiveInfo | null> {
+      const clean = normalizeSlug(slug);
+      const fetchFn = resolveSessionFetch() ?? globalThis.fetch;
+      if (!clean || typeof fetchFn !== 'function') return null;
+      const info = await fetchSingleChannelLiveInfo(
+        clean,
+        fetchFn,
+        new Date().toISOString(),
+      );
+      if (info.hasError) {
+        return null;
+      }
+      return info;
+    },
 
     scanCategoryChannels(category: string): Promise<ChannelLiveInfo[]> {
       return fetchCategoryLiveChannels(category, resolveSessionFetch());
