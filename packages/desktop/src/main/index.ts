@@ -8,6 +8,7 @@ import {
   ipcMain,
   Notification,
   safeStorage,
+  shell,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
 } from 'electron';
@@ -30,6 +31,7 @@ import {
   type WorkerDomProfilePayload,
   type WorkerDomRewardsPayload,
 } from '../shared/workerIpc.js';
+import { createBrowserAuthBridge } from './browserAuthBridge.js';
 import {
   createDesktopKeeperEngine,
   type DesktopAutoClaimResult,
@@ -63,6 +65,19 @@ function resolveTrayIconPath(): string {
     }
   }
   return candidates[0];
+}
+
+function resolveExtensionDistPath(): string {
+  const candidates = [
+    path.join(process.resourcesPath ?? '', 'extension'),
+    path.resolve(__dirname, '../../../extension/dist'),
+  ];
+  for (const candidate of candidates) {
+    if (candidate && existsSync(path.join(candidate, 'manifest.json'))) {
+      return candidate;
+    }
+  }
+  return candidates.find((c) => c && existsSync(c)) ?? candidates[0];
 }
 
 function formatDateStamp(): string {
@@ -114,6 +129,8 @@ if (!gotSingleInstanceLock) {
 
     let engineRef: ReturnType<typeof createDesktopKeeperEngine> | null = null;
     let trayRef: ReturnType<typeof createTrayController> | null = null;
+    let openDashboardRef: (() => void) | null = null;
+    let runPollTickRef: (() => Promise<void>) | null = null;
 
     const publishSnapshot = (snapshot: DesktopStateSnapshot): void => {
       trayRef?.update(snapshot);
@@ -147,9 +164,44 @@ if (!gotSingleInstanceLock) {
       isAppQuitting: () => isQuitting,
     });
 
+    const browserAuthBridge = createBrowserAuthBridge({
+      openExternalUrl: (targetUrl) => shell.openExternal(targetUrl),
+      onCookiesReceived: async (cookies) => {
+        if (!engineRef) {
+          return { ok: false, error: 'Engine not initialized yet.' };
+        }
+        const res = await engineRef.handleBrowserAuthCookies(cookies);
+        publishSnapshot(res.snapshot);
+        openDashboardRef?.();
+        if (res.ok && res.snapshot.appState.keeperConfig.enabled) {
+          void runPollTickRef?.().catch(() => {});
+        }
+        return res.ok ? { ok: true } : { ok: false, error: res.error };
+      },
+      onStatusChanged: (status) => {
+        if (!engineRef) return;
+        void engineRef
+          .updateBrowserAuthStatus(status)
+          .then((snap) => publishSnapshot(snap))
+          .catch(() => {});
+      },
+    });
+
     const engine = createDesktopKeeperEngine({
       store,
-      actions: kickWorker.actions,
+      actions: {
+        ...kickWorker.actions,
+        startBrowserLogin: () => browserAuthBridge.startLoginFlow(),
+        cancelBrowserLogin: () => browserAuthBridge.cancelLoginFlow(),
+        openExtensionFolder: async () => {
+          const extPath = resolveExtensionDistPath();
+          if (!existsSync(extPath)) {
+            return { ok: false, error: `Extension folder not found at ${extPath}.` };
+          }
+          const openErr = await shell.openPath(extPath);
+          return openErr ? { ok: false, error: openErr } : { ok: true };
+        },
+      },
       notifier,
     });
     engineRef = engine;
@@ -197,6 +249,7 @@ if (!gotSingleInstanceLock) {
 
       void win.loadFile(rendererHtmlPath);
     };
+    openDashboardRef = openOrFocusDashboard;
 
     const dispatchAndPublish = async (
       action: DesktopRendererAction,
@@ -251,6 +304,7 @@ if (!gotSingleInstanceLock) {
       const snapshot = await engine.runPollCycle(liveMap);
       publishSnapshot(snapshot);
     };
+    runPollTickRef = runPollTick;
 
     app.on('second-instance', () => {
       openOrFocusDashboard();
@@ -266,6 +320,7 @@ if (!gotSingleInstanceLock) {
         clearInterval(watchdogTimer);
         watchdogTimer = null;
       }
+      browserAuthBridge.destroy();
       kickWorker.destroy();
       tray.destroy();
     });

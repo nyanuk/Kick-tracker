@@ -429,18 +429,29 @@ export function DashboardApp({
             <div>
               <strong>Action Needed — Auth Blocked:</strong> Kick login or Cloudflare verification
               challenge detected. Automatic reloads, channel switching, and auto-claim are halted
-              until you click <strong>Show Kick Window</strong> and complete verification manually.
+              until you click <strong>Sign in via Browser</strong> or{' '}
+              <strong>Show Kick Window</strong> and complete verification.
             </div>
-            <button
-              type="button"
-              className="kd-btn kd-btn-primary"
-              disabled={busyWorkerControl}
-              onClick={() =>
-                void runHeaderAction({ type: 'TOGGLE_KICK_WINDOW', visible: true })
-              }
-            >
-              Show Kick Window
-            </button>
+            <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="kd-btn kd-btn-primary"
+                disabled={busyWorkerControl}
+                onClick={() => void runHeaderAction({ type: 'START_BROWSER_LOGIN' })}
+              >
+                Sign in via Browser
+              </button>
+              <button
+                type="button"
+                className="kd-btn"
+                disabled={busyWorkerControl}
+                onClick={() =>
+                  void runHeaderAction({ type: 'TOGGLE_KICK_WINDOW', visible: true })
+                }
+              >
+                Show Kick Window
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -486,6 +497,9 @@ export function DashboardApp({
             state={appState}
             desktopConfig={desktopConfig}
             status={status}
+            onStartBrowserLogin={() => dispatch({ type: 'START_BROWSER_LOGIN' })}
+            onCancelBrowserLogin={() => dispatch({ type: 'CANCEL_BROWSER_LOGIN' })}
+            onOpenExtensionFolder={() => dispatch({ type: 'OPEN_EXTENSION_FOLDER' })}
             onOpenKickWindow={() => dispatch({ type: 'TOGGLE_KICK_WINDOW', visible: true })}
             onClearKickSession={() => dispatch({ type: 'CLEAR_KICK_SESSION' })}
             onImportKickCookie={(cookieValue) =>

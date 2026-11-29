@@ -1151,6 +1151,49 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     return win;
   }
 
+  async function importStructuredKickCookiesImpl(
+    cookies: readonly PersistedKickCookie[],
+  ): Promise<{ loadError?: string }> {
+    const oneYearFromNow = Math.floor(Date.now() / 1000) + 365 * 24 * 3600;
+    const toPersist: PersistedKickCookie[] = [];
+    for (const c of cookies) {
+      const name = typeof c?.name === 'string' ? c.name.trim() : '';
+      const value = typeof c?.value === 'string' ? c.value.trim() : '';
+      if (!name || !value) continue;
+      const isHostPrefixed = name.startsWith('__Host-');
+      toPersist.push({
+        name,
+        value,
+        ...(isHostPrefixed ? {} : { domain: c.domain || '.kick.com' }),
+        path: isHostPrefixed ? '/' : c.path || '/',
+        secure: isHostPrefixed ? true : (c.secure ?? true),
+        httpOnly: resolveCookieHttpOnly(name, c.httpOnly),
+        ...(c.sameSite ? { sameSite: c.sameSite } : {}),
+        ...(typeof c.expirationDate === 'number' && Number.isFinite(c.expirationDate)
+          ? { expirationDate: c.expirationDate }
+          : { expirationDate: oneYearFromNow }),
+      });
+    }
+    if (toPersist.length === 0) {
+      return { loadError: 'No valid cookies found.' };
+    }
+
+    ensureFilterInstalled();
+    const kickSession = getSessionImpl();
+    await applyCookiesToSession(kickSession, toPersist);
+    await options.cookieVault?.upsert(toPersist).catch(() => false);
+    const partitionAfter = await readPartitionKickCookies(kickSession);
+    const summary = summarizeCookies(partitionAfter.length > 0 ? partitionAfter : toPersist);
+    options.onCookiesChanged?.(summary);
+
+    currentUrl = DEFAULT_KICK_URL;
+    const win = ensureWorkerWindow();
+    applyEnforcement();
+    const navRes = await safeLoadUrl(win, DEFAULT_KICK_URL, kickSession);
+    applyEnforcement();
+    return navRes.ok ? {} : { loadError: navRes.error };
+  }
+
   const actions: DesktopKeeperActions = {
     async navigateWorker(url: string): Promise<void> {
       if (!isAllowedKickNavigationUrl(url)) {
@@ -1263,8 +1306,6 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
       if (parsed.length === 0) {
         return { loadError: 'No valid cookies found.' };
       }
-      ensureFilterInstalled();
-      const kickSession = getSessionImpl();
       const oneYearFromNow = Math.floor(Date.now() / 1000) + 365 * 24 * 3600;
       const toPersist: PersistedKickCookie[] = parsed.map((cookie) => {
         const isHostPrefixed = cookie.name.startsWith('__Host-');
@@ -1278,22 +1319,13 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
           expirationDate: oneYearFromNow,
         };
       });
+      return importStructuredKickCookiesImpl(toPersist);
+    },
 
-      await applyCookiesToSession(kickSession, toPersist);
-      await options.cookieVault?.upsert(toPersist).catch(() => false);
-      const summary = summarizeCookies(
-        (await readPartitionKickCookies(kickSession)).length > 0
-          ? await readPartitionKickCookies(kickSession)
-          : toPersist,
-      );
-      options.onCookiesChanged?.(summary);
-
-      currentUrl = DEFAULT_KICK_URL;
-      const win = ensureWorkerWindow();
-      applyEnforcement();
-      const navRes = await safeLoadUrl(win, DEFAULT_KICK_URL, kickSession);
-      applyEnforcement();
-      return navRes.ok ? {} : { loadError: navRes.error };
+    importStructuredKickCookies(
+      cookies: readonly PersistedKickCookie[],
+    ): Promise<{ loadError?: string }> {
+      return importStructuredKickCookiesImpl(cookies);
     },
 
     async setKickWindowVisible(visible: boolean): Promise<{ loadError?: string }> {

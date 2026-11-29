@@ -29,11 +29,13 @@ import {
 } from '../shared/desktopConfig.js';
 import {
   createDefaultRuntimeStatus,
+  type BrowserAuthBridgeStatus,
   type DesktopRendererAction,
   type DesktopRuntimeStatus,
   type DesktopStateSnapshot,
   type SavedCookieSummary,
 } from '../shared/ipc.js';
+import type { PersistedKickCookie } from './cookieVault.js';
 import type { DesktopFileStore } from './fileStore.js';
 import type { DesktopNotifier } from './notifier.js';
 
@@ -62,6 +64,12 @@ export interface DesktopKeeperActions {
   setKickWindowVisible?(visible: boolean): Promise<{ loadError?: string } | void>;
   clearSessionStorage?(): Promise<void>;
   importKickCookie?(rawCookie: string): Promise<{ loadError?: string } | void>;
+  importStructuredKickCookies?(
+    cookies: readonly PersistedKickCookie[],
+  ): Promise<{ loadError?: string } | void>;
+  startBrowserLogin?(): Promise<BrowserAuthBridgeStatus>;
+  cancelBrowserLogin?(): void;
+  openExtensionFolder?(): Promise<{ ok: boolean; error?: string }>;
   restoreSavedCookies?(): Promise<SavedCookieSummary>;
   getSavedCookieSummary?(): Promise<SavedCookieSummary>;
   scanCategoryChannels?(category: string): Promise<ChannelLiveInfo[]>;
@@ -124,6 +132,10 @@ export interface DesktopKeeperEngine {
   reconcileStartup(nowMs?: number): Promise<DesktopStateSnapshot>;
   setKickWindowVisible(visible: boolean, nowMs?: number): Promise<DesktopStateSnapshot>;
   updateSavedCookieSummary(summary: SavedCookieSummary): Promise<DesktopStateSnapshot>;
+  updateBrowserAuthStatus(status: BrowserAuthBridgeStatus): Promise<DesktopStateSnapshot>;
+  handleBrowserAuthCookies(
+    cookies: readonly PersistedKickCookie[],
+  ): Promise<{ ok: boolean; error?: string; snapshot: DesktopStateSnapshot }>;
   getRuntimeStatus(): DesktopRuntimeStatus;
 }
 
@@ -506,6 +518,7 @@ export function createDesktopKeeperEngine(
       ...runtimeStatus,
       liveChannels: { ...runtimeStatus.liveChannels },
       savedCookieNames: [...runtimeStatus.savedCookieNames],
+      browserAuth: { ...runtimeStatus.browserAuth },
     };
   }
 
@@ -1725,6 +1738,51 @@ export function createDesktopKeeperEngine(
             return { ok: true, snapshot: buildSnapshot(savedState, desktopConfig) };
           }
 
+          case 'START_BROWSER_LOGIN': {
+            if (!actions.startBrowserLogin) {
+              return {
+                ok: false,
+                error: 'Browser sign-in bridge is not configured.',
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            const nextStatus = await actions.startBrowserLogin();
+            runtimeStatus.browserAuth = { ...nextStatus };
+            if (nextStatus.phase === 'error') {
+              return {
+                ok: false,
+                error: nextStatus.message ?? 'Could not open external browser for login.',
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
+          }
+
+          case 'CANCEL_BROWSER_LOGIN': {
+            actions.cancelBrowserLogin?.();
+            runtimeStatus.browserAuth = { phase: 'idle' };
+            return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
+          }
+
+          case 'OPEN_EXTENSION_FOLDER': {
+            if (!actions.openExtensionFolder) {
+              return {
+                ok: false,
+                error: 'Extension folder path is unavailable.',
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            const openRes = await actions.openExtensionFolder();
+            if (!openRes.ok) {
+              return {
+                ok: false,
+                error: openRes.error ?? 'Failed to open extension folder.',
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
+          }
+
           case 'SCAN_FALLBACK_CATEGORY': {
             const targetCategory = (
               action.category ??
@@ -2220,6 +2278,64 @@ export function createDesktopKeeperEngine(
         ]);
         applyCookieSummary(summary);
         return buildSnapshot(state, desktopConfig);
+      });
+    },
+
+    updateBrowserAuthStatus(status: BrowserAuthBridgeStatus): Promise<DesktopStateSnapshot> {
+      return enqueue(async () => {
+        const [state, desktopConfig] = await Promise.all([
+          store.loadAppState(),
+          store.loadDesktopConfig(),
+        ]);
+        runtimeStatus.browserAuth = { ...status };
+        return buildSnapshot(state, desktopConfig);
+      });
+    },
+
+    handleBrowserAuthCookies(
+      cookies: readonly PersistedKickCookie[],
+    ): Promise<{ ok: boolean; error?: string; snapshot: DesktopStateSnapshot }> {
+      return enqueue(async () => {
+        const [state, desktopConfig] = await Promise.all([
+          store.loadAppState(),
+          store.loadDesktopConfig(),
+        ]);
+        let loadError: string | undefined;
+        try {
+          const res = await actions.importStructuredKickCookies?.(cookies);
+          if (res && typeof res === 'object' && 'loadError' in res && res.loadError) {
+            loadError = res.loadError;
+          }
+        } catch (err) {
+          loadError = err instanceof Error ? err.message : String(err);
+        }
+
+        const refreshedSummary = await actions.getSavedCookieSummary?.();
+        applyCookieSummary(refreshedSummary);
+
+        if (loadError) {
+          runtimeStatus.browserAuth = { phase: 'error', message: loadError };
+          return { ok: false, error: loadError, snapshot: buildSnapshot(state, desktopConfig) };
+        }
+
+        let savedState = state;
+        if (state.keeperRuntime.playbackState === 'auth_blocked') {
+          resetWatchdogTrackers();
+          savedState = await persistIfChanged(state, {
+            ...state,
+            keeperRuntime: {
+              ...state.keeperRuntime,
+              playbackState: 'idle',
+              consecutiveReloads: 0,
+            },
+          });
+        }
+
+        runtimeStatus.browserAuth = {
+          phase: 'connected',
+          message: 'Signed in via browser extension and saved Kick session securely.',
+        };
+        return { ok: true, snapshot: buildSnapshot(savedState, desktopConfig) };
       });
     },
 

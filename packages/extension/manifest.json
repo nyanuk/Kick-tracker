@@ -26,11 +26,13 @@
     "alarms",
     "tabs",
     "windows",
-    "notifications"
+    "notifications",
+    "cookies"
   ],
   "host_permissions": [
     "https://kick.com/*",
-    "https://*.kick.com/*"
+    "https://*.kick.com/*",
+    "http://127.0.0.1/*"
   ],
   "content_scripts": [
     {

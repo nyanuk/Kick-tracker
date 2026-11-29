@@ -13,6 +13,12 @@ export interface SavedCookieSummary {
   savedCookieNames: string[];
 }
 
+export interface BrowserAuthBridgeStatus {
+  phase: 'idle' | 'waiting' | 'connected' | 'error' | 'expired';
+  message?: string;
+  expiresAt?: string;
+}
+
 export interface DesktopRuntimeStatus {
   isKickWindowVisible: boolean;
   isPreviewUnmuted: boolean;
@@ -22,6 +28,7 @@ export interface DesktopRuntimeStatus {
   hasSavedSessionCookie: boolean;
   savedCookieCount: number;
   savedCookieNames: string[];
+  browserAuth: BrowserAuthBridgeStatus;
 }
 
 export interface DesktopStateSnapshot {
@@ -49,6 +56,9 @@ export type DesktopRendererAction =
   | { type: 'SET_PREVIEW_UNMUTED'; unmuted: boolean }
   | { type: 'CLEAR_KICK_SESSION' }
   | { type: 'IMPORT_KICK_COOKIE'; cookieValue: string }
+  | { type: 'START_BROWSER_LOGIN' }
+  | { type: 'CANCEL_BROWSER_LOGIN' }
+  | { type: 'OPEN_EXTENSION_FOLDER' }
   | { type: 'SCAN_FALLBACK_CATEGORY'; category?: string };
 
 export const IPC_CHANNELS = {
@@ -97,5 +107,6 @@ export function createDefaultRuntimeStatus(): DesktopRuntimeStatus {
     hasSavedSessionCookie: false,
     savedCookieCount: 0,
     savedCookieNames: [],
+    browserAuth: { phase: 'idle' },
   };
 }

@@ -626,9 +626,11 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(html).toContain('Import JSON');
     expect(html).toContain('Kick Account &amp; Authentication');
     expect(html).toContain('@nanuk007');
+    expect(html).toContain('Sign in via Opera GX / Chrome');
     expect(html).toContain('Open Kick Login Window');
     expect(html).toContain('Log Out / Clear Session');
-    expect(html).toContain('Google &amp; Apple popup sign-in supported');
+    expect(html).toContain('Browser Sign-In Bridge (Recommended)');
+    expect(html).toContain('Open Extension Folder');
     expect(html).toContain('Manual Cookie Import (Opera GX / Chrome)');
     expect(html).toContain('Import Cookie');
   });

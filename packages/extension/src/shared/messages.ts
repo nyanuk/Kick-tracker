@@ -48,7 +48,8 @@ export type ExtensionRuntimeMessage =
   | { type: 'UPDATE_STREAK_PREFS'; resetHourLocal: number }
   | { type: 'IMPORT_STATE'; rawJson: string; mode: 'replace' | 'merge' }
   | { type: 'AUTO_CLAIM_RESULT'; attempted: boolean; cycleKey: string; abortedReason?: string }
-  | { type: 'OPEN_DASHBOARD' };
+  | { type: 'OPEN_DASHBOARD' }
+  | { type: 'DESKTOP_AUTH_SYNC'; port: number; state: string };
 
 export type TabCommandMessage =
   | { type: 'SOFT_PLAY_RECOVER' }
@@ -56,5 +57,14 @@ export type TabCommandMessage =
   | { type: 'TRIGGER_AUTO_CLAIM'; cycleKey: string };
 
 export type ExtensionRuntimeResponse =
-  | { ok: true; state?: AppState; liveChannels?: Record<string, ChannelLiveInfo> }
-  | { ok: false; error: string };
+  | {
+      ok: true;
+      state?: AppState;
+      liveChannels?: Record<string, ChannelLiveInfo>;
+      desktopAuthStatus?: 'connected' | 'waiting_login' | 'expired';
+    }
+  | {
+      ok: false;
+      error: string;
+      desktopAuthStatus?: 'connected' | 'waiting_login' | 'expired';
+    };

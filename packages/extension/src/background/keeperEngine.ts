@@ -1834,5 +1834,12 @@ export async function applyRuntimeMessage(
         response: { ok: true, state },
       };
     }
+
+    case 'DESKTOP_AUTH_SYNC': {
+      return {
+        state,
+        response: { ok: true, state },
+      };
+    }
   }
 }

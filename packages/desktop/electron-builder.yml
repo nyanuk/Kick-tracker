@@ -7,6 +7,9 @@ files:
   - dist/**/*
   - resources/**/*
   - package.json
+extraResources:
+  - from: ../extension/dist
+    to: extension
 win:
   target:
     - nsis

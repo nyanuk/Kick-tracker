@@ -355,6 +355,131 @@ export function createChromeKeeperActions(
   };
 }
 
+const DESKTOP_AUTH_STATE_RE = /^[a-f0-9]{16,128}$/i;
+const DESKTOP_SESSION_COOKIE_RE =
+  /^(?:session_token|remember_web(?:_[a-z0-9]+)?|__Host-session_token)$/i;
+const DESKTOP_AUTH_CALLBACK_TIMEOUT_MS = 5_000;
+
+export interface DesktopAuthCookieRecord {
+  name: string;
+  value: string;
+  domain?: string;
+  path?: string;
+  secure?: boolean;
+  httpOnly?: boolean;
+  sameSite?: string;
+  expirationDate?: number;
+}
+
+export interface DesktopAuthSyncDeps {
+  getAllCookies?: (filter: { domain: string }) => Promise<DesktopAuthCookieRecord[]>;
+  fetchImpl?: typeof fetch;
+}
+
+/**
+ * Validate Kick session cookies from the active browser profile and forward
+ * them to Kick Tracker Desktop's single-use localhost callback bridge.
+ */
+export async function handleDesktopAuthSync(
+  port: number,
+  state: string,
+  deps: DesktopAuthSyncDeps = {},
+): Promise<ExtensionRuntimeResponse> {
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+    return { ok: false, error: 'Invalid Kick Tracker Desktop callback port.' };
+  }
+  const cleanState = typeof state === 'string' ? state.trim() : '';
+  if (!DESKTOP_AUTH_STATE_RE.test(cleanState)) {
+    return { ok: false, error: 'Invalid Kick Tracker Desktop state token.' };
+  }
+
+  const getAllCookies =
+    deps.getAllCookies ??
+    (async (filter: { domain: string }) => {
+      if (!globalThis.chrome?.cookies?.getAll) {
+        throw new Error('Browser cookies permission is unavailable. Reload the Kick Tracker extension.');
+      }
+      return (await chrome.cookies.getAll(filter)) as DesktopAuthCookieRecord[];
+    });
+
+  let rawCookies: DesktopAuthCookieRecord[];
+  try {
+    rawCookies = await getAllCookies({ domain: 'kick.com' });
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed reading Kick browser cookies.',
+    };
+  }
+
+  const sanitized = rawCookies
+    .filter((c) => typeof c?.name === 'string' && c.name.trim() && typeof c?.value === 'string' && c.value.trim())
+    .map((c) => ({
+      name: c.name.trim(),
+      value: c.value.trim(),
+      ...(c.domain ? { domain: c.domain } : {}),
+      ...(c.path ? { path: c.path } : {}),
+      ...(typeof c.secure === 'boolean' ? { secure: c.secure } : {}),
+      ...(typeof c.httpOnly === 'boolean' ? { httpOnly: c.httpOnly } : {}),
+      ...(c.sameSite ? { sameSite: c.sameSite } : {}),
+      ...(typeof c.expirationDate === 'number' && Number.isFinite(c.expirationDate)
+        ? { expirationDate: c.expirationDate }
+        : {}),
+    }));
+
+  if (!sanitized.some((c) => DESKTOP_SESSION_COOKIE_RE.test(c.name))) {
+    return { ok: true, desktopAuthStatus: 'waiting_login' };
+  }
+
+  const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
+  if (typeof fetchImpl !== 'function') {
+    return { ok: false, error: 'Fetch API unavailable in extension service worker.' };
+  }
+
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer =
+    controller !== null
+      ? setTimeout(() => controller.abort(), DESKTOP_AUTH_CALLBACK_TIMEOUT_MS)
+      : null;
+
+  try {
+    const res = await fetchImpl(`http://127.0.0.1:${port}/auth/callback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ state: cleanState, cookies: sanitized }),
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+
+    if (res.ok) {
+      return { ok: true, desktopAuthStatus: 'connected' };
+    }
+    if (res.status === 403 || res.status === 404) {
+      return {
+        ok: false,
+        desktopAuthStatus: 'expired',
+        error: 'Desktop login request expired or was cancelled.',
+      };
+    }
+    const body = (await res.json().catch(() => null)) as { error?: string } | null;
+    return {
+      ok: false,
+      error: body?.error || `Desktop callback rejected (${res.status}).`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error && err.name === 'AbortError'
+          ? 'Timed out contacting Kick Tracker Desktop.'
+          : 'Could not reach Kick Tracker Desktop on localhost.',
+    };
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+  }
+}
+
 function isExtensionRuntimeMessage(value: unknown): value is ExtensionRuntimeMessage {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return false;
@@ -586,6 +711,27 @@ export function initServiceWorker(): void {
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!isExtensionRuntimeMessage(message)) {
       return false;
+    }
+
+    if (message.type === 'DESKTOP_AUTH_SYNC') {
+      const senderUrl = sender.url ?? '';
+      if (!senderUrl.startsWith('https://kick.com/')) {
+        sendResponse({
+          ok: false,
+          error: 'Desktop auth sync is only allowed from https://kick.com/.',
+        } satisfies ExtensionRuntimeResponse);
+        return false;
+      }
+      const syncMsg = message as { type: 'DESKTOP_AUTH_SYNC'; port: number; state: string };
+      void handleDesktopAuthSync(syncMsg.port, syncMsg.state)
+        .then((res) => sendResponse(res))
+        .catch((err) => {
+          sendResponse({
+            ok: false,
+            error: err instanceof Error ? err.message : 'Desktop auth sync failed.',
+          } satisfies ExtensionRuntimeResponse);
+        });
+      return true;
     }
 
     void enqueueBackgroundTask(async (): Promise<ExtensionRuntimeResponse> => {

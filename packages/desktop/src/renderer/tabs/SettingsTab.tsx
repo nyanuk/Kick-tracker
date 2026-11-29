@@ -18,6 +18,9 @@ export interface SettingsTabProps {
   state: AppState;
   desktopConfig: DesktopConfig;
   status?: DesktopRuntimeStatus;
+  onStartBrowserLogin?: () => Promise<DesktopActionOutcome>;
+  onCancelBrowserLogin?: () => Promise<DesktopActionOutcome>;
+  onOpenExtensionFolder?: () => Promise<DesktopActionOutcome>;
   onOpenKickWindow?: () => Promise<DesktopActionOutcome>;
   onClearKickSession?: () => Promise<DesktopActionOutcome>;
   onImportKickCookie?: (cookieValue: string) => Promise<DesktopActionOutcome>;
@@ -64,6 +67,9 @@ export function SettingsTab({
   state,
   desktopConfig,
   status,
+  onStartBrowserLogin,
+  onCancelBrowserLogin,
+  onOpenExtensionFolder,
   onOpenKickWindow,
   onClearKickSession,
   onImportKickCookie,
@@ -259,6 +265,43 @@ export function SettingsTab({
     }
   };
 
+  const handleStartBrowserLogin = async (): Promise<void> => {
+    if (!onStartBrowserLogin) return;
+    setBusy(true);
+    setSettingsError(null);
+    setSyncFeedback(null);
+    try {
+      const res = await onStartBrowserLogin();
+      if (!res.ok) setSettingsError(res.error);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCancelBrowserLogin = async (): Promise<void> => {
+    if (!onCancelBrowserLogin) return;
+    setBusy(true);
+    setSettingsError(null);
+    try {
+      const res = await onCancelBrowserLogin();
+      if (!res.ok) setSettingsError(res.error);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleOpenExtensionFolder = async (): Promise<void> => {
+    if (!onOpenExtensionFolder) return;
+    setBusy(true);
+    setSettingsError(null);
+    try {
+      const res = await onOpenExtensionFolder();
+      if (!res.ok) setSettingsError(res.error);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleOpenKickWindow = async (): Promise<void> => {
     if (!onOpenKickWindow) return;
     setBusy(true);
@@ -295,7 +338,7 @@ export function SettingsTab({
     if (!onImportKickCookie) return;
     const trimmed = cookieDraft.trim();
     if (!trimmed) {
-      setSettingsError('Please paste your kick_session cookie value first.');
+      setSettingsError('Please paste your session_token cookie value first.');
       return;
     }
     setBusy(true);
@@ -392,9 +435,8 @@ export function SettingsTab({
         </div>
 
         <div
-          className="kd-row"
+          className="kd-stack"
           style={{
-            flexWrap: 'wrap',
             gap: '10px',
             padding: '10px 12px',
             background: '#0B0E0F',
@@ -402,31 +444,111 @@ export function SettingsTab({
             border: `1px solid ${KICK_THEME.border}`,
           }}
         >
-          <div style={{ flex: '1 1 300px' }}>
-            <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: '2px' }}>
-              Authentication &amp; Third-Party Sign-In
+          <div className="kd-row" style={{ flexWrap: 'wrap', gap: '10px' }}>
+            <div style={{ flex: '1 1 300px' }}>
+              <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: '2px' }}>
+                Browser Sign-In Bridge (Recommended)
+              </div>
+              <div className="kd-muted" style={{ fontSize: '11px', lineHeight: '1.4' }}>
+                Opens Kick in your default browser (Opera GX / Chrome) so Google, Apple, or 2FA
+                sign-in works normally and automatically hands your session back to Kick Tracker.
+              </div>
             </div>
-            <div className="kd-muted" style={{ fontSize: '11px', lineHeight: '1.4' }}>
-              Google &amp; Apple popup sign-in supported. Cookies persist in your local KickTracker profile.
-              Opening the Kick window allows you to log in directly, verify CAPTCHAs, or switch accounts.
+            <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="kd-btn kd-btn-primary"
+                disabled={busy}
+                onClick={() => void handleStartBrowserLogin()}
+              >
+                Sign in via Opera GX / Chrome
+              </button>
+              <button
+                type="button"
+                className="kd-btn"
+                disabled={busy}
+                onClick={() => void handleOpenKickWindow()}
+              >
+                Open Kick Login Window
+              </button>
+              <button
+                type="button"
+                className="kd-btn kd-btn-danger"
+                disabled={busy}
+                onClick={() => void handleClearKickSession()}
+              >
+                Log Out / Clear Session
+              </button>
             </div>
           </div>
-          <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+
+          {status?.browserAuth?.phase === 'waiting' && (
+            <div
+              className="kd-row"
+              style={{
+                flexWrap: 'wrap',
+                gap: '8px',
+                padding: '8px 10px',
+                borderRadius: '8px',
+                background: 'rgba(245, 158, 11, 0.1)',
+                border: '1px solid rgba(245, 158, 11, 0.35)',
+                color: '#FDE68A',
+                fontSize: '12px',
+              }}
+            >
+              <span>
+                {status.browserAuth.message ?? 'Waiting for Kick login in Opera GX / Chrome...'}
+              </span>
+              <button
+                type="button"
+                className="kd-btn"
+                disabled={busy}
+                onClick={() => void handleCancelBrowserLogin()}
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+
+          {status?.browserAuth?.phase === 'connected' && (
+            <div
+              className="kd-alert kd-alert-success"
+              style={{ marginBottom: 0, padding: '8px 10px', fontSize: '12px' }}
+            >
+              {status.browserAuth.message ??
+                'Signed in via browser extension and saved Kick session securely.'}
+            </div>
+          )}
+
+          {(status?.browserAuth?.phase === 'expired' || status?.browserAuth?.phase === 'error') &&
+            status.browserAuth.message && (
+              <div className="kd-alert" style={{ marginBottom: 0, padding: '8px 10px' }}>
+                {status.browserAuth.message}
+              </div>
+            )}
+
+          <div
+            className="kd-row"
+            style={{
+              flexWrap: 'wrap',
+              gap: '8px',
+              borderTop: `1px solid ${KICK_THEME.border}`,
+              paddingTop: '8px',
+            }}
+          >
+            <div className="kd-muted" style={{ fontSize: '11px', flex: '1 1 300px' }}>
+              <strong>One-time setup:</strong> Open <code>opera://extensions</code> (or{' '}
+              <code>chrome://extensions</code>) → enable Developer mode →{' '}
+              <strong>Load unpacked</strong> (or click <strong>Reload</strong> if already installed)
+              and select the extension folder.
+            </div>
             <button
               type="button"
-              className="kd-btn kd-btn-primary"
+              className="kd-btn"
               disabled={busy}
-              onClick={() => void handleOpenKickWindow()}
+              onClick={() => void handleOpenExtensionFolder()}
             >
-              Open Kick Login Window
-            </button>
-            <button
-              type="button"
-              className="kd-btn kd-btn-danger"
-              disabled={busy}
-              onClick={() => void handleClearKickSession()}
-            >
-              Log Out / Clear Session
+              Open Extension Folder
             </button>
           </div>
         </div>
