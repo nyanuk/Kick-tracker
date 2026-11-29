@@ -181,6 +181,7 @@ function isKeeperConfig(value: unknown): value is KeeperConfig {
     isBoolean(value.ecoMode160p) &&
     isBoolean(value.tabMute) &&
     isBoolean(value.autoClaimEnabled) &&
+    (value.autoClaimCutoffHourLocal === undefined || isNullableNumber(value.autoClaimCutoffHourLocal)) &&
     isFiniteNumber(value.pollIntervalSeconds) &&
     isFiniteNumber(value.stallThresholdSeconds)
   );

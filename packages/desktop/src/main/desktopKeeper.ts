@@ -4,6 +4,7 @@ import {
   appendXpSample,
   buildRewardDedupeKey,
   computeStreakTimers,
+  isAutoClaimCutoffReached,
   importStateFromJson,
   parseDomProfileSnapshot,
   parseDomRewardsModalSnapshot,
@@ -1344,6 +1345,14 @@ export function createDesktopKeeperEngine(
               Number.isFinite(patch.stallThresholdSeconds)
                 ? Math.max(MIN_STALL_THRESHOLD_SECONDS, Math.floor(patch.stallThresholdSeconds))
                 : state.keeperConfig.stallThresholdSeconds;
+            const autoClaimCutoffHourLocal =
+              patch.autoClaimCutoffHourLocal === undefined
+                ? state.keeperConfig.autoClaimCutoffHourLocal
+                : patch.autoClaimCutoffHourLocal === null
+                  ? null
+                  : Number.isFinite(patch.autoClaimCutoffHourLocal)
+                    ? Math.max(0, Math.min(23, Math.floor(patch.autoClaimCutoffHourLocal)))
+                    : state.keeperConfig.autoClaimCutoffHourLocal;
 
             const nextConfig = {
               ...state.keeperConfig,
@@ -1352,6 +1361,7 @@ export function createDesktopKeeperEngine(
               fallbackChannels: nextFallbacks,
               pollIntervalSeconds,
               stallThresholdSeconds,
+              autoClaimCutoffHourLocal,
             };
 
             let nextChannelStats = state.channelStats;
@@ -1816,9 +1826,16 @@ export function createDesktopKeeperEngine(
           nowMs,
         ).nextState;
 
+        const cutoffReached = isAutoClaimCutoffReached(
+          nextState.keeperConfig.autoClaimCutoffHourLocal,
+          nextState.streakState.resetHourLocal,
+          nowMs,
+        );
+
         if (
           snapshot.claimButtonAvailable === true &&
           nextState.keeperConfig.autoClaimEnabled === true &&
+          cutoffReached &&
           nextState.keeperConfig.enabled === true &&
           nextState.keeperRuntime.playbackState !== 'auth_blocked'
         ) {

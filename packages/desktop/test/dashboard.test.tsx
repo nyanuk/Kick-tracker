@@ -613,6 +613,7 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(html).toContain('XP Stagnation Warning Threshold');
     expect(html).toContain('Disabled by default');
     expect(html).toContain('Enable Opt-In Auto-Claim (OFF)');
+    expect(html).toContain('Auto-Claim Cutoff Hour');
     expect(html).toContain('Cloudflare');
     expect(html).toContain('CAPTCHA');
     expect(html).toContain('Debug Payload Inspector');

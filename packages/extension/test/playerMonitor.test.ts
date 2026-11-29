@@ -438,6 +438,50 @@ describe('runAutoClaimAttempt', () => {
     expect(claimBtn.clickCount).toBe(1);
   });
 
+  it('claims multiple ready cases across carousel slides (e.g. Sunset Reward Case and Daily Reward)', async () => {
+    let currentSlide = 0;
+    const sunsetClaimBtn = new MockElement({
+      tagName: 'button',
+      attributes: { 'data-testid': 'claim-reward-button' },
+      textContent: 'Claim',
+    });
+    const dailyClaimBtn = new MockElement({
+      tagName: 'button',
+      attributes: { 'data-testid': 'claim-reward-button' },
+      textContent: 'Claim',
+    });
+    const nextArrowBtn = new MockElement({
+      tagName: 'button',
+      attributes: { 'aria-label': 'Next slide' },
+      textContent: '>',
+      onClick: () => {
+        currentSlide = 1;
+        rewardsDialog.children = [dailyClaimBtn, nextArrowBtn];
+      },
+    });
+
+    const rewardsDialog = new MockElement({
+      tagName: 'div',
+      attributes: { role: 'dialog', 'aria-modal': 'true' },
+      textContent: 'Claim Your Rewards',
+      children: [sunsetClaimBtn, nextArrowBtn],
+    });
+
+    const doc = createMockDocument({
+      url: 'https://kick.com/xqc',
+      title: 'xQc - Kick',
+      children: [rewardsDialog],
+    });
+
+    const res = await runAutoClaimAttempt(doc, 0);
+
+    expect(res).toEqual({ attempted: true });
+    expect(currentSlide).toBe(1);
+    expect(sunsetClaimBtn.clickCount).toBe(1);
+    expect(nextArrowBtn.clickCount).toBe(1);
+    expect(dailyClaimBtn.clickCount).toBe(1);
+  });
+
   it('does not click unrelated Open Chat buttons or disabled claim controls', async () => {
     const openChatBtn = new MockElement({ tagName: 'button', textContent: 'Open Chat' });
     const disabledClaimBtn = new MockElement({

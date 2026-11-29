@@ -94,6 +94,7 @@ export interface KeeperConfig {
   ecoMode160p: boolean;
   tabMute: boolean;
   autoClaimEnabled: boolean; // MUST default to false
+  autoClaimCutoffHourLocal: number | null; // e.g. 23 (11 PM local), null = claim anytime when ready
   pollIntervalSeconds: number; // default 60
   stallThresholdSeconds: number; // default 45
 }
@@ -200,6 +201,7 @@ export function createDefaultAppState(nowIso?: string): AppState {
       ecoMode160p: true,
       tabMute: true,
       autoClaimEnabled: false,
+      autoClaimCutoffHourLocal: null,
       pollIntervalSeconds: 60,
       stallThresholdSeconds: 45,
     },

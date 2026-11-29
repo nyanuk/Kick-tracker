@@ -549,6 +549,25 @@ function findRewardsPanelTrigger(doc: Document): Element | null {
   return null;
 }
 
+function findCarouselNextButtons(doc: Document): Element[] {
+  const buttons: Element[] = [];
+  for (const el of queryAll(doc, 'button, [role="button"]')) {
+    if (isElementDisabled(el)) continue;
+    const text = (el.textContent ?? '').trim();
+    const aria = (el.getAttribute('aria-label') ?? '').trim();
+    const testId = (el.getAttribute('data-testid') ?? '').trim();
+    if (
+      /\b(?:next|right|forward|next slide)\b/i.test(`${aria} ${testId}`) ||
+      text === '>' ||
+      text === '›' ||
+      text === '→'
+    ) {
+      buttons.push(el);
+    }
+  }
+  return buttons;
+}
+
 /**
  * Wait `delayMs`, verify no auth wall / CAPTCHA / unexpected dialog is present,
  * and click a clean ready reward claim control at most once.
@@ -580,14 +599,14 @@ export async function runAutoClaimAttempt(
       return { attempted: false, abortedReason: postReason };
     }
 
+    let totalClaimed = 0;
+
     let claimBtn = findEnabledClaimButton(doc);
     if (!claimBtn) {
       const trigger = findRewardsPanelTrigger(doc);
       if (trigger) {
         clickElement(trigger);
-        if (delayMs > 0) {
-          await sleep(300, signal);
-        }
+        await sleep(300, signal);
         if (signal?.aborted) {
           return { attempted: false, abortedReason: 'monitor_stopped' };
         }
@@ -599,17 +618,42 @@ export async function runAutoClaimAttempt(
       }
     }
 
-    if (!claimBtn) {
-      return { attempted: false, abortedReason: 'claim_button_not_found' };
+    if (claimBtn) {
+      const finalReason = detectAutoClaimAbortReason(doc);
+      if (finalReason) {
+        return { attempted: false, abortedReason: finalReason };
+      }
+      clickElement(claimBtn);
+      totalClaimed += 1;
+      await sleep(350, signal);
     }
 
-    const finalReason = detectAutoClaimAbortReason(doc);
-    if (finalReason) {
-      return { attempted: false, abortedReason: finalReason };
+    // Check remaining carousel slides for additional ready cases (e.g. Sunset Reward Case & Daily Reward)
+    const nextButtons = findCarouselNextButtons(doc);
+    for (const nextBtn of nextButtons.slice(0, 3)) {
+      if (signal?.aborted) break;
+      const abortCheck = detectAutoClaimAbortReason(doc);
+      if (abortCheck) break;
+
+      clickElement(nextBtn);
+      await sleep(300, signal);
+      if (signal?.aborted) break;
+
+      const nextClaimBtn = findEnabledClaimButton(doc);
+      if (nextClaimBtn) {
+        const slideAbortReason = detectAutoClaimAbortReason(doc);
+        if (slideAbortReason) break;
+        clickElement(nextClaimBtn);
+        totalClaimed += 1;
+        await sleep(350, signal);
+      }
     }
 
-    clickElement(claimBtn);
-    return { attempted: true };
+    if (totalClaimed > 0) {
+      return { attempted: true };
+    }
+
+    return { attempted: false, abortedReason: 'claim_button_not_found' };
   } catch {
     return { attempted: false, abortedReason: 'auto_claim_dom_error' };
   }

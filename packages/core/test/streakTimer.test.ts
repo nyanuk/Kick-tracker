@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeStreakTimers, type StreakState } from '../src/index.js';
+import { computeStreakTimers, isAutoClaimCutoffReached, type StreakState } from '../src/index.js';
 
 function makeStreak(overrides: Partial<StreakState> = {}): StreakState {
   return {
@@ -156,5 +156,39 @@ describe('computeStreakTimers', () => {
     expect(snap.cycleKey).toBe('2026-11-28');
     expect(snap.watchCaseMinutesInCycle).toBe(0);
     expect(snap.watchCaseReady).toBe(false);
+  });
+});
+
+describe('isAutoClaimCutoffReached', () => {
+  it('returns true when cutoffHourLocal is null or undefined', () => {
+    expect(isAutoClaimCutoffReached(null, 1, Date.now())).toBe(true);
+    expect(isAutoClaimCutoffReached(undefined, 1, Date.now())).toBe(true);
+  });
+
+  it('respects overnight cutoff window (e.g. cutoff 23, reset 1)', () => {
+    // Construct local dates for testing
+    const d14 = new Date(2026, 10, 28, 14, 0, 0); // 2:00 PM local
+    const d22 = new Date(2026, 10, 28, 22, 59, 0); // 10:59 PM local
+    const d23 = new Date(2026, 10, 28, 23, 0, 0); // 11:00 PM local (cutoff reached)
+    const d00 = new Date(2026, 10, 29, 0, 30, 0); // 12:30 AM local (still in cutoff window before 1am reset)
+    const d01 = new Date(2026, 10, 29, 1, 0, 0); // 1:00 AM local (reset hour reached)
+
+    expect(isAutoClaimCutoffReached(23, 1, d14.getTime())).toBe(false);
+    expect(isAutoClaimCutoffReached(23, 1, d22.getTime())).toBe(false);
+    expect(isAutoClaimCutoffReached(23, 1, d23.getTime())).toBe(true);
+    expect(isAutoClaimCutoffReached(23, 1, d00.getTime())).toBe(true);
+    expect(isAutoClaimCutoffReached(23, 1, d01.getTime())).toBe(false);
+  });
+
+  it('handles same-day cutoff window (e.g. cutoff 20, reset 23)', () => {
+    const d18 = new Date(2026, 10, 28, 18, 0, 0); // 6:00 PM
+    const d20 = new Date(2026, 10, 28, 20, 0, 0); // 8:00 PM (cutoff)
+    const d22 = new Date(2026, 10, 28, 22, 30, 0); // 10:30 PM
+    const d23 = new Date(2026, 10, 28, 23, 0, 0); // 11:00 PM (reset)
+
+    expect(isAutoClaimCutoffReached(20, 23, d18.getTime())).toBe(false);
+    expect(isAutoClaimCutoffReached(20, 23, d20.getTime())).toBe(true);
+    expect(isAutoClaimCutoffReached(20, 23, d22.getTime())).toBe(true);
+    expect(isAutoClaimCutoffReached(20, 23, d23.getTime())).toBe(false);
   });
 });

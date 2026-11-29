@@ -4,6 +4,7 @@ import {
   appendXpSample,
   buildRewardDedupeKey,
   computeStreakTimers,
+  isAutoClaimCutoffReached,
   importStateFromJson,
   parseDomProfileSnapshot,
   parseDomRewardsModalSnapshot,
@@ -1382,9 +1383,16 @@ export async function applyRuntimeMessage(
         senderTabId !== null &&
         senderTabId === nextState.keeperRuntime.keeperTabId;
 
+      const cutoffReached = isAutoClaimCutoffReached(
+        nextState.keeperConfig.autoClaimCutoffHourLocal,
+        nextState.streakState.resetHourLocal,
+        nowMs,
+      );
+
       if (
         msg.snapshot.claimButtonAvailable === true &&
         nextState.keeperConfig.autoClaimEnabled === true &&
+        cutoffReached &&
         isKeeperTab &&
         nextState.keeperRuntime.playbackState !== 'auth_blocked'
       ) {

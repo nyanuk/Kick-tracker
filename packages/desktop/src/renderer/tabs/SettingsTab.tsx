@@ -84,6 +84,11 @@ export function SettingsTab({
   const [stagnationDraft, setStagnationDraft] = useState<string>(
     String(desktopConfig.xpStagnationThresholdMinutes),
   );
+  const [cutoffHourDraft, setCutoffHourDraft] = useState<string>(
+    state.keeperConfig.autoClaimCutoffHourLocal !== null
+      ? String(state.keeperConfig.autoClaimCutoffHourLocal)
+      : '',
+  );
   const [cookieDraft, setCookieDraft] = useState<string>('');
   const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
   const [syncFeedback, setSyncFeedback] = useState<{
@@ -104,6 +109,14 @@ export function SettingsTab({
   useEffect(() => {
     setStagnationDraft(String(desktopConfig.xpStagnationThresholdMinutes));
   }, [desktopConfig.xpStagnationThresholdMinutes]);
+
+  useEffect(() => {
+    setCutoffHourDraft(
+      state.keeperConfig.autoClaimCutoffHourLocal !== null
+        ? String(state.keeperConfig.autoClaimCutoffHourLocal)
+        : '',
+    );
+  }, [state.keeperConfig.autoClaimCutoffHourLocal]);
 
   const debugCapturesNewestFirst = useMemo(
     () => state.debugCaptures.slice().reverse(),
@@ -178,6 +191,18 @@ export function SettingsTab({
     setSettingsError(null);
     const res = await onUpdateKeeperConfig({ autoClaimEnabled: checked });
     if (!res.ok) setSettingsError(res.error);
+  };
+
+  const handleCutoffHourChange = async (val: string): Promise<void> => {
+    setCutoffHourDraft(val);
+    if (!val.trim()) {
+      await onUpdateKeeperConfig({ autoClaimCutoffHourLocal: null });
+      return;
+    }
+    const parsed = parseInt(val, 10);
+    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 23) {
+      await onUpdateKeeperConfig({ autoClaimCutoffHourLocal: parsed });
+    }
   };
 
   const handleDebugCaptureToggle = async (checked: boolean): Promise<void> => {
@@ -557,6 +582,36 @@ export function SettingsTab({
               onChange={(e) => void handleAutoClaimToggle(e.target.checked)}
             />
           </label>
+
+          <div className="kd-stack" style={{ gap: '6px', marginBottom: '16px', padding: '10px 12px', background: '#0B0E0F', borderRadius: '8px', border: `1px solid ${KICK_THEME.border}` }}>
+            <label className="kd-field">
+              <span style={{ fontWeight: 600 }}>Auto-Claim Cutoff Hour (0–23 Local, e.g. 23 = 11:00 PM)</span>
+              <p className="kd-muted kd-subtext" style={{ margin: '2px 0 6px' }}>
+                When set to 23 (11:00 PM), Auto-Claim stays dormant during the day so you can claim cases manually, and automatically claims ready cases (Sunset &amp; Daily) if unclaimed by 11:00 PM. Leave empty to claim anytime.
+              </p>
+              <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+                <input
+                  type="number"
+                  min={0}
+                  max={23}
+                  step={1}
+                  className="kd-input kd-mono"
+                  style={{ maxWidth: '140px' }}
+                  placeholder="23 (11:00 PM)"
+                  value={cutoffHourDraft}
+                  onChange={(e) => void handleCutoffHourChange(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="kd-btn"
+                  style={{ fontSize: '11px', padding: '6px 10px' }}
+                  onClick={() => void handleCutoffHourChange(cutoffHourDraft === '23' ? '' : '23')}
+                >
+                  {cutoffHourDraft === '23' ? 'Clear (Claim Anytime)' : 'Default: 11 PM (23:00)'}
+                </button>
+              </div>
+            </label>
+          </div>
 
           <div style={{ borderTop: `1px solid ${KICK_THEME.border}`, paddingTop: '12px' }}>
             <h3 className="kd-section-title" style={{ fontSize: '14px', marginBottom: '6px' }}>

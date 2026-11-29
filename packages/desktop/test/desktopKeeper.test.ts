@@ -1169,6 +1169,38 @@ describe('desktopKeeperEngine', () => {
     expect(mock.muteHistory[mock.muteHistory.length - 1]).toBe(true);
   });
 
+  it('respects autoClaimCutoffHourLocal by holding auto-claim before cutoff time and firing at or after cutoff', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const mock = createMockActions();
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+
+    // Enable keeper and set auto-claim with 11 PM (23:00) cutoff
+    await engine.dispatchAction({
+      type: 'KEEPER_UPDATE_CONFIG',
+      patch: { enabled: true, autoClaimEnabled: true, autoClaimCutoffHourLocal: 23 },
+    });
+
+    // 1. Current local time is 14:00 (2 PM) -> before cutoff -> does NOT trigger auto-claim
+    const tAfternoon = new Date(2026, 10, 28, 14, 0, 0).getTime();
+    await engine.handleDomRewards(
+      { caseTitle: 'Sunset Reward Case', claimButtonAvailable: true },
+      new Date(tAfternoon).toISOString(),
+      tAfternoon,
+    );
+    expect(mock.sentCommands.filter((c) => c.type === 'TRIGGER_AUTO_CLAIM')).toHaveLength(0);
+
+    // 2. Current local time is 23:05 (11:05 PM) -> at/after cutoff -> DOES trigger auto-claim
+    const tNight = new Date(2026, 10, 28, 23, 5, 0).getTime();
+    const afterNight = await engine.handleDomRewards(
+      { caseTitle: 'Sunset Reward Case', claimButtonAvailable: true },
+      new Date(tNight).toISOString(),
+      tNight,
+    );
+    expect(mock.sentCommands.filter((c) => c.type === 'TRIGGER_AUTO_CLAIM')).toHaveLength(1);
+    expect(afterNight.appState.keeperRuntime.lastAutoClaimAttemptCycleKey).toBeTruthy();
+  });
+
   it('recovers gracefully from corrupt notifications.json and clears xpStagnationWarning when DOM % advances', async () => {
     const dir = await makeTempDir();
     await fs.writeFile(path.join(dir, 'notifications.json'), '{broken json!', 'utf8');

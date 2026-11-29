@@ -69,6 +69,7 @@ export {
 
 export {
   computeStreakTimers,
+  isAutoClaimCutoffReached,
   type StreakTimerSnapshot,
 } from './rewards/streakTimer.js';
 

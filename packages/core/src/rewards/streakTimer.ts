@@ -106,3 +106,31 @@ export function computeStreakTimers(
     watchCaseReady,
   };
 }
+
+/**
+ * Determine whether the auto-claim cutoff hour has been reached for the active cycle.
+ * - If cutoffHourLocal is null or undefined: always returns true (no cutoff restriction).
+ * - If cutoffHourLocal equals resetHourLocal: returns true.
+ * - If cutoffHourLocal < resetHourLocal (same-day window, e.g. 20:00 to 23:00):
+ *     returns true when localHour >= cutoffHourLocal and localHour < resetHourLocal.
+ * - If cutoffHourLocal > resetHourLocal (overnight window, e.g. 23:00 to 01:00):
+ *     returns true when localHour >= cutoffHourLocal or localHour < resetHourLocal.
+ */
+export function isAutoClaimCutoffReached(
+  cutoffHourLocal: number | null | undefined,
+  resetHourLocal: number,
+  nowMs: number,
+): boolean {
+  if (cutoffHourLocal === null || cutoffHourLocal === undefined) {
+    return true;
+  }
+  const localHour = new Date(nowMs).getHours();
+  if (cutoffHourLocal === resetHourLocal) {
+    return true;
+  }
+  if (cutoffHourLocal < resetHourLocal) {
+    return localHour >= cutoffHourLocal && localHour < resetHourLocal;
+  }
+  // Overnight window wrapping midnight: [cutoffHourLocal, 24) U [0, resetHourLocal)
+  return localHour >= cutoffHourLocal || localHour < resetHourLocal;
+}
