@@ -73,6 +73,20 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
+function resolveAppIconPath(): string {
+  const candidates = [
+    path.resolve(__dirname, '../../resources/icon.png'),
+    path.join(process.resourcesPath ?? '', 'icon.png'),
+    path.join(process.resourcesPath ?? '', 'resources', 'icon.png'),
+  ];
+  for (const candidate of candidates) {
+    if (candidate && existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return resolveTrayIconPath();
+}
+
 function resolveTrayIconPath(): string {
   const candidates = [
     path.resolve(__dirname, '../../resources/tray-icon.png'),
@@ -172,6 +186,7 @@ if (!gotSingleInstanceLock) {
     const dashboardPreloadPath = path.resolve(__dirname, '../preload/dashboardPreload.cjs');
     const rendererHtmlPath = path.resolve(__dirname, '../renderer/index.html');
     const trayIconPath = resolveTrayIconPath();
+    const appIconPath = resolveAppIconPath();
 
     let engineRef: ReturnType<typeof createDesktopKeeperEngine> | null = null;
     let trayRef: ReturnType<typeof createTrayController> | null = null;
@@ -311,7 +326,7 @@ if (!gotSingleInstanceLock) {
         minHeight: 620,
         title: 'Kick Tracker',
         backgroundColor: '#0B0E0F',
-        icon: trayIconPath,
+        icon: appIconPath,
         autoHideMenuBar: true,
         webPreferences: {
           contextIsolation: true,

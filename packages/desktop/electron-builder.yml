@@ -13,8 +13,8 @@ extraResources:
 win:
   target:
     - nsis
-  icon: resources/tray-icon.png
-  signAndEditExecutable: false
+  icon: resources/icon.ico
+  signExecutable: false
 nsis:
   oneClick: false
   perMachine: false
@@ -23,3 +23,5 @@ nsis:
   createStartMenuShortcut: true
   shortcutName: Kick Tracker
   artifactName: Kick-Tracker-Setup.exe
+  installerIcon: resources/icon.ico
+  uninstallerIcon: resources/icon.ico
