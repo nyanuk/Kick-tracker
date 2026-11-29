@@ -32,6 +32,7 @@ import {
   type DesktopRendererAction,
   type DesktopRuntimeStatus,
   type DesktopStateSnapshot,
+  type SavedCookieSummary,
 } from '../shared/ipc.js';
 import type { DesktopFileStore } from './fileStore.js';
 import type { DesktopNotifier } from './notifier.js';
@@ -58,9 +59,11 @@ export interface DesktopKeeperActions {
   setWorkerMuted(muted: boolean): Promise<void>;
   sendWorkerCommand(command: DesktopWorkerCommand): Promise<void>;
   notify(key: string, title: string, message: string): Promise<void>;
-  setKickWindowVisible?(visible: boolean): Promise<void>;
+  setKickWindowVisible?(visible: boolean): Promise<{ loadError?: string } | void>;
   clearSessionStorage?(): Promise<void>;
-  importKickCookie?(rawCookie: string): Promise<void>;
+  importKickCookie?(rawCookie: string): Promise<{ loadError?: string } | void>;
+  restoreSavedCookies?(): Promise<SavedCookieSummary>;
+  getSavedCookieSummary?(): Promise<SavedCookieSummary>;
   getWorkerMemoryMb?(): Promise<number | null>;
   syncKeeperConfig?(keeperConfig: Pick<AppState['keeperConfig'], 'enabled' | 'ecoMode160p'>): void;
 }
@@ -119,6 +122,7 @@ export interface DesktopKeeperEngine {
   checkWatchdog(nowMs?: number): Promise<DesktopStateSnapshot>;
   reconcileStartup(nowMs?: number): Promise<DesktopStateSnapshot>;
   setKickWindowVisible(visible: boolean, nowMs?: number): Promise<DesktopStateSnapshot>;
+  updateSavedCookieSummary(summary: SavedCookieSummary): Promise<DesktopStateSnapshot>;
   getRuntimeStatus(): DesktopRuntimeStatus;
 }
 
@@ -500,7 +504,19 @@ export function createDesktopKeeperEngine(
     return {
       ...runtimeStatus,
       liveChannels: { ...runtimeStatus.liveChannels },
+      savedCookieNames: [...runtimeStatus.savedCookieNames],
     };
+  }
+
+  function applyCookieSummary(summary: SavedCookieSummary | null | undefined): void {
+    if (!summary) return;
+    runtimeStatus.hasSavedSessionCookie = Boolean(summary.hasSavedSessionCookie);
+    runtimeStatus.savedCookieCount = Number.isFinite(summary.savedCookieCount)
+      ? summary.savedCookieCount
+      : 0;
+    runtimeStatus.savedCookieNames = Array.isArray(summary.savedCookieNames)
+      ? [...summary.savedCookieNames]
+      : [];
   }
 
   function buildSnapshot(appState: AppState, desktopConfig: DesktopConfig): DesktopStateSnapshot {
@@ -1589,8 +1605,23 @@ export function createDesktopKeeperEngine(
           case 'TOGGLE_KICK_WINDOW': {
             const nextVisible = action.visible ?? !runtimeStatus.isKickWindowVisible;
             runtimeStatus.isKickWindowVisible = nextVisible;
-            await actions.setKickWindowVisible?.(nextVisible);
+            let loadError: string | undefined;
+            try {
+              const res = await actions.setKickWindowVisible?.(nextVisible);
+              if (res && typeof res === 'object' && 'loadError' in res && res.loadError) {
+                loadError = res.loadError;
+              }
+            } catch (err) {
+              loadError = err instanceof Error ? err.message : String(err);
+            }
             await actions.setWorkerMuted(computeWorkerMuted());
+            if (loadError) {
+              return {
+                ok: false,
+                error: `Kick window opened, but loading Kick failed (${loadError}). Try reloading or check your connection.`,
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
             return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
           }
 
@@ -1604,6 +1635,11 @@ export function createDesktopKeeperEngine(
             resetWatchdogTrackers();
             clearStagnationState(null);
             await actions.clearSessionStorage?.();
+            applyCookieSummary({
+              hasSavedSessionCookie: false,
+              savedCookieCount: 0,
+              savedCookieNames: [],
+            });
             const nextState: AppState = {
               ...state,
               profileProgress: null,
@@ -1627,7 +1663,28 @@ export function createDesktopKeeperEngine(
                 snapshot: buildSnapshot(state, desktopConfig),
               };
             }
-            await actions.importKickCookie?.(trimmed);
+            let loadError: string | undefined;
+            try {
+              const res = await actions.importKickCookie?.(trimmed);
+              if (res && typeof res === 'object' && 'loadError' in res && res.loadError) {
+                loadError = res.loadError;
+              }
+            } catch (err) {
+              loadError = err instanceof Error ? err.message : String(err);
+            }
+            const refreshedSummary = await actions.getSavedCookieSummary?.();
+            applyCookieSummary(refreshedSummary);
+
+            if (loadError) {
+              const savedFlag = runtimeStatus.hasSavedSessionCookie || runtimeStatus.savedCookieCount > 0;
+              return {
+                ok: false,
+                error: savedFlag
+                  ? `Session cookie saved and remembered, but Kick page load failed (${loadError}). Click "Show Kick Window" to retry.`
+                  : `Failed to import cookie (${loadError}).`,
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
             return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
           }
         }
@@ -2054,6 +2111,8 @@ export function createDesktopKeeperEngine(
         clearStagnationState(buildXpMarker(state.profileProgress));
 
         await actions.setWorkerMuted(true);
+        const cookieSummary = await actions.restoreSavedCookies?.();
+        applyCookieSummary(cookieSummary);
         await refreshWorkerMemoryMb();
 
         const nextState = clearEphemeralRuntimeState(state);
@@ -2074,9 +2133,24 @@ export function createDesktopKeeperEngine(
           store.loadDesktopConfig(),
         ]);
         runtimeStatus.isKickWindowVisible = visible;
-        await actions.setKickWindowVisible?.(visible);
+        try {
+          await actions.setKickWindowVisible?.(visible);
+        } catch {
+          // Non-fatal navigation error already handled cleanly
+        }
         await actions.setWorkerMuted(computeWorkerMuted());
         await evaluateXpStagnation(state, desktopConfig, nowMs);
+        return buildSnapshot(state, desktopConfig);
+      });
+    },
+
+    updateSavedCookieSummary(summary: SavedCookieSummary): Promise<DesktopStateSnapshot> {
+      return enqueue(async () => {
+        const [state, desktopConfig] = await Promise.all([
+          store.loadAppState(),
+          store.loadDesktopConfig(),
+        ]);
+        applyCookieSummary(summary);
         return buildSnapshot(state, desktopConfig);
       });
     },

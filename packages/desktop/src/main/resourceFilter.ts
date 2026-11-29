@@ -42,6 +42,7 @@ export interface ResourceFilterSession {
   getUserAgent?: () => string;
   setUserAgent?: (userAgent: string) => void;
   clearStorageData?: () => Promise<void>;
+  clearCache?: () => Promise<void>;
   cookies?: {
     set: (details: {
       url: string;
@@ -51,8 +52,27 @@ export interface ResourceFilterSession {
       path?: string;
       secure?: boolean;
       httpOnly?: boolean;
+      sameSite?: 'unspecified' | 'no_restriction' | 'lax' | 'strict';
       expirationDate?: number;
     }) => Promise<void>;
+    get?: (filter: {
+      url?: string;
+      domain?: string;
+      name?: string;
+    }) => Promise<
+      Array<{
+        name: string;
+        value: string;
+        domain?: string;
+        path?: string;
+        secure?: boolean;
+        httpOnly?: boolean;
+        sameSite?: string;
+        expirationDate?: number;
+      }>
+    >;
+    flushStore?: () => Promise<void>;
+    on?: (event: 'changed', listener: (...args: any[]) => void) => void;
   };
 }
 

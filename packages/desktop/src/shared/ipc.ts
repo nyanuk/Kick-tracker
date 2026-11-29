@@ -7,12 +7,21 @@ import type {
 } from '@kick-tracker/core';
 import type { DesktopConfig } from './desktopConfig.js';
 
+export interface SavedCookieSummary {
+  hasSavedSessionCookie: boolean;
+  savedCookieCount: number;
+  savedCookieNames: string[];
+}
+
 export interface DesktopRuntimeStatus {
   isKickWindowVisible: boolean;
   isPreviewUnmuted: boolean;
   xpStagnationWarning: boolean;
   workerMemoryMb: number | null;
   liveChannels: Record<string, ChannelLiveInfo>;
+  hasSavedSessionCookie: boolean;
+  savedCookieCount: number;
+  savedCookieNames: string[];
 }
 
 export interface DesktopStateSnapshot {
@@ -84,5 +93,8 @@ export function createDefaultRuntimeStatus(): DesktopRuntimeStatus {
     xpStagnationWarning: false,
     workerMemoryMb: null,
     liveChannels: {},
+    hasSavedSessionCookie: false,
+    savedCookieCount: 0,
+    savedCookieNames: [],
   };
 }

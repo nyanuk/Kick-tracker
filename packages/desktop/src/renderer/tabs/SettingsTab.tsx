@@ -309,7 +309,7 @@ export function SettingsTab({
         setCookieDraft('');
         setSyncFeedback({
           tone: 'success',
-          message: 'Cookie imported successfully! Kick worker reloaded with your session.',
+          message: 'Cookie imported and saved securely! Kick Tracker will remember your session across restarts.',
         });
       }
     } finally {
@@ -364,6 +364,17 @@ export function SettingsTab({
                 }}
               >
                 Auth Needed / Blocked
+              </span>
+            ) : status?.hasSavedSessionCookie ? (
+              <span
+                className="kd-badge"
+                style={{
+                  color: KICK_THEME.accent,
+                  borderColor: 'rgba(83, 252, 24, 0.4)',
+                  background: 'rgba(83, 252, 24, 0.1)',
+                }}
+              >
+                Session Saved
               </span>
             ) : (
               <span
@@ -429,6 +440,25 @@ export function SettingsTab({
               If Google OAuth or Passkey is blocked, paste your <code>kick_session</code> cookie or full Cookie header from Opera GX to authenticate instantly.
             </p>
           </div>
+          {status?.hasSavedSessionCookie && (
+            <div
+              className="kd-alert"
+              style={{
+                background: 'rgba(83, 252, 24, 0.08)',
+                borderColor: 'rgba(83, 252, 24, 0.3)',
+                color: KICK_THEME.accent,
+                marginBottom: '8px',
+                fontSize: '12px',
+              }}
+            >
+              <strong>Remembered Session Active:</strong>{' '}
+              {(status.savedCookieNames ?? []).slice(0, 4).join(', ')}
+              {(status.savedCookieNames ?? []).length > 4
+                ? ` +${status.savedCookieNames.length - 4} more`
+                : ''}{' '}
+              — Saved securely on this PC and restored automatically on startup. Only paste a new cookie if your Kick session expires.
+            </div>
+          )}
           <div className="kd-stack" style={{ gap: '8px' }}>
             <textarea
               className="kd-input kd-mono"

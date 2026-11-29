@@ -464,6 +464,127 @@ describe('createKickWorkerManager', () => {
     };
   }
 
+  function createSessionAndVaultHarness() {
+    const base = createFakeWindowHarness();
+    const storedCookies: Array<{
+      name: string;
+      value: string;
+      domain?: string;
+      path?: string;
+      secure?: boolean;
+      httpOnly?: boolean;
+      sameSite?: string;
+      expirationDate?: number;
+    }> = [];
+    let flushStoreCount = 0;
+    let clearCacheCount = 0;
+    let clearStorageDataCount = 0;
+    let cookieChangeListeners: Array<(...args: any[]) => void> = [];
+    const loadResultsQueue: Array<Error | 'ok'> = [];
+
+    const sessionWithCookies: ResourceFilterSession = {
+      ...base.getSession(),
+      clearCache: async () => {
+        clearCacheCount += 1;
+      },
+      clearStorageData: async () => {
+        clearStorageDataCount += 1;
+        storedCookies.length = 0;
+      },
+      cookies: {
+        set: async (details) => {
+          const idx = storedCookies.findIndex((c) => c.name === details.name);
+          const entry = {
+            name: details.name,
+            value: details.value,
+            domain: details.domain,
+            path: details.path,
+            secure: details.secure,
+            httpOnly: details.httpOnly,
+            sameSite: details.sameSite,
+            expirationDate: details.expirationDate,
+          };
+          if (idx >= 0) storedCookies[idx] = entry;
+          else storedCookies.push(entry);
+        },
+        get: async () => storedCookies.map((c) => ({ ...c })),
+        flushStore: async () => {
+          flushStoreCount += 1;
+        },
+        on: (event, listener) => {
+          if (event === 'changed') {
+            cookieChangeListeners.push(listener);
+          }
+        },
+      },
+    };
+
+    const createWindowWithFailureSupport = (opts: BrowserWindowConstructorOptions) => {
+      const win = base.createWindow(opts);
+      const origLoadUrl = win.loadURL.bind(win);
+      win.loadURL = async (url: string) => {
+        const next = loadResultsQueue.shift();
+        if (next instanceof Error) {
+          throw next;
+        }
+        return origLoadUrl(url);
+      };
+      return win;
+    };
+
+    let vaultCookies: Array<{
+      name: string;
+      value: string;
+      domain?: string;
+      path?: string;
+      secure?: boolean;
+      httpOnly?: boolean;
+      sameSite?: 'unspecified' | 'no_restriction' | 'lax' | 'strict';
+      expirationDate?: number;
+    }> = [];
+    let vaultClearCount = 0;
+
+    const cookieVault = {
+      getVaultPath: () => 'memory://kick-cookies.vault',
+      load: async () => vaultCookies.map((c) => ({ ...c })),
+      save: async (cookies: typeof vaultCookies) => {
+        vaultCookies = cookies.map((c) => ({ ...c }));
+        return true;
+      },
+      upsert: async (cookies: typeof vaultCookies) => {
+        const map = new Map(vaultCookies.map((c) => [c.name, c]));
+        for (const c of cookies) {
+          if (c.name && c.value.trim()) {
+            map.set(c.name, { ...c });
+          }
+        }
+        vaultCookies = Array.from(map.values());
+        return true;
+      },
+      clear: async () => {
+        vaultClearCount += 1;
+        vaultCookies = [];
+      },
+    };
+
+    return {
+      ...base,
+      createWindow: createWindowWithFailureSupport,
+      getSession: () => sessionWithCookies,
+      storedCookies,
+      getFlushStoreCount: () => flushStoreCount,
+      getClearCacheCount: () => clearCacheCount,
+      getClearStorageDataCount: () => clearStorageDataCount,
+      queueLoadResult: (res: Error | 'ok') => loadResultsQueue.push(res),
+      cookieVault,
+      setVaultCookies: (c: typeof vaultCookies) => {
+        vaultCookies = c.map((x) => ({ ...x }));
+      },
+      getVaultCookies: () => vaultCookies,
+      getVaultClearCount: () => vaultClearCount,
+    };
+  }
+
   it('loads https://kick.com/ when setKickWindowVisible(true) is called before any URL is loaded', async () => {
     const harness = createFakeWindowHarness();
     const manager = createKickWorkerManager({
@@ -769,6 +890,224 @@ describe('createKickWorkerManager', () => {
     it('returns empty array on blank input', () => {
       expect(parseKickCookieInput('')).toEqual([]);
       expect(parseKickCookieInput('   ;  ; ')).toEqual([]);
+    });
+
+    it('strips Cookie: prefix and surrounding quotes from header strings', () => {
+      const res = parseKickCookieInput(
+        'Cookie: kick_session="quoted_sess_val"; XSRF-TOKEN=xsrf_val\n',
+      );
+      expect(res).toEqual([
+        { name: 'kick_session', value: 'quoted_sess_val' },
+        { name: 'XSRF-TOKEN', value: 'xsrf_val' },
+      ]);
+    });
+
+    it('parses tab-separated DevTools cookie rows', () => {
+      const res = parseKickCookieInput(
+        'Name\tValue\tDomain\tPath\nkick_session\tdev_sess_val\t.kick.com\t/\ncf_clearance\tcf_val\t.kick.com\t/',
+      );
+      expect(res).toEqual([
+        { name: 'kick_session', value: 'dev_sess_val' },
+        { name: 'cf_clearance', value: 'cf_val' },
+      ]);
+    });
+  });
+
+  describe('cookie vault sync, flushStore, and resilient loadURL', () => {
+    it('importKickCookie sets cookies, calls flushStore, saves to cookieVault, and handles __Host- cookies without domain', async () => {
+      const harness = createSessionAndVaultHarness();
+      const onCookiesChanged = vi.fn();
+      const manager = createKickWorkerManager({
+        preloadPath: 'kickPreload.cjs',
+        initialConfig: createDefaultDesktopConfig(),
+        notify: async () => {},
+        isAppQuitting: () => false,
+        createWindow: harness.createWindow,
+        getSession: harness.getSession,
+        cookieVault: harness.cookieVault,
+        onCookiesChanged,
+        retryDelayMs: 0,
+      });
+
+      const res = await manager.actions.importKickCookie?.(
+        'kick_session=sess-abc; __Host-session_token=host-tok',
+      );
+
+      expect(res?.loadError).toBeUndefined();
+      expect(harness.getFlushStoreCount()).toBeGreaterThanOrEqual(1);
+      expect(harness.storedCookies).toHaveLength(2);
+      const hostCookie = harness.storedCookies.find((c) => c.name === '__Host-session_token');
+      expect(hostCookie?.domain).toBeUndefined();
+      expect(hostCookie?.path).toBe('/');
+      expect(hostCookie?.secure).toBe(true);
+
+      const vaultCookies = harness.getVaultCookies();
+      expect(vaultCookies.map((c) => c.name)).toEqual(['kick_session', '__Host-session_token']);
+      expect(onCookiesChanged).toHaveBeenCalledWith({
+        hasSavedSessionCookie: true,
+        savedCookieCount: 2,
+        savedCookieNames: ['kick_session', '__Host-session_token'],
+      });
+    });
+
+    it('restoreSavedCookies re-hydrates missing cookies from cookieVault into persist:kick and flushes', async () => {
+      const harness = createSessionAndVaultHarness();
+      harness.setVaultCookies([
+        {
+          name: 'kick_session',
+          value: 'restored-secret',
+          domain: '.kick.com',
+          path: '/',
+          secure: true,
+          httpOnly: true,
+        },
+        {
+          name: 'XSRF-TOKEN',
+          value: 'xsrf-secret',
+          domain: '.kick.com',
+          path: '/',
+          secure: true,
+        },
+      ]);
+
+      const manager = createKickWorkerManager({
+        preloadPath: 'kickPreload.cjs',
+        initialConfig: createDefaultDesktopConfig(),
+        notify: async () => {},
+        isAppQuitting: () => false,
+        createWindow: harness.createWindow,
+        getSession: harness.getSession,
+        cookieVault: harness.cookieVault,
+        retryDelayMs: 0,
+      });
+
+      const summary = await manager.actions.restoreSavedCookies?.();
+      expect(summary).toEqual({
+        hasSavedSessionCookie: true,
+        savedCookieCount: 2,
+        savedCookieNames: ['kick_session', 'XSRF-TOKEN'],
+      });
+      expect(harness.storedCookies).toHaveLength(2);
+      expect(harness.storedCookies.find((c) => c.name === 'kick_session')?.value).toBe(
+        'restored-secret',
+      );
+      expect(harness.getFlushStoreCount()).toBeGreaterThanOrEqual(1);
+    });
+
+    it('restoreSavedCookies mirrors existing partition cookies into an empty cookieVault', async () => {
+      const harness = createSessionAndVaultHarness();
+      await harness.getSession().cookies!.set({
+        url: 'https://kick.com',
+        name: 'kick_session',
+        value: 'already-in-partition',
+        domain: '.kick.com',
+        path: '/',
+        secure: true,
+        httpOnly: true,
+      });
+
+      const manager = createKickWorkerManager({
+        preloadPath: 'kickPreload.cjs',
+        initialConfig: createDefaultDesktopConfig(),
+        notify: async () => {},
+        isAppQuitting: () => false,
+        createWindow: harness.createWindow,
+        getSession: harness.getSession,
+        cookieVault: harness.cookieVault,
+        retryDelayMs: 0,
+      });
+
+      const summary = await manager.actions.restoreSavedCookies?.();
+      expect(summary?.hasSavedSessionCookie).toBe(true);
+      expect(harness.getVaultCookies().map((c) => c.name)).toContain('kick_session');
+    });
+
+    it('retries once after clearCache (never clearStorageData) on ERR_FAILED (-2) and handles persistent load failures without throwing', async () => {
+      const harness = createSessionAndVaultHarness();
+      const errFailed1 = Object.assign(new Error("ERR_FAILED (-2) loading 'https://kick.com/'"), {
+        code: 'ERR_FAILED',
+        errno: -2,
+      });
+      const errFailed2 = Object.assign(new Error("ERR_FAILED (-2) loading 'https://kick.com/'"), {
+        code: 'ERR_FAILED',
+        errno: -2,
+      });
+
+      const manager = createKickWorkerManager({
+        preloadPath: 'kickPreload.cjs',
+        initialConfig: createDefaultDesktopConfig(),
+        notify: async () => {},
+        isAppQuitting: () => false,
+        createWindow: harness.createWindow,
+        getSession: harness.getSession,
+        cookieVault: harness.cookieVault,
+        retryDelayMs: 0,
+      });
+
+      // 1. First load fails with ERR_FAILED (-2), retry succeeds
+      harness.queueLoadResult(errFailed1);
+      harness.queueLoadResult('ok');
+      const importRes = await manager.actions.importKickCookie?.('eyJpdiI6InRlc3QifQ==');
+      expect(importRes?.loadError).toBeUndefined();
+      expect(harness.getClearCacheCount()).toBe(1);
+      expect(harness.getClearStorageDataCount()).toBe(0);
+      expect(harness.getVaultCookies()).toHaveLength(1);
+
+      // 2. Both initial + retry fail with ERR_FAILED (-2) when showing window -> returns loadError instead of throwing
+      const freshHarness = createSessionAndVaultHarness();
+      const freshManager = createKickWorkerManager({
+        preloadPath: 'kickPreload.cjs',
+        initialConfig: createDefaultDesktopConfig(),
+        notify: async () => {},
+        isAppQuitting: () => false,
+        createWindow: freshHarness.createWindow,
+        getSession: freshHarness.getSession,
+        cookieVault: freshHarness.cookieVault,
+        retryDelayMs: 0,
+      });
+      freshHarness.queueLoadResult(errFailed1);
+      freshHarness.queueLoadResult(errFailed2);
+      const showRes = await freshManager.actions.setKickWindowVisible?.(true);
+      expect(showRes?.loadError).toContain('ERR_FAILED');
+      expect(freshHarness.createdWindows[0].showCount).toBe(1);
+
+      // 3. ERR_ABORTED (-3) is treated as benign redirect / non-error
+      const errAborted = Object.assign(new Error("ERR_ABORTED (-3) loading 'https://kick.com/'"), {
+        code: 'ERR_ABORTED',
+        errno: -3,
+      });
+      harness.queueLoadResult(errAborted);
+      const navRes = await manager.actions.importKickCookie?.('kick_session=after-abort');
+      expect(navRes?.loadError).toBeUndefined();
+    });
+
+    it('clearSessionStorage clears both session storage and cookieVault and resets saved cookie status', async () => {
+      const harness = createSessionAndVaultHarness();
+      const onCookiesChanged = vi.fn();
+      const manager = createKickWorkerManager({
+        preloadPath: 'kickPreload.cjs',
+        initialConfig: createDefaultDesktopConfig(),
+        notify: async () => {},
+        isAppQuitting: () => false,
+        createWindow: harness.createWindow,
+        getSession: harness.getSession,
+        cookieVault: harness.cookieVault,
+        onCookiesChanged,
+        retryDelayMs: 0,
+      });
+
+      await manager.actions.importKickCookie?.('kick_session=to-be-cleared');
+      expect(harness.getVaultCookies()).toHaveLength(1);
+
+      await manager.actions.clearSessionStorage?.();
+      expect(harness.getClearStorageDataCount()).toBe(1);
+      expect(harness.getVaultClearCount()).toBe(1);
+      expect(harness.getVaultCookies()).toEqual([]);
+      expect(onCookiesChanged).toHaveBeenLastCalledWith({
+        hasSavedSessionCookie: false,
+        savedCookieCount: 0,
+        savedCookieNames: [],
+      });
     });
   });
 });

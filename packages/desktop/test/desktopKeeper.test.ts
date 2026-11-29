@@ -1523,4 +1523,79 @@ describe('desktopKeeperEngine', () => {
     expect(validResult.ok).toBe(true);
     expect(mock.importedCookies).toEqual(['kick_session=opera_session_12345']);
   });
+
+  it('restores saved cookie summary on reconcileStartup and clears it on CLEAR_KICK_SESSION', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const mock = createMockActions();
+    mock.actions.restoreSavedCookies = vi.fn(async () => ({
+      hasSavedSessionCookie: true,
+      savedCookieCount: 2,
+      savedCookieNames: ['kick_session', 'XSRF-TOKEN'],
+    }));
+
+    const engine = createDesktopKeeperEngine({
+      store,
+      actions: mock.actions,
+    });
+
+    const startupSnap = await engine.reconcileStartup();
+    expect(mock.actions.restoreSavedCookies).toHaveBeenCalledTimes(1);
+    expect(startupSnap.status.hasSavedSessionCookie).toBe(true);
+    expect(startupSnap.status.savedCookieCount).toBe(2);
+    expect(startupSnap.status.savedCookieNames).toEqual(['kick_session', 'XSRF-TOKEN']);
+
+    const cleared = await engine.dispatchAction({ type: 'CLEAR_KICK_SESSION' });
+    expect(cleared.ok).toBe(true);
+    expect(cleared.snapshot.status.hasSavedSessionCookie).toBe(false);
+    expect(cleared.snapshot.status.savedCookieCount).toBe(0);
+    expect(cleared.snapshot.status.savedCookieNames).toEqual([]);
+  });
+
+  it('handles ERR_FAILED loadError cleanly on IMPORT_KICK_COOKIE and TOGGLE_KICK_WINDOW while preserving cookie and visibility state', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const mock = createMockActions();
+    mock.actions.importKickCookie = vi.fn(async () => ({
+      loadError: "ERR_FAILED (-2) loading 'https://kick.com/'",
+    }));
+    mock.actions.getSavedCookieSummary = vi.fn(async () => ({
+      hasSavedSessionCookie: true,
+      savedCookieCount: 1,
+      savedCookieNames: ['kick_session'],
+    }));
+    mock.actions.setKickWindowVisible = vi.fn(async () => ({
+      loadError: "ERR_FAILED (-2) loading 'https://kick.com/'",
+    }));
+
+    const engine = createDesktopKeeperEngine({
+      store,
+      actions: mock.actions,
+    });
+
+    const importRes = await engine.dispatchAction({
+      type: 'IMPORT_KICK_COOKIE',
+      cookieValue: 'kick_session=abc',
+    });
+    expect(importRes.ok).toBe(false);
+    expect(importRes.error).toContain('Session cookie saved and remembered');
+    expect(importRes.snapshot.status.hasSavedSessionCookie).toBe(true);
+    expect(importRes.snapshot.status.savedCookieNames).toEqual(['kick_session']);
+
+    const toggleRes = await engine.dispatchAction({
+      type: 'TOGGLE_KICK_WINDOW',
+      visible: true,
+    });
+    expect(toggleRes.ok).toBe(false);
+    expect(toggleRes.error).toContain('Kick window opened, but loading Kick failed');
+    expect(toggleRes.snapshot.status.isKickWindowVisible).toBe(true);
+
+    const updatedSnap = await engine.updateSavedCookieSummary({
+      hasSavedSessionCookie: true,
+      savedCookieCount: 2,
+      savedCookieNames: ['kick_session', 'cf_clearance'],
+    });
+    expect(updatedSnap.status.savedCookieCount).toBe(2);
+    expect(updatedSnap.status.savedCookieNames).toEqual(['kick_session', 'cf_clearance']);
+  });
 });

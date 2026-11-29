@@ -767,4 +767,34 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     );
     expect(priority2Html).toContain('Playing #2 trainwreckstv');
   });
+
+  it('renders Session Saved badge and Remembered Session Active notice in Settings when cookies are saved even before profile sync', () => {
+    const baseStatus = createDefaultRuntimeStatus();
+    const savedCookieSnapshot = createPopulatedSnapshot({
+      appState: {
+        ...createPopulatedAppState(),
+        profileProgress: null,
+      },
+      status: {
+        ...baseStatus,
+        hasSavedSessionCookie: true,
+        savedCookieCount: 2,
+        savedCookieNames: ['kick_session', 'XSRF-TOKEN'],
+      },
+    });
+
+    const settingsHtml = renderToStaticMarkup(
+      createElement(DashboardApp, {
+        initialSnapshot: savedCookieSnapshot,
+        initialTab: 'settings',
+        nowMsOverride: NOW_MS,
+      }),
+    );
+
+    expect(settingsHtml).toContain('Session Saved');
+    expect(settingsHtml).toContain('Remembered Session Active');
+    expect(settingsHtml).toContain('kick_session');
+    expect(settingsHtml).toContain('XSRF-TOKEN');
+    expect(settingsHtml).not.toContain('Not Logged In');
+  });
 });

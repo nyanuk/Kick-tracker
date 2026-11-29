@@ -7,6 +7,7 @@ import {
   dialog,
   ipcMain,
   Notification,
+  safeStorage,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
 } from 'electron';
@@ -34,6 +35,7 @@ import {
   type DesktopAutoClaimResult,
   type DesktopPlaybackHeartbeat,
 } from './desktopKeeper.js';
+import { createCookieVault } from './cookieVault.js';
 import { createFileStore } from './fileStore.js';
 import { createKickWorkerManager, fetchChannelLiveMap } from './kickWorker.js';
 import { createDesktopNotifier } from './notifier.js';
@@ -43,6 +45,7 @@ const POLL_INTERVAL_MS = 60_000;
 const WATCHDOG_INTERVAL_MS = 60_000;
 
 app.setName('KickTracker');
+app.commandLine.appendSwitch('disable-quic');
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.kicktracker.desktop');
 }
@@ -84,6 +87,7 @@ if (!gotSingleInstanceLock) {
   void app.whenReady().then(async () => {
     const dataDir = app.getPath('userData');
     const store = createFileStore(dataDir);
+    const cookieVault = createCookieVault(dataDir, safeStorage);
     const initialConfig = await store.loadDesktopConfig();
 
     const notifier = createDesktopNotifier(dataDir, (title, body) => {
@@ -110,6 +114,14 @@ if (!gotSingleInstanceLock) {
     const kickWorker = createKickWorkerManager({
       preloadPath: kickPreloadPath,
       initialConfig,
+      cookieVault,
+      onCookiesChanged: (summary) => {
+        if (!engineRef) return;
+        void engineRef
+          .updateSavedCookieSummary(summary)
+          .then((snap) => publishSnapshot(snap))
+          .catch(() => {});
+      },
       notify: async (key, title, message) => {
         await notifier.notifyOnce(key, title, message);
       },

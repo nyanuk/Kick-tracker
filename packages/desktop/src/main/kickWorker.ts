@@ -10,7 +10,9 @@ import {
   type ChannelLiveInfo,
 } from '@kick-tracker/core';
 import type { DesktopConfig } from '../shared/desktopConfig.js';
+import type { SavedCookieSummary } from '../shared/ipc.js';
 import { WORKER_IPC_CHANNELS } from '../shared/workerIpc.js';
+import type { KickCookieVault, PersistedKickCookie } from './cookieVault.js';
 import type { DesktopKeeperActions, DesktopWorkerCommand } from './desktopKeeper.js';
 import { installResourceFilter, type ResourceFilterSession } from './resourceFilter.js';
 
@@ -18,6 +20,8 @@ export const KICK_WORKER_PARTITION = 'persist:kick';
 const DEFAULT_KICK_URL = 'https://kick.com/';
 const CHANNEL_FETCH_TIMEOUT_MS = 8_000;
 const RELOAD_FINISH_TIMEOUT_MS = 10_000;
+const DEFAULT_LOAD_RETRY_DELAY_MS = 350;
+const COOKIE_CHANGE_DEBOUNCE_MS = 1_500;
 
 export interface WorkerWebContentsLike {
   setAudioMuted(muted: boolean): void;
@@ -119,35 +123,77 @@ export interface ParsedKickCookie {
   value: string;
 }
 
+function stripMatchingQuotes(value: string): string {
+  if (
+    value.length >= 2 &&
+    ((value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'")))
+  ) {
+    return value.slice(1, -1);
+  }
+  return value;
+}
+
+function isValidCookieName(name: string): boolean {
+  return name.length > 0 && !/[\s:;]/.test(name);
+}
+
 /**
  * Parses user-provided cookie input from Opera GX / Chrome.
- * Accepts either:
+ * Accepts:
  * - A raw token (e.g., 'eyJ...'), treated as kick_session.
- * - Single 'name=value' cookie.
+ * - Single 'name=value' cookie (with optional leading 'Cookie:' prefix).
  * - Semicolon-delimited Cookie header string (e.g. 'kick_session=abc; cf_clearance=xyz').
+ * - Tab-separated DevTools Application -> Cookies table rows.
  */
 export function parseKickCookieInput(rawInput: string): ParsedKickCookie[] {
-  const trimmed = rawInput.trim();
-  const cleanedOfPunctuation = trimmed.replace(/[\s;]/g, '');
+  const withoutHeader = rawInput
+    .replace(/\r\n?/g, '\n')
+    .trim()
+    .replace(/^cookie\s*:\s*/i, '')
+    .trim();
+  const cleanedOfPunctuation = withoutHeader.replace(/[\s;]/g, '');
   if (!cleanedOfPunctuation) {
     return [];
   }
 
+  // Handle tab-separated DevTools cookie table pastes (Name \t Value \t Domain ...)
+  if (withoutHeader.includes('\t')) {
+    const tsvPairs: ParsedKickCookie[] = [];
+    for (const line of withoutHeader.split('\n')) {
+      const trimmedLine = line.trim();
+      if (!trimmedLine) continue;
+      const cols = trimmedLine.split('\t');
+      if (cols.length < 2) continue;
+      const name = cols[0].trim();
+      const value = stripMatchingQuotes(cols[1].trim());
+      if (name.toLowerCase() === 'name' && value.toLowerCase() === 'value') {
+        continue;
+      }
+      if (isValidCookieName(name) && value) {
+        tsvPairs.push({ name, value });
+      }
+    }
+    if (tsvPairs.length > 0) {
+      return tsvPairs;
+    }
+  }
+
   // Check if it's formatted as one or more 'name=value' cookie assignments
   const hasCookieAssignment =
-    trimmed.includes(';') || /^[a-zA-Z0-9_.-]+\s*=\s*.+$/.test(trimmed);
+    withoutHeader.includes(';') || /^[a-zA-Z0-9_.-]+\s*=\s*.+$/.test(withoutHeader);
 
   if (hasCookieAssignment) {
     const pairs: ParsedKickCookie[] = [];
-    const segments = trimmed.split(';');
+    const segments = withoutHeader.split(';');
     for (const segment of segments) {
       const clean = segment.trim();
       if (!clean) continue;
       const eqIndex = clean.indexOf('=');
       if (eqIndex <= 0) continue;
       const name = clean.slice(0, eqIndex).trim();
-      const value = clean.slice(eqIndex + 1).trim();
-      if (name && value) {
+      const value = stripMatchingQuotes(clean.slice(eqIndex + 1).trim());
+      if (isValidCookieName(name) && value) {
         pairs.push({ name, value });
       }
     }
@@ -157,7 +203,49 @@ export function parseKickCookieInput(rawInput: string): ParsedKickCookie[] {
   }
 
   // Otherwise, user pasted a raw session token (e.g. base64 'eyJ...' or hash)
-  return [{ name: 'kick_session', value: trimmed }];
+  return [{ name: 'kick_session', value: stripMatchingQuotes(withoutHeader) }];
+}
+
+const SESSION_COOKIE_NAME_RE =
+  /^(?:kick_session|session_token|remember_web(?:_[a-z0-9]+)?|__Host-(?:kick_)?session(?:_token)?)$/i;
+
+/**
+ * Determine whether a cookie name represents an authenticated Kick session token.
+ */
+export function isSessionCookieName(name: string): boolean {
+  return SESSION_COOKIE_NAME_RE.test(name.trim());
+}
+
+/**
+ * Build a sanitized SavedCookieSummary containing only cookie names/counts (never values).
+ */
+export function summarizeCookies(
+  cookies: ReadonlyArray<{ name: string; value?: string }>,
+): SavedCookieSummary {
+  const uniqueNames: string[] = [];
+  const seen = new Set<string>();
+  for (const cookie of cookies) {
+    const name = typeof cookie?.name === 'string' ? cookie.name.trim() : '';
+    const hasValue = cookie?.value === undefined || String(cookie.value).trim().length > 0;
+    if (!name || !hasValue || seen.has(name)) {
+      continue;
+    }
+    seen.add(name);
+    uniqueNames.push(name);
+  }
+
+  uniqueNames.sort((a, b) => {
+    const aSession = isSessionCookieName(a) ? 0 : 1;
+    const bSession = isSessionCookieName(b) ? 0 : 1;
+    if (aSession !== bSession) return aSession - bSession;
+    return 0;
+  });
+
+  return {
+    hasSavedSessionCookie: uniqueNames.some((name) => isSessionCookieName(name)),
+    savedCookieCount: uniqueNames.length,
+    savedCookieNames: uniqueNames,
+  };
 }
 
 /**
@@ -218,6 +306,7 @@ export function buildKickWorkerWindowOptions(
       frame: true,
       width: 640,
       height: 360,
+      backgroundColor: '#0B0E0F',
       webPreferences: {
         ...baseWebPreferences,
         offscreen: false,
@@ -232,6 +321,7 @@ export function buildKickWorkerWindowOptions(
         skipTaskbar: true,
         width: 640,
         height: 360,
+        backgroundColor: '#0B0E0F',
         webPreferences: {
           ...baseWebPreferences,
           offscreen: true,
@@ -246,6 +336,7 @@ export function buildKickWorkerWindowOptions(
         width: 180,
         height: 110,
         alwaysOnTop: false,
+        backgroundColor: '#0B0E0F',
         webPreferences: baseWebPreferences,
       };
 
@@ -256,6 +347,7 @@ export function buildKickWorkerWindowOptions(
         skipTaskbar: true,
         width: 640,
         height: 360,
+        backgroundColor: '#0B0E0F',
         webPreferences: baseWebPreferences,
       };
   }
@@ -423,6 +515,9 @@ export interface KickWorkerManagerOptions {
   isAppQuitting: () => boolean;
   createWindow?: (options: BrowserWindowConstructorOptions) => WorkerManagedWindow;
   getSession?: () => ResourceFilterSession;
+  cookieVault?: KickCookieVault;
+  onCookiesChanged?: (summary: SavedCookieSummary) => void;
+  retryDelayMs?: number;
 }
 
 export interface KickWorkerManager {
@@ -478,10 +573,79 @@ function reloadAndWaitForFinish(win: WorkerManagedWindow): Promise<void> {
   });
 }
 
+function isAbortedNavigationError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') {
+    const str = String(err ?? '');
+    return str.includes('ERR_ABORTED') || str.includes('(-3)');
+  }
+  const code = (err as { code?: unknown }).code;
+  const errno = (err as { errno?: unknown }).errno;
+  const message = (err as { message?: unknown }).message;
+  if (code === 'ERR_ABORTED' || errno === -3) {
+    return true;
+  }
+  return (
+    typeof message === 'string' &&
+    (message.includes('ERR_ABORTED') || message.includes('(-3)'))
+  );
+}
+
+function formatErrorMessage(err: unknown): string {
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+  return String(err ?? 'Unknown navigation error');
+}
+
+function delayMs(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function toPersistedCookies(
+  rawCookies: ReadonlyArray<{
+    name: string;
+    value: string;
+    domain?: string;
+    path?: string;
+    secure?: boolean;
+    httpOnly?: boolean;
+    sameSite?: string;
+    expirationDate?: number;
+  }>,
+): PersistedKickCookie[] {
+  const out: PersistedKickCookie[] = [];
+  for (const c of rawCookies) {
+    const name = typeof c.name === 'string' ? c.name.trim() : '';
+    const value = typeof c.value === 'string' ? c.value.trim() : '';
+    if (!name || !value) continue;
+    const sameSite =
+      c.sameSite === 'unspecified' ||
+      c.sameSite === 'no_restriction' ||
+      c.sameSite === 'lax' ||
+      c.sameSite === 'strict'
+        ? c.sameSite
+        : undefined;
+    out.push({
+      name,
+      value,
+      ...(c.domain ? { domain: c.domain } : {}),
+      ...(c.path ? { path: c.path } : {}),
+      ...(typeof c.secure === 'boolean' ? { secure: c.secure } : {}),
+      ...(typeof c.httpOnly === 'boolean' ? { httpOnly: c.httpOnly } : {}),
+      ...(sameSite ? { sameSite } : {}),
+      ...(typeof c.expirationDate === 'number' && Number.isFinite(c.expirationDate)
+        ? { expirationDate: c.expirationDate }
+        : {}),
+    });
+  }
+  return out;
+}
+
 /**
  * Create the Electron Kick Worker window controller, wiring `persist:kick`
  * resource-saver filtering, navigation locking, offscreen 1fps paint handling,
- * and continuous background zero-audio enforcement.
+ * encrypted cookie vault mirroring, and continuous background zero-audio enforcement.
  */
 export function createKickWorkerManager(options: KickWorkerManagerOptions): KickWorkerManager {
   let config: DesktopConfig = options.initialConfig;
@@ -492,12 +656,137 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
   let workerWindow: WorkerManagedWindow | null = null;
   let filterInstalled = false;
   let currentUrl: string | null = null;
+  let lastLoadFailed = false;
+  let suppressingCookieMirror = false;
+  let cookieSyncTimer: ReturnType<typeof setTimeout> | null = null;
 
+  const retryDelay = options.retryDelayMs ?? DEFAULT_LOAD_RETRY_DELAY_MS;
   const createWindowImpl =
     options.createWindow ??
     ((opts: BrowserWindowConstructorOptions): WorkerManagedWindow => new BrowserWindow(opts));
   const getSessionImpl =
     options.getSession ?? ((): ResourceFilterSession => session.fromPartition(KICK_WORKER_PARTITION));
+
+  async function readPartitionKickCookies(
+    kickSession: ResourceFilterSession,
+  ): Promise<PersistedKickCookie[]> {
+    if (!kickSession.cookies || typeof kickSession.cookies.get !== 'function') {
+      return [];
+    }
+    try {
+      const raw = await kickSession.cookies.get({ domain: 'kick.com' });
+      return toPersistedCookies(raw);
+    } catch {
+      return [];
+    }
+  }
+
+  async function applyCookiesToSession(
+    kickSession: ResourceFilterSession,
+    cookies: ReadonlyArray<PersistedKickCookie>,
+  ): Promise<void> {
+    if (!kickSession.cookies || typeof kickSession.cookies.set !== 'function') {
+      return;
+    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    const oneYearFromNow = nowSec + 365 * 24 * 3600;
+    for (const cookie of cookies) {
+      const isHostPrefixed = cookie.name.startsWith('__Host-');
+      const isHttpOnly =
+        typeof cookie.httpOnly === 'boolean'
+          ? cookie.httpOnly
+          : cookie.name.toLowerCase().includes('session') ||
+            cookie.name.toLowerCase().includes('token');
+      const expirationDate =
+        typeof cookie.expirationDate === 'number' && cookie.expirationDate > nowSec + 60
+          ? cookie.expirationDate
+          : oneYearFromNow;
+
+      await kickSession.cookies.set({
+        url: 'https://kick.com',
+        name: cookie.name,
+        value: cookie.value,
+        ...(isHostPrefixed ? {} : { domain: cookie.domain || '.kick.com' }),
+        path: isHostPrefixed ? '/' : cookie.path || '/',
+        secure: isHostPrefixed ? true : (cookie.secure ?? true),
+        httpOnly: isHttpOnly,
+        ...(cookie.sameSite ? { sameSite: cookie.sameSite } : {}),
+        expirationDate,
+      });
+    }
+    await kickSession.cookies.flushStore?.().catch(() => {});
+  }
+
+  async function syncAndPublishCookies(kickSession: ResourceFilterSession): Promise<SavedCookieSummary> {
+    const partitionCookies = await readPartitionKickCookies(kickSession);
+    if (partitionCookies.length > 0 && options.cookieVault) {
+      await options.cookieVault.upsert(partitionCookies).catch(() => false);
+      await kickSession.cookies?.flushStore?.().catch(() => {});
+    }
+    const effective =
+      partitionCookies.length > 0
+        ? partitionCookies
+        : options.cookieVault
+          ? await options.cookieVault.load().catch(() => [])
+          : [];
+    const summary = summarizeCookies(effective);
+    options.onCookiesChanged?.(summary);
+    return summary;
+  }
+
+  function scheduleCookieMirror(kickSession: ResourceFilterSession): void {
+    if (suppressingCookieMirror) return;
+    if (cookieSyncTimer !== null) {
+      clearTimeout(cookieSyncTimer);
+    }
+    cookieSyncTimer = setTimeout(() => {
+      cookieSyncTimer = null;
+      if (!suppressingCookieMirror) {
+        void syncAndPublishCookies(kickSession);
+      }
+    }, COOKIE_CHANGE_DEBOUNCE_MS);
+    if (typeof (cookieSyncTimer as { unref?: () => void }).unref === 'function') {
+      (cookieSyncTimer as { unref: () => void }).unref();
+    }
+  }
+
+  async function safeLoadUrl(
+    win: WorkerManagedWindow,
+    url: string,
+    kickSession: ResourceFilterSession,
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (win.isDestroyed() || win.webContents.isDestroyed()) {
+      return { ok: false, error: 'Worker window was destroyed before navigation.' };
+    }
+    try {
+      await win.loadURL(url);
+      lastLoadFailed = false;
+      return { ok: true };
+    } catch (firstErr) {
+      if (isAbortedNavigationError(firstErr)) {
+        lastLoadFailed = false;
+        return { ok: true };
+      }
+      await delayMs(retryDelay);
+      if (win.isDestroyed() || win.webContents.isDestroyed()) {
+        lastLoadFailed = true;
+        return { ok: false, error: formatErrorMessage(firstErr) };
+      }
+      await kickSession.clearCache?.().catch(() => {});
+      try {
+        await win.loadURL(url);
+        lastLoadFailed = false;
+        return { ok: true };
+      } catch (retryErr) {
+        if (isAbortedNavigationError(retryErr)) {
+          lastLoadFailed = false;
+          return { ok: true };
+        }
+        lastLoadFailed = true;
+        return { ok: false, error: formatErrorMessage(retryErr) };
+      }
+    }
+  }
 
   function ensureFilterInstalled(): void {
     if (filterInstalled) return;
@@ -519,6 +808,17 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
       config,
       isKickWindowVisible: isVisible,
     }));
+
+    kickSession.cookies?.on?.(
+      'changed',
+      (_event: unknown, cookie: { domain?: string }, _cause: unknown, removed: boolean) => {
+        if (suppressingCookieMirror || removed) return;
+        const domain = typeof cookie?.domain === 'string' ? cookie.domain.toLowerCase() : '';
+        if (domain === 'kick.com' || domain.endsWith('.kick.com')) {
+          scheduleCookieMirror(kickSession);
+        }
+      },
+    );
   }
 
   function applyEnforcement(): void {
@@ -571,7 +871,7 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
       currentUrl = targetUrl;
       const restored = ensureWorkerWindow();
       applyEnforcement();
-      await restored.loadURL(targetUrl);
+      await safeLoadUrl(restored, targetUrl, getSessionImpl());
       applyEnforcement();
     }
   }
@@ -627,6 +927,14 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     win.webContents.on('did-finish-load', () => {
       applyEnforcement();
       maybeSendEcoQuality(win);
+      if (!suppressingCookieMirror) {
+        const kickSession = getSessionImpl();
+        void readPartitionKickCookies(kickSession).then((cookies) => {
+          if (cookies.some((c) => isSessionCookieName(c.name))) {
+            void syncAndPublishCookies(kickSession);
+          }
+        });
+      }
     });
 
     win.webContents.on('dom-ready', () => {
@@ -673,7 +981,7 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
       currentUrl = url;
       const win = ensureWorkerWindow();
       applyEnforcement();
-      await win.loadURL(url);
+      await safeLoadUrl(win, url, getSessionImpl());
       applyEnforcement();
     },
 
@@ -708,48 +1016,107 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     notify: options.notify,
 
     async clearSessionStorage(): Promise<void> {
+      suppressingCookieMirror = true;
+      if (cookieSyncTimer !== null) {
+        clearTimeout(cookieSyncTimer);
+        cookieSyncTimer = null;
+      }
       const kickSession = getSessionImpl();
-      if (typeof kickSession.clearStorageData === 'function') {
-        await kickSession.clearStorageData();
+      try {
+        if (typeof kickSession.clearStorageData === 'function') {
+          await kickSession.clearStorageData();
+        }
+        await kickSession.cookies?.flushStore?.().catch(() => {});
+        await options.cookieVault?.clear().catch(() => {});
+        options.onCookiesChanged?.(summarizeCookies([]));
+      } finally {
+        suppressingCookieMirror = false;
       }
       currentUrl = DEFAULT_KICK_URL;
       if (workerWindow && !workerWindow.isDestroyed()) {
-        await workerWindow.loadURL(DEFAULT_KICK_URL);
+        await safeLoadUrl(workerWindow, DEFAULT_KICK_URL, kickSession);
         applyEnforcement();
       }
     },
 
-    async importKickCookie(rawCookie: string): Promise<void> {
+    async restoreSavedCookies(): Promise<SavedCookieSummary> {
+      ensureFilterInstalled();
+      const kickSession = getSessionImpl();
+      const existingPartition = await readPartitionKickCookies(kickSession);
+      const vaulted = options.cookieVault ? await options.cookieVault.load().catch(() => []) : [];
+
+      const existingNames = new Set(existingPartition.map((c) => c.name));
+      const missingInPartition = vaulted.filter((c) => !existingNames.has(c.name));
+
+      if (missingInPartition.length > 0) {
+        await applyCookiesToSession(kickSession, missingInPartition);
+      }
+
+      if (existingPartition.length > 0 && options.cookieVault) {
+        await options.cookieVault.upsert(existingPartition).catch(() => false);
+        await kickSession.cookies?.flushStore?.().catch(() => {});
+      }
+
+      const finalCookies = await readPartitionKickCookies(kickSession);
+      const merged = finalCookies.length > 0 ? finalCookies : vaulted;
+      const summary = summarizeCookies(merged);
+      options.onCookiesChanged?.(summary);
+      return summary;
+    },
+
+    async getSavedCookieSummary(): Promise<SavedCookieSummary> {
+      const kickSession = getSessionImpl();
+      const partitionCookies = await readPartitionKickCookies(kickSession);
+      const effective =
+        partitionCookies.length > 0
+          ? partitionCookies
+          : options.cookieVault
+            ? await options.cookieVault.load().catch(() => [])
+            : [];
+      return summarizeCookies(effective);
+    },
+
+    async importKickCookie(rawCookie: string): Promise<{ loadError?: string }> {
       const parsed = parseKickCookieInput(rawCookie);
       if (parsed.length === 0) {
-        return;
+        return { loadError: 'No valid cookies found.' };
       }
+      ensureFilterInstalled();
       const kickSession = getSessionImpl();
-      if (kickSession.cookies && typeof kickSession.cookies.set === 'function') {
-        const oneYearFromNow = Math.floor(Date.now() / 1000) + 365 * 24 * 3600;
-        for (const cookie of parsed) {
-          await kickSession.cookies.set({
-            url: 'https://kick.com',
-            name: cookie.name,
-            value: cookie.value,
-            domain: '.kick.com',
-            path: '/',
-            secure: true,
-            httpOnly:
-              cookie.name.toLowerCase().includes('session') ||
-              cookie.name.toLowerCase().includes('token'),
-            expirationDate: oneYearFromNow,
-          });
-        }
-      }
+      const oneYearFromNow = Math.floor(Date.now() / 1000) + 365 * 24 * 3600;
+      const toPersist: PersistedKickCookie[] = parsed.map((cookie) => {
+        const isHostPrefixed = cookie.name.startsWith('__Host-');
+        return {
+          name: cookie.name,
+          value: cookie.value,
+          ...(isHostPrefixed ? {} : { domain: '.kick.com' }),
+          path: '/',
+          secure: true,
+          httpOnly:
+            cookie.name.toLowerCase().includes('session') ||
+            cookie.name.toLowerCase().includes('token'),
+          expirationDate: oneYearFromNow,
+        };
+      });
+
+      await applyCookiesToSession(kickSession, toPersist);
+      await options.cookieVault?.upsert(toPersist).catch(() => false);
+      const summary = summarizeCookies(
+        (await readPartitionKickCookies(kickSession)).length > 0
+          ? await readPartitionKickCookies(kickSession)
+          : toPersist,
+      );
+      options.onCookiesChanged?.(summary);
+
       currentUrl = DEFAULT_KICK_URL;
       const win = ensureWorkerWindow();
       applyEnforcement();
-      await win.loadURL(DEFAULT_KICK_URL);
+      const navRes = await safeLoadUrl(win, DEFAULT_KICK_URL, kickSession);
       applyEnforcement();
+      return navRes.ok ? {} : { loadError: navRes.error };
     },
 
-    async setKickWindowVisible(visible: boolean): Promise<void> {
+    async setKickWindowVisible(visible: boolean): Promise<{ loadError?: string }> {
       isVisible = visible;
 
       if (visible) {
@@ -770,29 +1137,31 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
         win.focus();
 
         const loadedUrl = win.webContents.getURL();
-        if (isBlankOrEmptyUrl(currentUrl) || isBlankOrEmptyUrl(loadedUrl)) {
+        let navResult: { ok: boolean; error?: string } = { ok: true };
+        if (lastLoadFailed || isBlankOrEmptyUrl(currentUrl) || isBlankOrEmptyUrl(loadedUrl)) {
           const targetUrl =
             currentUrl && !isBlankOrEmptyUrl(currentUrl) && isAllowedKickNavigationUrl(currentUrl)
               ? currentUrl
               : DEFAULT_KICK_URL;
           currentUrl = targetUrl;
           applyEnforcement();
-          await win.loadURL(targetUrl);
+          navResult = await safeLoadUrl(win, targetUrl, getSessionImpl());
         }
         applyEnforcement();
-        return;
+        return navResult.ok ? {} : { loadError: navResult.error };
       }
 
       if (isWindowPromotedForPreview) {
         await restoreFromPromotedPreview();
         applyEnforcement();
-        return;
+        return {};
       }
 
       if (workerWindow && !workerWindow.isDestroyed() && config.workerMode !== 'micro_window') {
         workerWindow.hide();
       }
       applyEnforcement();
+      return {};
     },
 
     async getWorkerMemoryMb(): Promise<number | null> {
@@ -847,7 +1216,7 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
             recreated.focus();
           }
           applyEnforcement();
-          await recreated.loadURL(targetUrl);
+          await safeLoadUrl(recreated, targetUrl, getSessionImpl());
           applyEnforcement();
         }
         return;
@@ -862,6 +1231,12 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     },
 
     destroy(): void {
+      if (cookieSyncTimer !== null) {
+        clearTimeout(cookieSyncTimer);
+        cookieSyncTimer = null;
+      }
+      const kickSession = getSessionImpl();
+      void kickSession.cookies?.flushStore?.().catch(() => {});
       if (workerWindow && !workerWindow.isDestroyed()) {
         workerWindow.destroy();
       }
