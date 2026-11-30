@@ -20,11 +20,12 @@ import {
   type StatusTone,
 } from './desktopView.js';
 import { ChannelsTab } from './tabs/ChannelsTab.js';
+import { CollectiblesInventoryView } from './components/CollectiblesInventoryView.js';
 import { OverviewTab } from './tabs/OverviewTab.js';
 import { RewardsTab, type ManualRewardPayload } from './tabs/RewardsTab.js';
 import { SettingsTab } from './tabs/SettingsTab.js';
 
-export type DashboardTabId = 'overview' | 'rewards' | 'channels' | 'settings';
+export type DashboardTabId = 'overview' | 'rewards' | 'collectibles' | 'channels' | 'settings';
 
 export interface DashboardAppProps {
   initialSnapshot?: DesktopStateSnapshot;
@@ -35,6 +36,7 @@ export interface DashboardAppProps {
 const TABS: Array<{ id: DashboardTabId; label: string }> = [
   { id: 'overview', label: 'Overview' },
   { id: 'rewards', label: 'Rewards' },
+  { id: 'collectibles', label: 'Collectibles' },
   { id: 'channels', label: 'Channels' },
   { id: 'settings', label: 'Settings' },
 ];
@@ -43,7 +45,13 @@ function resolveInitialTab(initialTab?: DashboardTabId): DashboardTabId {
   if (initialTab) return initialTab;
   if (typeof window !== 'undefined') {
     const hash = window.location.hash.replace(/^#/, '').toLowerCase();
-    if (hash === 'overview' || hash === 'rewards' || hash === 'channels' || hash === 'settings') {
+    if (
+      hash === 'overview' ||
+      hash === 'rewards' ||
+      hash === 'collectibles' ||
+      hash === 'channels' ||
+      hash === 'settings'
+    ) {
       return hash;
     }
   }
@@ -687,6 +695,19 @@ export function DashboardApp({
             }
             onUpdateReward={(id, patch) => dispatch({ type: 'UPDATE_REWARD', id, patch })}
             onDeleteReward={(id) => dispatch({ type: 'DELETE_REWARD', id })}
+          />
+        )}
+
+        {activeTab === 'collectibles' && (
+          <CollectiblesInventoryView
+            state={appState}
+            status={status}
+            showSyncButton
+            onSyncAccountNow={() => dispatch({ type: 'SYNC_ACCOUNT_NOW' })}
+            onDownloadCollectiblesLibrary={() =>
+              dispatch({ type: 'DOWNLOAD_COLLECTIBLES_LIBRARY' })
+            }
+            onOpenCollectiblesPage={() => dispatch({ type: 'OPEN_COLLECTIBLES_PAGE' })}
           />
         )}
 

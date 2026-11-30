@@ -1215,6 +1215,26 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(html).toContain('kick-asset://collectibles/col-leg-abc123.png');
     expect(html).toContain('aria-label="Locked"');
     expect(html).toContain('View');
+
+    const collectiblesTabHtml = renderToStaticMarkup(
+      createElement(DashboardApp, {
+        initialSnapshot: librarySnap,
+        initialTab: 'collectibles',
+        nowMsOverride: NOW_MS,
+      }),
+    );
+    expect(collectiblesTabHtml).toContain('Inventory');
+    expect(collectiblesTabHtml).toContain('1 of 3 Unlocked');
+    expect(collectiblesTabHtml).toContain('2 Missing');
+    expect(collectiblesTabHtml).toContain('Missing (2)');
+    expect(collectiblesTabHtml).toContain('Badges (1/2');
+    expect(collectiblesTabHtml).toContain('Emotes (0/1');
+    expect(collectiblesTabHtml).toContain('Sort by:');
+    expect(collectiblesTabHtml).toContain('kd-collectible-card-art');
+    expect(collectiblesTabHtml).toContain('Mythic');
+    expect(collectiblesTabHtml).toContain('Legendary');
+    expect(collectiblesTabHtml).toContain('Epic');
+    expect(collectiblesTabHtml).toContain('1 missing');
   });
 
   it('RewardsTab displays watch-time rewards in minutes (<60m), hours (60m+), and days (24h+)', () => {

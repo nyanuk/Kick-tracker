@@ -427,56 +427,75 @@
 
       .kd-collectible-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(112px, 128px));
         gap: 10px;
       }
 
       .kd-collectible-card {
         position: relative;
-        background: #0F1215;
+        background: #0E1114;
         border: 1px solid #24292E;
         border-radius: 10px;
-        padding: 8px 6px;
+        padding: 0;
+        overflow: hidden;
+        aspect-ratio: 3 / 4.15;
         display: flex;
         flex-direction: column;
         align-items: center;
-        justify-content: space-between;
-        gap: 6px;
-        min-height: 132px;
+        justify-content: center;
         cursor: pointer;
         text-align: center;
         color: #F9FAFB;
-        transition: transform 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+        transition: transform 0.14s ease, border-color 0.14s ease, opacity 0.14s ease, filter 0.14s ease;
       }
 
       .kd-collectible-card:hover {
         transform: translateY(-2px);
       }
 
+      .kd-collectible-card-art {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+      }
+
+      .kd-collectible-card-fallback {
+        width: 100%;
+        height: 100%;
+        padding: 8px 6px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
       .kd-collectible-card-locked {
         opacity: 0.44;
-        filter: grayscale(0.45);
+        filter: grayscale(0.38) brightness(0.82);
       }
 
       .kd-collectible-card-locked:hover {
-        opacity: 0.72;
-        filter: grayscale(0.2);
+        opacity: 0.85;
+        filter: grayscale(0.08) brightness(0.96);
       }
 
       .kd-collectible-lock-badge {
         position: absolute;
         top: 6px;
         right: 6px;
-        width: 18px;
-        height: 18px;
+        z-index: 2;
+        width: 20px;
+        height: 20px;
         border-radius: 50%;
-        background: rgba(11, 14, 15, 0.88);
+        background: rgba(11, 14, 15, 0.92);
         border: 1px solid #374151;
         display: flex;
         align-items: center;
         justify-content: center;
-        font-size: 10px;
-        color: #9CA3AF;
+        color: #E5E7EB;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
       }
 
       .kd-collectible-thumb-box {
@@ -515,6 +534,18 @@
         align-items: center;
         justify-content: center;
         padding: 14px;
+        overflow: hidden;
+      }
+
+      .kd-inspect-card-showcase {
+        width: 240px;
+        height: 332px;
+        margin: 4px auto;
+        border-radius: 14px;
+        background: #0B0E0F;
+        display: flex;
+        align-items: center;
+        justify-content: center;
         overflow: hidden;
       }
     </style>
