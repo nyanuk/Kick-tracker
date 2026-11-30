@@ -18,6 +18,14 @@
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
         font-size: 13px;
         line-height: 1.45;
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+      }
+
+      body {
+        background:
+          radial-gradient(ellipse 90% 45% at 50% -15%, rgba(83, 252, 24, 0.055), transparent 70%) no-repeat,
+          #0B0E0F;
       }
 
       .kd-shell {
@@ -40,13 +48,26 @@
         border: 1px solid #24292E;
         border-radius: 12px;
         padding: 16px;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 16px rgba(0, 0, 0, 0.22);
+      }
+
+      .kd-card:hover {
+        border-color: #2E353D;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 8px 24px rgba(0, 0, 0, 0.3);
       }
 
       .kd-subcard {
-        background: #0B0E0F;
-        border: 1px solid #24292E;
+        background: #0D1012;
+        border: 1px solid #22272C;
         border-radius: 10px;
         padding: 12px;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.025);
+        transition: border-color 160ms ease, background-color 160ms ease;
+      }
+
+      .kd-subcard:hover {
+        background: #0F1315;
+        border-color: #2E353D;
       }
 
       .kd-header {
@@ -101,8 +122,10 @@
         cursor: pointer;
       }
 
-      .kd-tab:hover {
-        border-color: #9CA3AF;
+      .kd-tab:not(.kd-tab-active):hover {
+        border-color: #3A424B;
+        background: rgba(255, 255, 255, 0.04);
+        color: #E5E7EB;
       }
 
       .kd-tab-active {
@@ -124,6 +147,7 @@
         margin: 0;
         font-size: 15px;
         font-weight: 700;
+        letter-spacing: -0.015em;
       }
 
       .kd-subtext {
@@ -141,12 +165,14 @@
         font-size: 24px;
         font-weight: 800;
         margin-top: 4px;
+        letter-spacing: -0.015em;
       }
 
       .kd-kpi-sm {
         font-size: 17px;
         font-weight: 700;
         margin-top: 4px;
+        letter-spacing: -0.015em;
       }
 
       .kd-badge {
@@ -171,8 +197,10 @@
       }
 
       .kd-bar-fill {
+        position: relative;
         height: 100%;
         border-radius: 999px;
+        overflow: hidden;
       }
 
       .kd-btn {
@@ -445,7 +473,12 @@
       }
 
       .kd-collectible-card:hover {
-        transform: translateY(-2px);
+        transform: translateY(-1px);
+        border-color: #2E353D;
+      }
+
+      .kd-collectible-card:active {
+        transform: scale(0.97);
       }
 
       .kd-collectible-card-art {
@@ -629,11 +662,13 @@
         z-index: 40;
         width: 340px;
         max-width: calc(100vw - 32px);
-        background: #14171A;
+        background: rgba(20, 23, 26, 0.86);
+        -webkit-backdrop-filter: blur(10px);
+        backdrop-filter: blur(10px);
         border: 1px solid #2E353D;
         border-radius: 12px;
         padding: 12px;
-        box-shadow: 0 16px 36px rgba(0, 0, 0, 0.65);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 16px 36px rgba(0, 0, 0, 0.65);
         display: flex;
         flex-direction: column;
         gap: 10px;
@@ -780,7 +815,12 @@
       }
 
       .kd-btn-primary:not(:disabled):hover {
+        transform: translateY(-1px);
         box-shadow: 0 0 0 3px rgba(83, 252, 24, 0.18), 0 6px 18px rgba(83, 252, 24, 0.18);
+      }
+
+      .kd-btn-primary:not(:disabled):active {
+        transform: scale(0.97);
       }
 
       .kd-btn-danger:not(:disabled):hover {
@@ -788,7 +828,7 @@
       }
 
       .kd-tab-active {
-        box-shadow: 0 4px 14px rgba(83, 252, 24, 0.22);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 14px rgba(83, 252, 24, 0.22);
       }
 
       .kd-toggle-row:hover,
@@ -815,6 +855,27 @@
       /* Progress bars glide to new values instead of jumping */
       .kd-bar-fill {
         transition: width 600ms var(--kd-ease);
+      }
+
+      /* Subtle moving sheen on progress fills */
+      @keyframes kd-bar-sheen {
+        0% { transform: translateX(-100%); }
+        60%, 100% { transform: translateX(100%); }
+      }
+
+      .kd-bar-fill::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(
+          90deg,
+          transparent 0%,
+          rgba(255, 255, 255, 0.22) 50%,
+          transparent 100%
+        );
+        transform: translateX(-100%);
+        animation: kd-bar-sheen 2.8s ease-in-out infinite;
+        pointer-events: none;
       }
 
       /* Tab switch: content fades/rises in, children stagger slightly */
@@ -897,6 +958,11 @@
       .kd-table tbody tr {
         content-visibility: auto;
         contain-intrinsic-size: auto 44px;
+        transition: background-color var(--kd-fast) ease;
+      }
+
+      .kd-table tbody tr:hover {
+        background-color: rgba(255, 255, 255, 0.025);
       }
 
       /* Keyboard hint chips */
@@ -1072,9 +1138,11 @@
         gap: 10px;
         padding: 10px 12px;
         border-radius: 10px;
-        background: #14171A;
+        background: rgba(20, 23, 26, 0.84);
+        -webkit-backdrop-filter: blur(10px);
+        backdrop-filter: blur(10px);
         border: 1px solid #2E353D;
-        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 12px 30px rgba(0, 0, 0, 0.55);
         font-size: 12px;
         animation: kd-toast-in 220ms var(--kd-ease) both;
       }
@@ -1446,6 +1514,15 @@
           animation-delay: 0ms !important;
           transition-duration: 1ms !important;
           scroll-behavior: auto !important;
+        }
+
+        .kd-bar-fill::after {
+          display: none;
+        }
+
+        .kd-btn-primary:not(:disabled):hover,
+        .kd-collectible-card:hover {
+          transform: none;
         }
       }
     </style>
