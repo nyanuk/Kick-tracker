@@ -1,0 +1,115 @@
+=== git release v0.2.0 ===
+## master
+ M package-lock.json
+ M package.json
+ M packages/core/src/drops/dropPlanner.ts
+ M packages/core/src/index.ts
+ M packages/core/src/parsers/accountSyncParser.ts
+ M packages/core/src/storage/portability.ts
+ M packages/core/src/storage/schema.ts
+ M packages/core/test/dropPlanner.test.ts
+ M packages/desktop/index.html
+ M packages/desktop/package.json
+ M packages/desktop/scripts/build.mjs
+ M packages/desktop/src/main/browserAuthBridge.ts
+ M packages/desktop/src/main/desktopKeeper.ts
+ M packages/desktop/src/main/index.ts
+ M packages/desktop/src/main/kickWorker.ts
+ M packages/desktop/src/main/tray.ts
+ M packages/desktop/src/renderer/DashboardApp.tsx
+ M packages/desktop/src/renderer/components/CollectiblesInventoryView.tsx
+ M packages/desktop/src/renderer/desktopView.ts
+ M packages/desktop/src/renderer/tabs/ChannelsTab.tsx
+ M packages/desktop/src/renderer/tabs/OverviewTab.tsx
+ M packages/desktop/src/renderer/tabs/RewardsTab.tsx
+ M packages/desktop/src/renderer/tabs/SettingsTab.tsx
+ M packages/desktop/src/shared/ipc.ts
+ M packages/desktop/test/browserAuthBridge.test.ts
+ M packages/desktop/test/dashboard.test.tsx
+ M packages/desktop/test/desktopKeeper.test.ts
+ M packages/desktop/test/kickWorker.test.ts
+ M packages/extension/manifest.json
+ M packages/extension/src/background/serviceWorker.ts
+ M packages/extension/test/desktopAuthHandoff.test.ts
+?? .gitattributes
+?? CHANGELOG.md
+?? docs/claude-code-ui-overhaul-prompt.md
+?? git-release-msg.txt
+?? git-release.cmd
+?? git-release.log
+?? packages/desktop/src/main/defaultBrowser.ts
+?? packages/desktop/src/renderer/appVersion.ts
+?? packages/desktop/src/renderer/components/BrowserSignIn.tsx
+?? packages/desktop/src/renderer/components/CollapsibleSection.tsx
+?? packages/desktop/src/renderer/components/CommandPalette.tsx
+?? packages/desktop/src/renderer/components/ToastStack.tsx
+?? packages/desktop/src/renderer/tabs/DropsTab.tsx
+?? packages/desktop/test/uiPolish.test.tsx
+?? release-win.cmd
+warning: in the working copy of 'docs/claude-code-ui-overhaul-prompt.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'packages/desktop/src/renderer/components/CollapsibleSection.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'packages/desktop/src/renderer/tabs/DropsTab.tsx', LF will be replaced by CRLF the next time Git touches it
+--- staged ---
+ .gitattributes                                     |  11 +
+ CHANGELOG.md                                       |  54 ++
+ docs/claude-code-ui-overhaul-prompt.md             | 105 +++
+ package-lock.json                                  |   6 +-
+ package.json                                       |   2 +-
+ packages/core/src/drops/dropPlanner.ts             | 789 +++++++++++++++++--
+ packages/core/src/index.ts                         |   7 +
+ packages/core/src/parsers/accountSyncParser.ts     |   3 +-
+ packages/core/src/storage/portability.ts           |   1 +
+ packages/core/src/storage/schema.ts                |   3 +
+ packages/core/test/dropPlanner.test.ts             | 214 ++++-
+ packages/desktop/index.html                        | 870 ++++++++++++++++++++-
+ packages/desktop/package.json                      |   2 +-
+ packages/desktop/scripts/build.mjs                 |   4 +
+ packages/desktop/src/main/browserAuthBridge.ts     | 104 ++-
+ packages/desktop/src/main/defaultBrowser.ts        |  76 ++
+ packages/desktop/src/main/desktopKeeper.ts         | 203 ++++-
+ packages/desktop/src/main/index.ts                 | 162 +++-
+ packages/desktop/src/main/kickWorker.ts            | 168 +++-
+ packages/desktop/src/main/tray.ts                  |  23 +-
+ packages/desktop/src/renderer/DashboardApp.tsx     | 754 +++++++++++++-----
+ packages/desktop/src/renderer/appVersion.ts        |   6 +
+ .../src/renderer/components/BrowserSignIn.tsx      | 210 +++++
+ .../src/renderer/components/CollapsibleSection.tsx |  54 ++
+ .../components/CollectiblesInventoryView.tsx       |   3 +
+ .../src/renderer/components/CommandPalette.tsx     | 172 ++++
+ .../desktop/src/renderer/components/ToastStack.tsx |  94 +++
+ packages/desktop/src/renderer/desktopView.ts       | 261 ++++++-
+ packages/desktop/src/renderer/tabs/ChannelsTab.tsx | 159 ++--
+ packages/desktop/src/renderer/tabs/DropsTab.tsx    | 795 +++++++++++++++++++
+ packages/desktop/src/renderer/tabs/OverviewTab.tsx | 196 ++++-
+ packages/desktop/src/renderer/tabs/RewardsTab.tsx  | 218 +++++-
+ packages/desktop/src/renderer/tabs/SettingsTab.tsx | 251 +++---
+ packages/desktop/src/shared/ipc.ts                 |  32 +-
+ packages/desktop/test/browserAuthBridge.test.ts    | 107 +++
+ packages/desktop/test/dashboard.test.tsx           | 156 +++-
+ packages/desktop/test/desktopKeeper.test.ts        | 156 ++++
+ packages/desktop/test/kickWorker.test.ts           |  98 +++
+ packages/desktop/test/uiPolish.test.tsx            | 127 +++
+ packages/extension/manifest.json                   |   2 +-
+ packages/extension/src/background/serviceWorker.ts |  46 ++
+ packages/extension/test/desktopAuthHandoff.test.ts |  47 +-
+ release-win.cmd                                    | 124 +++
+ 43 files changed, 6326 insertions(+), 549 deletions(-)
+[master 075bf8b] release: v0.2.0
+ 43 files changed, 6326 insertions(+), 549 deletions(-)
+ create mode 100644 .gitattributes
+ create mode 100644 CHANGELOG.md
+ create mode 100644 docs/claude-code-ui-overhaul-prompt.md
+ create mode 100644 packages/desktop/src/main/defaultBrowser.ts
+ create mode 100644 packages/desktop/src/renderer/appVersion.ts
+ create mode 100644 packages/desktop/src/renderer/components/BrowserSignIn.tsx
+ create mode 100644 packages/desktop/src/renderer/components/CollapsibleSection.tsx
+ create mode 100644 packages/desktop/src/renderer/components/CommandPalette.tsx
+ create mode 100644 packages/desktop/src/renderer/components/ToastStack.tsx
+ create mode 100644 packages/desktop/src/renderer/tabs/DropsTab.tsx
+ create mode 100644 packages/desktop/test/uiPolish.test.tsx
+ create mode 100644 release-win.cmd
+COMMIT_EXIT=0
+TAG_EXIT=0
+075bf8b (HEAD -> master, tag: v0.2.0) release: v0.2.0
+4de814b fix: classify non-card Kick chat badges/emotes (e.g. DEDsafio Nutria) as Drops & Event Rewards
+4069bac feat: separate Daily Collectibles (245 cards) from Drops & Event Rewards with toggle and card_url name parsing
