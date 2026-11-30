@@ -2,6 +2,16 @@
 
 All notable changes to Kick Tracker are documented here.
 
+## [0.2.1] - 2026-12-01
+
+### Added
+- **In-app GitHub Releases updater** in Settings (Check for Updates, Download & Install Update, Open Releases, and optional GitHub token for private repo access).
+- **Multi-drop priority ordering & game exclusions** in the Drops tab (`Priority #N`, `↑`/`↓` controls, `Skip Game`/`Include Game`, and `All / Active / Skipped` filter).
+- **Collapsible Drops queue cards** with hover lift, border glow, frosted overlays, and progress bar sheen.
+
+### Changed
+- **Desktop performance:** in-memory `fileStore` caching with compact `state.json` writes, throttled Kick.com `MutationObserver`, disabled worker spellcheck, capped `worker-net.log`, and memoized dashboard metrics.
+
 ## [0.2.0] - 2026-11-30
 
 ### Added

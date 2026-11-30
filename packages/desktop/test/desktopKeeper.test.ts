@@ -653,6 +653,7 @@ describe('desktopKeeperEngine', () => {
       resourceSaverEnabled: false,
       startMinimizedToTray: true,
       xpStagnationThresholdMinutes: 30,
+      githubUpdateToken: null,
     });
     const mock = createMockActions();
     const engine = createDesktopKeeperEngine({ store, actions: mock.actions });

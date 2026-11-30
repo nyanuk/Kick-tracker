@@ -6,6 +6,7 @@ import {
   type DesktopImportDialogResult,
   type DesktopRendererAction,
   type DesktopStateSnapshot,
+  type DesktopUpdateCheckResult,
   type KickDesktopApi,
 } from '../shared/ipc.js';
 
@@ -49,6 +50,23 @@ const kickDesktopApi: KickDesktopApi = {
       IPC_CHANNELS.EXPORT_CSV_DIALOG,
       kind,
     ) as Promise<DesktopDialogResult>;
+  },
+
+  checkForUpdates(): Promise<DesktopUpdateCheckResult> {
+    return ipcRenderer.invoke(
+      IPC_CHANNELS.CHECK_FOR_UPDATES,
+    ) as Promise<DesktopUpdateCheckResult>;
+  },
+
+  installUpdate(downloadUrl: string): Promise<DesktopDialogResult> {
+    return ipcRenderer.invoke(
+      IPC_CHANNELS.INSTALL_UPDATE,
+      downloadUrl,
+    ) as Promise<DesktopDialogResult>;
+  },
+
+  openReleasesPage(): Promise<void> {
+    return ipcRenderer.invoke(IPC_CHANNELS.OPEN_RELEASES_PAGE) as Promise<void>;
   },
 };
 

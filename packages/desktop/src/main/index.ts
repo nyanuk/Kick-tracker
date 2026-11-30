@@ -30,6 +30,7 @@ import {
   type DesktopImportDialogResult,
   type DesktopRendererAction,
   type DesktopStateSnapshot,
+  type DesktopUpdateCheckResult,
 } from '../shared/ipc.js';
 import {
   WORKER_IPC_CHANNELS,
@@ -37,6 +38,11 @@ import {
   type WorkerDomProfilePayload,
   type WorkerDomRewardsPayload,
 } from '../shared/workerIpc.js';
+import {
+  checkForAppUpdate,
+  downloadInstallerToTemp,
+  GITHUB_RELEASES_URL,
+} from './appUpdater.js';
 import { createBrowserAuthBridge } from './browserAuthBridge.js';
 import { detectDefaultBrowser, type DefaultBrowserInfo } from './defaultBrowser.js';
 import {
@@ -801,6 +807,53 @@ if (!gotSingleInstanceLock) {
         }
       },
     );
+
+    ipcMain.handle(
+      IPC_CHANNELS.CHECK_FOR_UPDATES,
+      async (event): Promise<DesktopUpdateCheckResult> => {
+        assertFromDashboard(event);
+        const desktopConfig = await store.loadDesktopConfig();
+        return checkForAppUpdate(app.getVersion(), desktopConfig.githubUpdateToken);
+      },
+    );
+
+    ipcMain.handle(
+      IPC_CHANNELS.INSTALL_UPDATE,
+      async (event, downloadUrl: string): Promise<DesktopDialogResult> => {
+        assertFromDashboard(event);
+        try {
+          if (typeof downloadUrl !== 'string' || !downloadUrl) {
+            return { ok: false, error: 'Missing update download URL.' };
+          }
+          const desktopConfig = await store.loadDesktopConfig();
+          const tempDir = await fs.mkdtemp(path.join(app.getPath('temp'), 'kick-tracker-update-'));
+          const installerPath = await downloadInstallerToTemp(
+            downloadUrl,
+            tempDir,
+            desktopConfig.githubUpdateToken,
+          );
+          const openErr = await shell.openPath(installerPath);
+          if (openErr) {
+            return { ok: false, filePath: installerPath, error: openErr };
+          }
+          setTimeout(() => {
+            isQuitting = true;
+            app.quit();
+          }, 250);
+          return { ok: true, filePath: installerPath };
+        } catch (err) {
+          return {
+            ok: false,
+            error: err instanceof Error ? err.message : 'Failed to download the update.',
+          };
+        }
+      },
+    );
+
+    ipcMain.handle(IPC_CHANNELS.OPEN_RELEASES_PAGE, async (event): Promise<void> => {
+      assertFromDashboard(event);
+      await shell.openExternal(GITHUB_RELEASES_URL);
+    });
 
     // Kick Worker preload IPC listeners (strictly verified against worker webContents id)
     const isFromKickWorker = (event: IpcMainEvent): boolean => {

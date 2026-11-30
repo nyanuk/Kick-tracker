@@ -37,6 +37,7 @@ describe('desktopConfig', () => {
       resourceSaverEnabled: true,
       startMinimizedToTray: false,
       xpStagnationThresholdMinutes: 25,
+      githubUpdateToken: null,
     });
   });
 
@@ -66,6 +67,7 @@ describe('desktopConfig', () => {
       resourceSaverEnabled: false,
       startMinimizedToTray: true,
       xpStagnationThresholdMinutes: 1,
+      githubUpdateToken: null,
     });
 
     expect(
@@ -80,7 +82,17 @@ describe('desktopConfig', () => {
       resourceSaverEnabled: true,
       startMinimizedToTray: false,
       xpStagnationThresholdMinutes: 240,
+      githubUpdateToken: null,
     });
+  });
+
+  it('normalizes githubUpdateToken to a trimmed string or null', () => {
+    expect(normalizeDesktopConfig({ githubUpdateToken: '  ghp_abc  ' }).githubUpdateToken).toBe(
+      'ghp_abc',
+    );
+    expect(normalizeDesktopConfig({ githubUpdateToken: '   ' }).githubUpdateToken).toBeNull();
+    expect(normalizeDesktopConfig({ githubUpdateToken: 42 }).githubUpdateToken).toBeNull();
+    expect(normalizeDesktopConfig({ githubUpdateToken: null }).githubUpdateToken).toBeNull();
   });
 });
 
@@ -246,6 +258,7 @@ describe('desktop fileStore', () => {
       resourceSaverEnabled: false,
       startMinimizedToTray: true,
       xpStagnationThresholdMinutes: 40,
+      githubUpdateToken: null,
     });
 
     const rewardA: RewardUnpackRecord = {

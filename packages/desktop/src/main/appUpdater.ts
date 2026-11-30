@@ -1,0 +1,175 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { DesktopUpdateCheckResult } from '../shared/ipc.js';
+
+export const GITHUB_RELEASES_URL = 'https://github.com/nyanuk/Kick-tracker/releases';
+export const GITHUB_LATEST_RELEASE_API =
+  'https://api.github.com/repos/nyanuk/Kick-tracker/releases/latest';
+export const INSTALLER_ASSET_NAME = 'Kick-Tracker-Setup.exe';
+export const PRIVATE_REPO_ERROR =
+  'Private repository: add a GitHub token (Contents: Read) or click Open Releases.';
+
+const TRUSTED_DOWNLOAD_HOSTS = new Set(['github.com', 'api.github.com']);
+
+interface GithubReleaseAsset {
+  name?: unknown;
+  url?: unknown;
+  browser_download_url?: unknown;
+}
+
+interface GithubRelease {
+  tag_name?: unknown;
+  html_url?: unknown;
+  assets?: unknown;
+}
+
+function parseSemverParts(version: string): [number, number, number] {
+  const core = version.trim().replace(/^v/i, '').split(/[-+]/, 1)[0] ?? '';
+  const parts = core.split('.').map((part) => {
+    const n = Number.parseInt(part, 10);
+    return Number.isFinite(n) ? n : 0;
+  });
+  return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0];
+}
+
+/**
+ * Compare two `major.minor.patch` versions (leading `v` allowed).
+ * Returns a negative number if a < b, positive if a > b, 0 if equal.
+ */
+export function compareSemver(a: string, b: string): number {
+  const pa = parseSemverParts(a);
+  const pb = parseSemverParts(b);
+  for (let i = 0; i < 3; i += 1) {
+    const diff = pa[i] - pb[i];
+    if (diff !== 0) return diff < 0 ? -1 : 1;
+  }
+  return 0;
+}
+
+function normalizeToken(token?: string | null): string | null {
+  return typeof token === 'string' && token.trim() !== '' ? token.trim() : null;
+}
+
+/**
+ * Query GitHub for the latest release and report whether it is newer than
+ * `currentVersion`. Never throws; failures are reported via `ok: false`.
+ */
+export async function checkForAppUpdate(
+  currentVersion: string,
+  token?: string | null,
+  fetchImpl: typeof fetch = fetch,
+): Promise<DesktopUpdateCheckResult> {
+  const authToken = normalizeToken(token);
+  const base: DesktopUpdateCheckResult = {
+    ok: false,
+    currentVersion,
+    latestVersion: null,
+    updateAvailable: false,
+    releaseUrl: GITHUB_RELEASES_URL,
+    downloadUrl: null,
+  };
+
+  const headers: Record<string, string> = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'KickTracker',
+  };
+  if (authToken) {
+    headers.Authorization = `Bearer ${authToken}`;
+  }
+
+  let res: Response;
+  try {
+    res = await fetchImpl(GITHUB_LATEST_RELEASE_API, { headers });
+  } catch (err) {
+    return {
+      ...base,
+      error: err instanceof Error ? err.message : 'Network error while checking for updates.',
+    };
+  }
+
+  if (!res.ok) {
+    if ((res.status === 401 || res.status === 404) && !authToken) {
+      return { ...base, error: PRIVATE_REPO_ERROR };
+    }
+    return {
+      ...base,
+      error: `GitHub returned HTTP ${res.status} while checking for updates.`,
+    };
+  }
+
+  let release: GithubRelease;
+  try {
+    release = (await res.json()) as GithubRelease;
+  } catch {
+    return { ...base, error: 'Invalid response from GitHub.' };
+  }
+
+  const tag = typeof release.tag_name === 'string' ? release.tag_name : null;
+  if (!tag) {
+    return { ...base, error: 'Latest release has no version tag.' };
+  }
+  const latestVersion = tag.replace(/^v/i, '');
+  const releaseUrl =
+    typeof release.html_url === 'string' && release.html_url ? release.html_url : GITHUB_RELEASES_URL;
+
+  const assets = Array.isArray(release.assets) ? (release.assets as GithubReleaseAsset[]) : [];
+  const installer = assets.find((asset) => asset?.name === INSTALLER_ASSET_NAME);
+  let downloadUrl: string | null = null;
+  if (installer) {
+    const apiUrl = typeof installer.url === 'string' ? installer.url : null;
+    const browserUrl =
+      typeof installer.browser_download_url === 'string' ? installer.browser_download_url : null;
+    downloadUrl = authToken ? (apiUrl ?? browserUrl) : (browserUrl ?? apiUrl);
+  }
+
+  return {
+    ok: true,
+    currentVersion,
+    latestVersion,
+    updateAvailable: compareSemver(latestVersion, currentVersion) > 0,
+    releaseUrl,
+    downloadUrl,
+  };
+}
+
+/**
+ * Download the installer to `<tempDir>/Kick-Tracker-Setup.exe` and return its path.
+ * Only GitHub URLs are accepted; the token is only sent to the GitHub API.
+ */
+export async function downloadInstallerToTemp(
+  downloadUrl: string,
+  tempDir: string,
+  token?: string | null,
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  let parsed: URL;
+  try {
+    parsed = new URL(downloadUrl);
+  } catch {
+    throw new Error('Invalid update download URL.');
+  }
+  if (parsed.protocol !== 'https:' || !TRUSTED_DOWNLOAD_HOSTS.has(parsed.hostname)) {
+    throw new Error('Update download URL must point to GitHub.');
+  }
+
+  const authToken = normalizeToken(token);
+  const headers: Record<string, string> = { 'User-Agent': 'KickTracker' };
+  if (authToken && downloadUrl.startsWith('https://api.github.com/')) {
+    headers.Authorization = `Bearer ${authToken}`;
+    headers.Accept = 'application/octet-stream';
+  }
+
+  const res = await fetchImpl(downloadUrl, { headers, redirect: 'follow' });
+  if (!res.ok) {
+    throw new Error(`Installer download failed (HTTP ${res.status}).`);
+  }
+  const data = Buffer.from(await res.arrayBuffer());
+  if (data.length === 0) {
+    throw new Error('Downloaded installer is empty.');
+  }
+
+  await fs.mkdir(tempDir, { recursive: true });
+  const installerPath = path.join(tempDir, INSTALLER_ASSET_NAME);
+  await fs.writeFile(installerPath, data);
+  return installerPath;
+}

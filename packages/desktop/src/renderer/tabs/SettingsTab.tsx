@@ -15,6 +15,7 @@ import type {
   DesktopDialogResult,
   DesktopImportDialogResult,
   DesktopRuntimeStatus,
+  DesktopUpdateCheckResult,
 } from '../../shared/ipc.js';
 import { KICK_THEME } from '../theme.js';
 import { CollapsibleSection } from '../components/CollapsibleSection.js';
@@ -24,7 +25,11 @@ import {
   ExtensionSetupGuide,
   browserButtonLabel,
 } from '../components/BrowserSignIn.js';
-import { formatDateTimeCompact, type DesktopActionOutcome } from '../desktopView.js';
+import {
+  formatDateTimeCompact,
+  getKickDesktopApi,
+  type DesktopActionOutcome,
+} from '../desktopView.js';
 
 export interface SettingsTabProps {
   state: AppState;
@@ -121,6 +126,10 @@ export function SettingsTab({
   } | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [busy, setBusy] = useState<boolean>(false);
+  const [updateResult, setUpdateResult] = useState<DesktopUpdateCheckResult | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [updateBusy, setUpdateBusy] = useState<'checking' | 'installing' | null>(null);
+  const [tokenDraft, setTokenDraft] = useState<string>('');
 
   useEffect(() => {
     setWarningHoursDraft(String(state.uiPrefs.notifications.streakWarningHoursBeforeReset));
@@ -359,6 +368,68 @@ export function SettingsTab({
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleCheckForUpdates = async (): Promise<void> => {
+    const api = getKickDesktopApi();
+    if (!api) {
+      setUpdateError('Update checks are only available in the desktop app.');
+      return;
+    }
+    setUpdateBusy('checking');
+    setUpdateError(null);
+    try {
+      const res = await api.checkForUpdates();
+      setUpdateResult(res);
+      if (!res.ok) setUpdateError(res.error ?? 'Failed to check for updates.');
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : 'Failed to check for updates.');
+    } finally {
+      setUpdateBusy(null);
+    }
+  };
+
+  const handleInstallUpdate = async (downloadUrl: string): Promise<void> => {
+    const api = getKickDesktopApi();
+    if (!api) return;
+    setUpdateBusy('installing');
+    setUpdateError(null);
+    try {
+      const res = await api.installUpdate(downloadUrl);
+      if (!res.ok) setUpdateError(res.error ?? 'Failed to download the update.');
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : 'Failed to download the update.');
+    } finally {
+      setUpdateBusy(null);
+    }
+  };
+
+  const handleOpenReleases = async (): Promise<void> => {
+    const api = getKickDesktopApi();
+    if (!api) return;
+    try {
+      await api.openReleasesPage();
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : 'Failed to open the releases page.');
+    }
+  };
+
+  const handleSaveToken = async (): Promise<void> => {
+    const trimmed = tokenDraft.trim();
+    if (!trimmed) return;
+    setUpdateError(null);
+    const res = await onUpdateDesktopConfig({ githubUpdateToken: trimmed });
+    if (!res.ok) {
+      setUpdateError(res.error);
+    } else {
+      setTokenDraft('');
+    }
+  };
+
+  const handleClearToken = async (): Promise<void> => {
+    setUpdateError(null);
+    const res = await onUpdateDesktopConfig({ githubUpdateToken: null });
+    if (!res.ok) setUpdateError(res.error);
   };
 
   const handleImportCookie = async (): Promise<void> => {
@@ -1091,6 +1162,102 @@ export function SettingsTab({
               </div>
             </div>
           </div>
+        </div>
+
+        <div className="kd-subcard" style={{ marginTop: '12px' }}>
+          <div className="kd-row" style={{ flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
+            <div className="kd-muted kd-label">Updates</div>
+            <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="kd-btn kd-btn-primary"
+                disabled={updateBusy !== null}
+                onClick={() => void handleCheckForUpdates()}
+              >
+                {updateBusy === 'checking' ? 'Checking…' : 'Check for Updates'}
+              </button>
+              <button type="button" className="kd-btn" onClick={() => void handleOpenReleases()}>
+                Open Releases
+              </button>
+            </div>
+          </div>
+
+          {updateError ? (
+            <div className="kd-alert" style={{ marginBottom: '8px', fontSize: '12px' }}>
+              {updateError}
+            </div>
+          ) : updateResult?.ok && updateResult.updateAvailable ? (
+            <div
+              className="kd-alert kd-alert-success"
+              style={{
+                marginBottom: '8px',
+                fontSize: '12px',
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '8px',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <span>
+                Update available: v{updateResult.latestVersion} (you have v
+                {updateResult.currentVersion})
+              </span>
+              {updateResult.downloadUrl ? (
+                <button
+                  type="button"
+                  className="kd-btn kd-btn-primary"
+                  disabled={updateBusy !== null}
+                  onClick={() => {
+                    if (updateResult.downloadUrl) void handleInstallUpdate(updateResult.downloadUrl);
+                  }}
+                >
+                  {updateBusy === 'installing' ? 'Downloading…' : 'Download & Install Update'}
+                </button>
+              ) : (
+                <span className="kd-muted">Installer not attached — use Open Releases.</span>
+              )}
+            </div>
+          ) : updateResult?.ok ? (
+            <div className="kd-muted" style={{ fontSize: '12px', marginBottom: '8px' }}>
+              Up to date (v{updateResult.currentVersion})
+            </div>
+          ) : null}
+
+          <label className="kd-field">
+            <span>GitHub Token (Private Repo)</span>
+            <div className="kd-row" style={{ gap: '8px', flexWrap: 'nowrap' }}>
+              <input
+                type="password"
+                className="kd-input kd-mono"
+                autoComplete="off"
+                placeholder={
+                  desktopConfig.githubUpdateToken
+                    ? 'Token saved — enter a new one to replace it'
+                    : 'Optional: fine-grained token with Contents: Read'
+                }
+                value={tokenDraft}
+                onChange={(e) => setTokenDraft(e.target.value)}
+              />
+              <button
+                type="button"
+                className="kd-btn"
+                disabled={!tokenDraft.trim()}
+                onClick={() => void handleSaveToken()}
+              >
+                Save
+              </button>
+              {desktopConfig.githubUpdateToken && (
+                <button
+                  type="button"
+                  className="kd-btn kd-btn-danger"
+                  onClick={() => void handleClearToken()}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </label>
         </div>
       </CollapsibleSection>
     </div>

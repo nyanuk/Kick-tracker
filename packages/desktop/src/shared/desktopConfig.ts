@@ -5,6 +5,8 @@ export interface DesktopConfig {
   resourceSaverEnabled: boolean;
   startMinimizedToTray: boolean;
   xpStagnationThresholdMinutes: number;
+  /** Optional GitHub token (Contents: Read) used to check/download private-repo releases. */
+  githubUpdateToken: string | null;
 }
 
 export const MIN_XP_STAGNATION_THRESHOLD_MINUTES = 1;
@@ -29,6 +31,7 @@ export function createDefaultDesktopConfig(): DesktopConfig {
     resourceSaverEnabled: true,
     startMinimizedToTray: false,
     xpStagnationThresholdMinutes: 25,
+    githubUpdateToken: null,
   };
 }
 
@@ -72,10 +75,16 @@ export function normalizeDesktopConfig(raw: unknown): DesktopConfig {
     );
   }
 
+  const githubUpdateToken =
+    typeof raw.githubUpdateToken === 'string' && raw.githubUpdateToken.trim() !== ''
+      ? raw.githubUpdateToken.trim()
+      : null;
+
   return {
     workerMode,
     resourceSaverEnabled,
     startMinimizedToTray,
     xpStagnationThresholdMinutes,
+    githubUpdateToken,
   };
 }

@@ -123,7 +123,20 @@ export const IPC_CHANNELS = {
   EXPORT_JSON_DIALOG: 'kick-desktop:export-json-dialog',
   IMPORT_JSON_DIALOG: 'kick-desktop:import-json-dialog',
   EXPORT_CSV_DIALOG: 'kick-desktop:export-csv-dialog',
+  CHECK_FOR_UPDATES: 'kick-desktop:check-for-updates',
+  INSTALL_UPDATE: 'kick-desktop:install-update',
+  OPEN_RELEASES_PAGE: 'kick-desktop:open-releases-page',
 } as const;
+
+export interface DesktopUpdateCheckResult {
+  ok: boolean;
+  currentVersion: string;
+  latestVersion: string | null;
+  updateAvailable: boolean;
+  releaseUrl: string;
+  downloadUrl: string | null;
+  error?: string;
+}
 
 export type DesktopActionResult =
   | { ok: true; snapshot: DesktopStateSnapshot }
@@ -147,6 +160,9 @@ export interface KickDesktopApi {
   exportJsonDialog(): Promise<DesktopDialogResult>;
   importJsonDialog(mode: 'replace' | 'merge'): Promise<DesktopImportDialogResult>;
   exportCsvDialog(kind: 'rewards' | 'channels'): Promise<DesktopDialogResult>;
+  checkForUpdates(): Promise<DesktopUpdateCheckResult>;
+  installUpdate(downloadUrl: string): Promise<DesktopDialogResult>;
+  openReleasesPage(): Promise<void>;
 }
 
 /**
