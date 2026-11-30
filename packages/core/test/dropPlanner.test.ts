@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { parseDropCampaignsAndProgress } from '../src/drops/dropPlanner.js';
-import { selectNextDropCampaign } from '../src/drops/dropPlanner.js';
+import {
+  parseDropCampaignsAndProgress,
+  planDropSchedule,
+  refreshDropCampaignStatuses,
+  selectNextDropCampaign,
+} from '../src/drops/dropPlanner.js';
 
 const NOW_MS = Date.parse('2026-11-29T15:00:00.000Z');
 
@@ -138,5 +142,211 @@ describe('parseDropCampaignsAndProgress & selectNextDropCampaign', () => {
         dropsExcludedCampaignIds: [],
       }, NOW_MS)?.id,
     ).toBe('camp-long');
+  });
+
+  it('preserves upcoming campaigns, infers badge/emote category & imageUrl, and promotes upcoming->active & active->expired', () => {
+    const parsed = parseDropCampaignsAndProgress(
+      {
+        data: [
+          {
+            id: 'camp-upcoming',
+            name: 'Flash Event',
+            status: 'upcoming',
+            starts_at: '2026-11-29T16:00:00Z',
+            ends_at: '2026-11-29T19:00:00Z',
+            category: { name: 'Valorant', slug: 'valorant' },
+            rewards: [
+              {
+                id: 'r-badge',
+                name: 'Flash Chat Badge',
+                required_units: 60,
+                type: 'badge',
+                image_url: 'https://cdn.kick.com/badge.png',
+              },
+              {
+                id: 'r-emote',
+                name: 'Flash Pog Emote',
+                required_units: 120,
+                imageUrl: 'https://cdn.kick.com/emote.png',
+              },
+            ],
+          },
+          {
+            id: 'camp-ending-soon',
+            name: 'Ending Event',
+            status: 'active',
+            starts_at: '2026-11-29T12:00:00Z',
+            ends_at: '2026-11-29T16:30:00Z',
+            category: { name: 'Rust', slug: 'rust' },
+            rewards: [{ id: 'r-rust', name: 'Rust Crate', required_units: 60 }],
+          },
+        ],
+      },
+      null,
+      NOW_MS,
+    );
+
+    expect(parsed).toHaveLength(2);
+    const upcoming = parsed.find((c) => c.id === 'camp-upcoming')!;
+    expect(upcoming.status).toBe('upcoming');
+    expect(upcoming.rewards[0].itemCategory).toBe('badge');
+    expect(upcoming.rewards[0].imageUrl).toBe('https://cdn.kick.com/badge.png');
+    expect(upcoming.rewards[1].itemCategory).toBe('emote');
+    expect(upcoming.rewards[1].imageUrl).toBe('https://cdn.kick.com/emote.png');
+
+    // Advance clock to 16:35Z: camp-upcoming is active, camp-ending-soon expired
+    const laterMs = Date.parse('2026-11-29T16:35:00.000Z');
+    const refreshed = refreshDropCampaignStatuses(parsed, laterMs);
+    expect(refreshed.newlyActivated.map((c) => c.id)).toEqual(['camp-upcoming']);
+    expect(refreshed.newlyExpired.map((c) => c.id)).toEqual(['camp-ending-soon']);
+    expect(refreshed.campaigns).toHaveLength(1);
+    expect(refreshed.campaigns[0].id).toBe('camp-upcoming');
+    expect(refreshed.campaigns[0].status).toBe('active');
+  });
+
+  it('uses EDF + Moore-Hodgson scheduling to finish maximum campaigns and skips impossible campaigns', () => {
+    const campaigns = parseDropCampaignsAndProgress(
+      {
+        data: [
+          // 14-day marathon drop
+          {
+            id: 'camp-long',
+            name: 'Long Event',
+            starts_at: '2026-11-20T00:00:00Z',
+            ends_at: '2026-12-15T00:00:00Z',
+            category: { name: 'GTA V', slug: 'grand-theft-auto-v' },
+            rewards: [{ id: 'l1', name: 'Long Badge', required_units: 600 }],
+          },
+          // Tight flash drop: 2h needed in 3h window
+          {
+            id: 'camp-flash',
+            name: 'Flash Drop',
+            starts_at: '2026-11-29T14:00:00Z',
+            ends_at: '2026-11-29T18:00:00Z',
+            category: { name: 'CS2', slug: 'counter-strike-2' },
+            rewards: [{ id: 'f1', name: 'Flash Badge', required_units: 120 }],
+          },
+          // Tight drop #2: 2h needed in 5h window
+          {
+            id: 'camp-tight2',
+            name: 'Second Tight Drop',
+            starts_at: '2026-11-29T14:00:00Z',
+            ends_at: '2026-11-29T20:00:00Z',
+            category: { name: 'Valorant', slug: 'valorant' },
+            rewards: [{ id: 't1', name: 'Valo Emote', required_units: 120 }],
+          },
+          // Impossible drop: 4h needed in 1h remaining
+          {
+            id: 'camp-impossible',
+            name: 'Too Late Drop',
+            starts_at: '2026-11-29T10:00:00Z',
+            ends_at: '2026-11-29T16:00:00Z',
+            category: { name: 'Rust', slug: 'rust' },
+            rewards: [{ id: 'i1', name: 'Rust Badge', required_units: 240 }],
+          },
+        ],
+      },
+      null,
+      NOW_MS,
+    );
+
+    const plan = planDropSchedule(
+      campaigns,
+      { dropsPinnedCampaignId: null, dropsExcludedCampaignIds: [] },
+      NOW_MS,
+    );
+
+    expect(plan.activeTarget?.id).toBe('camp-flash');
+    const flash = plan.entries.find((e) => e.campaign.id === 'camp-flash')!;
+    const tight2 = plan.entries.find((e) => e.campaign.id === 'camp-tight2')!;
+    const long = plan.entries.find((e) => e.campaign.id === 'camp-long')!;
+    const impossible = plan.entries.find((e) => e.campaign.id === 'camp-impossible')!;
+
+    expect(flash.state).toBe('farming');
+    expect(flash.isShortWindow).toBe(true);
+    expect(flash.queueOrder).toBe(1);
+    expect(tight2.queueOrder).toBe(2);
+    expect(tight2.willCompleteAllInQueue).toBe(true);
+    expect(long.queueOrder).toBe(3);
+    expect(impossible.state).toBe('impossible');
+    expect(plan.totals.activeBadgesRemaining).toBe(3);
+    expect(plan.totals.activeEmotesRemaining).toBe(1);
+  });
+
+  it('handles partial-tier achievability and live-channel-aware fallback switching', () => {
+    const campaigns = parseDropCampaignsAndProgress(
+      {
+        data: [
+          {
+            id: 'camp-partial',
+            name: 'Partial Flash',
+            starts_at: '2026-11-29T13:00:00Z',
+            ends_at: '2026-11-29T17:00:00Z', // 2h left
+            category: { name: 'Arkheron', slug: 'arkheron' },
+            rewards: [
+              { id: 'p-emote', name: 'Quick Emote', required_units: 60 },
+              { id: 'p-badge', name: 'Long Badge', required_units: 240 },
+            ],
+          },
+          {
+            id: 'camp-backup',
+            name: 'Backup Drop',
+            starts_at: '2026-11-29T00:00:00Z',
+            ends_at: '2026-12-05T00:00:00Z',
+            category: { name: 'Valorant', slug: 'valorant' },
+            rewards: [{ id: 'b-badge', name: 'Val Badge', required_units: 90 }],
+          },
+        ],
+      },
+      null,
+      NOW_MS,
+    );
+
+    // #1 has no live channels; #2 does -> select #2 and record #1 in waitingForLive
+    const planOfflineTop = planDropSchedule(
+      campaigns,
+      { dropsPinnedCampaignId: null, dropsExcludedCampaignIds: [] },
+      NOW_MS,
+      {
+        valostreamer: {
+          slug: 'valostreamer',
+          isLive: true,
+          category: 'Valorant',
+          categorySlug: 'valorant',
+          viewerCount: 500,
+        },
+      },
+    );
+    expect(planOfflineTop.activeTarget?.id).toBe('camp-backup');
+    expect(planOfflineTop.waitingForLive.map((w) => w.campaign.id)).toEqual(['camp-partial']);
+    const partialEntry = planOfflineTop.entries.find((e) => e.campaign.id === 'camp-partial')!;
+    expect(partialEntry.achievableWatchMinutes).toBe(60);
+    expect(partialEntry.achievableRewardsCount).toBe(1);
+    expect(partialEntry.unclaimedRewardsCount).toBe(2);
+
+    // Once #1 gets a live channel, scheduler switches immediately to #1
+    const planLiveTop = planDropSchedule(
+      campaigns,
+      { dropsPinnedCampaignId: null, dropsExcludedCampaignIds: [] },
+      NOW_MS,
+      {
+        arkstreamer: {
+          slug: 'arkstreamer',
+          isLive: true,
+          category: 'Arkheron',
+          categorySlug: 'arkheron',
+          viewerCount: 120,
+        },
+        valostreamer: {
+          slug: 'valostreamer',
+          isLive: true,
+          category: 'Valorant',
+          categorySlug: 'valorant',
+          viewerCount: 500,
+        },
+      },
+    );
+    expect(planLiveTop.activeTarget?.id).toBe('camp-partial');
+    expect(planLiveTop.waitingForLive).toHaveLength(0);
   });
 });

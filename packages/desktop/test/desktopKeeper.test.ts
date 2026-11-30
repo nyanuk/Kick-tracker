@@ -2384,4 +2384,160 @@ describe('desktopKeeperEngine', () => {
     expect(mock.actions.openCollectiblesPage).toHaveBeenCalledTimes(1);
     expect(openPageRes.snapshot.status.isKickWindowVisible).toBe(true);
   });
+
+  it('promotes upcoming drops to active on poll, falls back when #1 drop has no live channel, switches when #1 goes live, and detects newly published drops', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const mock = createMockActions();
+
+    const t0 = Date.parse('2026-11-29T15:00:00.000Z');
+    const tActivated = Date.parse('2026-11-29T15:35:00.000Z');
+
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+    await engine.dispatchAction({
+      type: 'KEEPER_UPDATE_CONFIG',
+      patch: { autoDropsEnabled: true, hopOnCategoryMismatch: true },
+    });
+    await engine.dispatchAction({ type: 'KEEPER_START' });
+
+    // Baseline scan: 1 active long drop (Valorant) + 1 upcoming flash drop (Arkheron starting at 15:30)
+    const baselineSnap = await engine.updateDropsCampaigns(
+      [
+        {
+          id: 'drop-long',
+          name: 'Long Valo Drop',
+          organizationName: 'Riot',
+          categoryName: 'Valorant',
+          categorySlug: 'valorant',
+          eligibleChannelSlugs: [],
+          startsAt: '2026-11-28T00:00:00.000Z',
+          endsAt: '2026-12-10T00:00:00.000Z',
+          status: 'active',
+          progressMinutes: 0,
+          maxRequiredMinutes: 240,
+          remainingMinutes: 240,
+          allClaimed: false,
+          hasReadyReward: false,
+          rewards: [
+            {
+              id: 'v1',
+              name: 'Valo Badge',
+              requiredMinutes: 240,
+              progressMinutes: 0,
+              claimed: false,
+              readyToClaim: false,
+              itemCategory: 'badge',
+            },
+          ],
+          updatedAt: new Date(t0).toISOString(),
+        },
+        {
+          id: 'drop-flash',
+          name: 'Flash Arkheron',
+          organizationName: 'Ark',
+          categoryName: 'Arkheron',
+          categorySlug: 'arkheron',
+          eligibleChannelSlugs: [],
+          startsAt: '2026-11-29T15:30:00.000Z',
+          endsAt: '2026-11-29T18:30:00.000Z',
+          status: 'upcoming',
+          progressMinutes: 0,
+          maxRequiredMinutes: 90,
+          remainingMinutes: 90,
+          allClaimed: false,
+          hasReadyReward: false,
+          rewards: [
+            {
+              id: 'a1',
+              name: 'Ark Emote',
+              requiredMinutes: 90,
+              progressMinutes: 0,
+              claimed: false,
+              readyToClaim: false,
+              itemCategory: 'emote',
+            },
+          ],
+          updatedAt: new Date(t0).toISOString(),
+        },
+      ],
+      t0,
+    );
+    expect(baselineSnap.status.activeDropCampaignId).toBe('drop-long');
+
+    // At tActivated (15:35), drop-flash becomes active! First poll has ONLY valo live -> farms drop-long
+    const poll1 = await engine.runPollCycle(
+      {
+        valopro: {
+          slug: 'valopro',
+          isLive: true,
+          category: 'Valorant',
+          categorySlug: 'valorant',
+          viewerCount: 800,
+        },
+      },
+      tActivated,
+    );
+    expect(poll1.status.activeDropCampaignId).toBe('drop-long');
+    expect(poll1.appState.keeperRuntime.activeChannelSlug).toBe('valopro');
+    expect(
+      poll1.appState.keeperRuntime.healthLog.some(
+        (e) => e.event === 'drop_detected' && e.detail.includes('Flash Arkheron'),
+      ),
+    ).toBe(true);
+
+    // Next poll: Arkheron streamer goes live -> immediately switches to drop-flash!
+    const poll2 = await engine.runPollCycle(
+      {
+        valopro: {
+          slug: 'valopro',
+          isLive: true,
+          category: 'Valorant',
+          categorySlug: 'valorant',
+          viewerCount: 800,
+        },
+        arkpro: {
+          slug: 'arkpro',
+          isLive: true,
+          category: 'Arkheron',
+          categorySlug: 'arkheron',
+          viewerCount: 150,
+        },
+      },
+      tActivated + 60_000,
+    );
+    expect(poll2.status.activeDropCampaignId).toBe('drop-flash');
+    expect(poll2.appState.keeperRuntime.activeChannelSlug).toBe('arkpro');
+
+    // Newly published drop after baseline logs drop_detected and notifies once
+    const newDropSnap = await engine.updateDropsCampaigns(
+      [
+        ...poll2.status.dropsCampaigns,
+        {
+          id: 'drop-brand-new',
+          name: 'Surprise CS2 Drop',
+          organizationName: 'ESL',
+          categoryName: 'Counter-Strike 2',
+          categorySlug: 'counter-strike-2',
+          eligibleChannelSlugs: ['esl_cs2'],
+          startsAt: new Date(tActivated).toISOString(),
+          endsAt: new Date(tActivated + 3 * 3_600_000).toISOString(),
+          status: 'active',
+          progressMinutes: 0,
+          maxRequiredMinutes: 60,
+          remainingMinutes: 60,
+          allClaimed: false,
+          hasReadyReward: false,
+          rewards: [],
+          updatedAt: new Date(tActivated + 120_000).toISOString(),
+        },
+      ],
+      tActivated + 120_000,
+    );
+    expect(
+      newDropSnap.appState.keeperRuntime.healthLog.some(
+        (e) => e.event === 'drop_detected' && e.detail.includes('Surprise CS2 Drop'),
+      ),
+    ).toBe(true);
+    expect(mock.notifications.some((n) => n.key === 'drop-new:drop-brand-new')).toBe(true);
+  });
 });

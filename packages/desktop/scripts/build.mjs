@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react';
 import { build } from 'vite';
 
 const rootDir = resolve(import.meta.dirname, '..');
+const appVersion = JSON.parse(readFileSync(resolve(rootDir, 'package.json'), 'utf8')).version;
 const distDir = resolve(rootDir, 'dist');
 
 const NODE_EXTERNALS = [
@@ -78,6 +79,9 @@ async function buildDesktop() {
     base: './',
     plugins: [react()],
     publicDir: false,
+    define: {
+      __APP_VERSION__: JSON.stringify(appVersion),
+    },
     build: {
       outDir: 'dist/renderer',
       emptyOutDir: true,

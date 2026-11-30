@@ -14,6 +14,7 @@ import {
 import type { DesktopConfig, DesktopWorkerMode } from '../../shared/desktopConfig.js';
 import type { DesktopDialogResult } from '../../shared/ipc.js';
 import { KICK_THEME } from '../theme.js';
+import { CollapsibleSection } from '../components/CollapsibleSection.js';
 import {
   cleanChannelSlug,
   formatDateTimeCompact,
@@ -38,6 +39,9 @@ export interface ChannelsTabProps {
   onScanCategory?: (category?: string) => Promise<DesktopActionOutcome>;
   onScanDrops?: () => Promise<DesktopActionOutcome>;
   onExportChannelsCsv: () => Promise<DesktopDialogResult>;
+  onNavigateTab?: (
+    tab: 'overview' | 'drops' | 'rewards' | 'collectibles' | 'channels' | 'settings',
+  ) => void;
 }
 
 const CATEGORY_PRESETS: readonly string[] = [
@@ -162,6 +166,7 @@ export function ChannelsTab({
   onScanCategory,
   onScanDrops,
   onExportChannelsCsv,
+  onNavigateTab,
 }: ChannelsTabProps) {
   const [newPrioritySlug, setNewPrioritySlug] = useState('');
   const [lookupSlugDraft, setLookupSlugDraft] = useState('');
@@ -414,17 +419,18 @@ export function ChannelsTab({
     <div className="kd-stack">
       {channelError && <div className="kd-alert">{channelError}</div>}
 
-      <section
-        className="kd-card"
-        style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+      <CollapsibleSection
+        title="Quick Kick Channel Lookup"
+        subtitle="Look up any Kick streamer live inside the app to check online status, category, viewers, and add them directly to Priority."
+        defaultOpen={Boolean(lastChannelLookup)}
+        summaryRight={
+          lastChannelLookup ? (
+            <span className="kd-badge kd-mono">
+              {lastChannelLookup.displayName || lastChannelLookup.slug}
+            </span>
+          ) : undefined
+        }
       >
-        <div style={{ marginBottom: '10px' }}>
-          <h2 className="kd-section-title">Quick Kick Channel Lookup</h2>
-          <p className="kd-muted kd-subtext">
-            Look up any Kick streamer live inside the app to check online status, category,
-            viewers, and add them directly to Priority.
-          </p>
-        </div>
 
         <form
           className="kd-row"
@@ -507,19 +513,48 @@ export function ChannelsTab({
             </div>
           );
         })()}
-      </section>
+      </CollapsibleSection>
 
-      <section
-        className="kd-card"
-        style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+      <CollapsibleSection
+        title="Autonomous Drop Farming & Stream Hopping"
+        subtitle="Automatically scans active Kick Drops & your progress, targets the best category (and 24/7 streams), and hops channels if a streamer changes category or stalls."
+        defaultOpen={false}
+        summaryRight={
+          <>
+            <span
+              className={
+                state.keeperConfig.autoDropsEnabled
+                  ? 'kd-badge kd-pill-live kd-mono'
+                  : 'kd-badge kd-pill-muted kd-mono'
+              }
+            >
+              Auto Drops: {state.keeperConfig.autoDropsEnabled ? 'ON' : 'OFF'}
+            </span>
+            {activeDropCampaignId && (
+              <span className="kd-badge kd-mono">
+                {dropsCampaigns.find((c) => c.id === activeDropCampaignId)?.categoryName ?? 'Active'}
+              </span>
+            )}
+            {onNavigateTab && (
+              <button
+                type="button"
+                className="kd-btn"
+                style={{ padding: '4px 8px', fontSize: '11px' }}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onNavigateTab('drops');
+                }}
+              >
+                Open Drops Tab &rarr;
+              </button>
+            )}
+          </>
+        }
       >
         <div className="kd-row" style={{ flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
-          <div>
-            <h2 className="kd-section-title">Autonomous Drop Farming &amp; Stream Hopping</h2>
-            <p className="kd-muted kd-subtext">
-              Automatically scans active Kick Drops &amp; your progress, targets the best category
-              (and 24/7 streams), and hops channels if a streamer changes category or stalls.
-            </p>
+          <div className="kd-muted" style={{ fontSize: '12px' }}>
+            Scan &amp; configure drop targeting:
           </div>
           <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
             {dropsLastScannedAt && (
@@ -727,15 +762,14 @@ export function ChannelsTab({
             })}
           </div>
         )}
-      </section>
+      </CollapsibleSection>
 
-      <div className="kd-grid-2">
-        <section
-          className="kd-card"
-          style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
-        >
-          <div style={{ marginBottom: '10px' }}>
-            <h2 className="kd-section-title">Priority Channel List</h2>
+      <section
+        className="kd-card"
+        style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+      >
+        <div style={{ marginBottom: '10px' }}>
+          <h2 className="kd-section-title">Priority Channel List</h2>
             <p className="kd-muted kd-subtext">
               Keeper automatically snaps back to the highest-ranked live channel (#1 &gt; #2 &gt;
               #3...).
@@ -849,16 +883,17 @@ export function ChannelsTab({
           )}
         </section>
 
-        <section
-          className="kd-card"
-          style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+        <CollapsibleSection
+          title="Fallback Mode & Background Worker"
+          subtitle="Configure stream fallback behavior and desktop background playback tuning."
+          defaultOpen={false}
+          summaryRight={
+            <>
+              <span className="kd-badge kd-mono">{state.keeperConfig.fallbackMode}</span>
+              <span className="kd-badge kd-mono">{desktopConfig.workerMode}</span>
+            </>
+          }
         >
-          <div style={{ marginBottom: '10px' }}>
-            <h2 className="kd-section-title">Fallback Mode &amp; Background Worker</h2>
-            <p className="kd-muted kd-subtext">
-              Configure stream fallback behavior and desktop background playback tuning.
-            </p>
-          </div>
 
           <div className="kd-stack" style={{ gap: '8px', marginBottom: '12px' }}>
             {FALLBACK_MODE_OPTIONS.map((opt) => {
@@ -1167,20 +1202,19 @@ export function ChannelsTab({
               </label>
             </div>
           </div>
-        </section>
-      </div>
+        </CollapsibleSection>
 
-      <section
-        className="kd-card"
-        style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+      <CollapsibleSection
+        title="Per-Channel Watch-Time Leaderboard"
+        subtitle="Active watch time tracked across desktop background worker sessions and imported history."
+        defaultOpen={false}
+        summaryRight={
+          <span className="kd-badge kd-mono">{leaderboard.length} channels</span>
+        }
       >
         <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap' }}>
-          <div>
-            <h2 className="kd-section-title">Per-Channel Watch-Time Leaderboard</h2>
-            <p className="kd-muted kd-subtext">
-              Active watch time tracked across desktop background worker sessions and imported
-              history.
-            </p>
+          <div className="kd-muted" style={{ fontSize: '12px' }}>
+            Watch-time breakdown per channel:
           </div>
           <button
             type="button"
@@ -1270,22 +1304,21 @@ export function ChannelsTab({
             </table>
           </div>
         )}
-      </section>
+      </CollapsibleSection>
 
-      <section
-        className="kd-card"
-        style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+      <CollapsibleSection
+        title="Live Keeper Health Log"
+        subtitle="Newest events first — channel switches, stall recoveries, auth halts, and auto-claim guardrails."
+        defaultOpen={false}
+        summaryRight={
+          <>
+            {healthLogNewestFirst[0] && (
+              <span className="kd-badge kd-mono">{healthLogNewestFirst[0].event}</span>
+            )}
+            <span className="kd-badge kd-mono">{healthLogNewestFirst.length} entries</span>
+          </>
+        }
       >
-        <div className="kd-row" style={{ marginBottom: '12px' }}>
-          <div>
-            <h2 className="kd-section-title">Live Keeper Health Log</h2>
-            <p className="kd-muted kd-subtext">
-              Newest events first — channel switches, stall recoveries, auth halts, and auto-claim
-              guardrails.
-            </p>
-          </div>
-          <span className="kd-badge kd-mono">{healthLogNewestFirst.length} entries</span>
-        </div>
 
         {healthLogNewestFirst.length === 0 ? (
           <div className="kd-empty">No Keeper health log events recorded yet.</div>
@@ -1324,7 +1357,7 @@ export function ChannelsTab({
             </table>
           </div>
         )}
-      </section>
+      </CollapsibleSection>
     </div>
   );
 }

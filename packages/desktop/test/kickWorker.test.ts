@@ -14,6 +14,7 @@ import {
   fetchChannelLiveMap,
   fetchDropsCampaignsAndProgress,
   fetchKickAccountAndInventory,
+  fetchLiveChannelsForDrops,
   isAllowedKickNavigationUrl,
   isAllowedOAuthPopupUrl,
   markKickRewardsUnboxed,
@@ -1846,6 +1847,103 @@ describe('createKickWorkerManager', () => {
       // col-uuid-1 appears once via rw-1 (no duplicate kick-collectible:col-uuid-1), while col-uuid-2 is backlogged via collectible record
       expect(payload.inventoryRewards.filter((r) => r.collectibleId === 'col-uuid-1')).toHaveLength(1);
       expect(payload.inventoryRewards.some((r) => r.collectibleId === 'col-uuid-2')).toBe(true);
+    });
+
+    it('fetchChannelLiveMap and fetchLiveChannelsForDrops scan active and soon-upcoming drop categories & eligible channels', async () => {
+      const nowMs = Date.parse('2026-11-29T15:00:00.000Z');
+      const requestedUrls: string[] = [];
+      const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        if (url.includes('/api/v2/channels/esl_cs2')) {
+          return new Response(
+            JSON.stringify({
+              slug: 'esl_cs2',
+              user: { username: 'ESL_CS2' },
+              livestream: {
+                id: 901,
+                is_live: true,
+                session_title: 'Major Finals Drops',
+                viewer_count: 15000,
+                categories: [{ name: 'Counter-Strike 2', slug: 'counter-strike-2' }],
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (url.includes('subcategory=valorant')) {
+          return new Response(
+            JSON.stringify({
+              data: [
+                {
+                  slug: 'valostreamer',
+                  is_live: true,
+                  session_title: 'Ranked Drops',
+                  viewer_count: 1200,
+                  channel: { slug: 'valostreamer', user: { username: 'ValoStreamer' } },
+                  categories: [{ name: 'Valorant', slug: 'valorant' }],
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }) as unknown as typeof fetch;
+
+      const state = createDefaultAppState();
+      state.keeperConfig.autoDropsEnabled = true;
+
+      const campaigns = [
+        {
+          id: 'c-active',
+          name: 'CS2 Active',
+          organizationName: 'ESL',
+          categoryName: 'Counter-Strike 2',
+          categorySlug: 'counter-strike-2',
+          eligibleChannelSlugs: ['esl_cs2'],
+          startsAt: '2026-11-29T12:00:00.000Z',
+          endsAt: '2026-11-29T20:00:00.000Z',
+          status: 'active' as const,
+          progressMinutes: 0,
+          maxRequiredMinutes: 60,
+          remainingMinutes: 60,
+          allClaimed: false,
+          hasReadyReward: false,
+          rewards: [],
+          updatedAt: new Date(nowMs).toISOString(),
+        },
+        {
+          id: 'c-soon',
+          name: 'Valo Upcoming',
+          organizationName: 'Riot',
+          categoryName: 'Valorant',
+          categorySlug: 'valorant',
+          eligibleChannelSlugs: [],
+          startsAt: '2026-11-29T15:30:00.000Z',
+          endsAt: '2026-11-29T19:30:00.000Z',
+          status: 'upcoming' as const,
+          progressMinutes: 0,
+          maxRequiredMinutes: 60,
+          remainingMinutes: 60,
+          allClaimed: false,
+          hasReadyReward: false,
+          rewards: [],
+          updatedAt: new Date(nowMs).toISOString(),
+        },
+      ];
+
+      const liveFromState = await fetchChannelLiveMap(state, {}, mockFetch, nowMs, campaigns);
+      expect(liveFromState.esl_cs2?.isLive).toBe(true);
+      expect(liveFromState.valostreamer?.isLive).toBe(true);
+      expect(requestedUrls.some((u) => u.includes('subcategory=valorant'))).toBe(true);
+
+      const liveFromDrops = await fetchLiveChannelsForDrops(campaigns, {}, mockFetch, nowMs);
+      expect(liveFromDrops.esl_cs2?.isLive).toBe(true);
+      expect(liveFromDrops.valostreamer?.isLive).toBe(true);
     });
   });
 });

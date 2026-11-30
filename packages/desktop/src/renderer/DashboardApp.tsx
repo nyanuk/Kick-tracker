@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { startTransition, useEffect, useRef, useState } from 'react';
 import { formatWatchMinutes } from '@kick-tracker/core';
 import type {
   DesktopConfig,
@@ -21,11 +21,26 @@ import {
 } from './desktopView.js';
 import { ChannelsTab } from './tabs/ChannelsTab.js';
 import { CollectiblesInventoryView } from './components/CollectiblesInventoryView.js';
+import { DropsTab } from './tabs/DropsTab.js';
 import { OverviewTab } from './tabs/OverviewTab.js';
 import { RewardsTab, type ManualRewardPayload } from './tabs/RewardsTab.js';
 import { SettingsTab } from './tabs/SettingsTab.js';
+import { CommandPalette, type PaletteCommand } from './components/CommandPalette.js';
+import { ToastStack, useToasts } from './components/ToastStack.js';
+import { APP_VERSION } from './appVersion.js';
+import {
+  BrowserSignInProgress,
+  ExtensionSetupGuide,
+  browserButtonLabel,
+} from './components/BrowserSignIn.js';
 
-export type DashboardTabId = 'overview' | 'rewards' | 'collectibles' | 'channels' | 'settings';
+export type DashboardTabId =
+  | 'overview'
+  | 'drops'
+  | 'rewards'
+  | 'collectibles'
+  | 'channels'
+  | 'settings';
 
 export interface DashboardAppProps {
   initialSnapshot?: DesktopStateSnapshot;
@@ -35,6 +50,7 @@ export interface DashboardAppProps {
 
 const TABS: Array<{ id: DashboardTabId; label: string }> = [
   { id: 'overview', label: 'Overview' },
+  { id: 'drops', label: 'Drops' },
   { id: 'rewards', label: 'Rewards' },
   { id: 'collectibles', label: 'Collectibles' },
   { id: 'channels', label: 'Channels' },
@@ -47,6 +63,7 @@ function resolveInitialTab(initialTab?: DashboardTabId): DashboardTabId {
     const hash = window.location.hash.replace(/^#/, '').toLowerCase();
     if (
       hash === 'overview' ||
+      hash === 'drops' ||
       hash === 'rewards' ||
       hash === 'collectibles' ||
       hash === 'channels' ||
@@ -108,6 +125,58 @@ export function DashboardApp({
   const [nowMs, setNowMs] = useState<number>(() => nowMsOverride ?? Date.now());
   const [headerError, setHeaderError] = useState<string | null>(null);
   const [busyWorkerControl, setBusyWorkerControl] = useState<boolean>(false);
+  const menuRef = useRef<HTMLDetailsElement | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState<boolean>(false);
+  const [showSignInSetup, setShowSignInSetup] = useState<boolean>(false);
+  const { toasts, pushToast, dismissToast } = useToasts();
+
+  // Celebrate a completed sign-in (browser or in-app) from whichever tab is open.
+  const authPhase = snapshot?.status.browserAuth?.phase;
+  const authMessage = snapshot?.status.browserAuth?.message;
+  const prevAuthPhaseRef = useRef<string | undefined>(authPhase);
+  useEffect(() => {
+    const prev = prevAuthPhaseRef.current;
+    prevAuthPhaseRef.current = authPhase;
+    if (authPhase === 'connected' && prev !== undefined && prev !== 'connected') {
+      pushToast('success', authMessage ?? 'Signed in to Kick');
+    }
+  }, [authPhase, authMessage, pushToast]);
+  // Latest tab selector for the global keyboard handler (avoids re-binding listeners).
+  const selectTabRef = useRef<(tab: DashboardTabId) => void>(() => undefined);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const handlePointerDown = (event: MouseEvent): void => {
+      if (menuRef.current && menuRef.current.open && !menuRef.current.contains(event.target as Node)) {
+        menuRef.current.open = false;
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && menuRef.current?.open) {
+        menuRef.current.open = false;
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        if (menuRef.current) menuRef.current.open = false;
+        setPaletteOpen((open) => !open);
+        return;
+      }
+      if (event.altKey && !event.ctrlKey && !event.metaKey && /^[1-6]$/.test(event.key)) {
+        const tab = TABS[Number(event.key) - 1];
+        if (tab) {
+          event.preventDefault();
+          selectTabRef.current(tab.id);
+        }
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     if (initialSnapshot !== undefined) {
@@ -133,8 +202,9 @@ export function DashboardApp({
         }
       });
 
+    // Background pushes are non-urgent: let typing/clicks interrupt a large re-render.
     const unsubscribe = api.subscribeSnapshot((nextSnapshot) => {
-      if (mounted) setSnapshot(nextSnapshot);
+      if (mounted) startTransition(() => setSnapshot(nextSnapshot));
     });
 
     return () => {
@@ -148,12 +218,40 @@ export function DashboardApp({
       setNowMs(nowMsOverride);
       return;
     }
-    const timer = setInterval(() => setNowMs(Date.now()), 15_000);
-    return () => clearInterval(timer);
+    // Countdowns only need minute precision; pause entirely while the window is
+    // hidden/minimized and catch up instantly when it becomes visible again.
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const tick = (): void => startTransition(() => setNowMs(Date.now()));
+    const start = (): void => {
+      if (timer === null) timer = setInterval(tick, 15_000);
+    };
+    const stop = (): void => {
+      if (timer !== null) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+    const handleVisibility = (): void => {
+      if (document.visibilityState === 'hidden') {
+        stop();
+      } else {
+        tick();
+        start();
+      }
+    };
+    start();
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [nowMsOverride]);
 
   const handleSelectTab = (tab: DashboardTabId): void => {
     setActiveTab(tab);
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
     if (initialTab === undefined && typeof window !== 'undefined') {
       try {
         window.history.replaceState(null, '', `#${tab}`);
@@ -162,6 +260,8 @@ export function DashboardApp({
       }
     }
   };
+
+  selectTabRef.current = handleSelectTab;
 
   if (!snapshot) {
     return (
@@ -172,6 +272,12 @@ export function DashboardApp({
         >
           {headerError || 'Loading Kick Tracker Desktop Dashboard...'}
         </div>
+        {!headerError && (
+          <div className="kd-grid-2" aria-hidden="true">
+            <div className="kd-skeleton" style={{ height: '180px' }} />
+            <div className="kd-skeleton" style={{ height: '180px' }} />
+          </div>
+        )}
       </div>
     );
   }
@@ -206,7 +312,10 @@ export function DashboardApp({
     }
   };
 
-  const runHeaderAction = async (action: DesktopRendererAction): Promise<void> => {
+  const runHeaderAction = async (
+    action: DesktopRendererAction,
+    successMessage?: string,
+  ): Promise<void> => {
     if (busyWorkerControl) return;
     setBusyWorkerControl(true);
     setHeaderError(null);
@@ -214,6 +323,9 @@ export function DashboardApp({
       const res = await dispatch(action);
       if (!res.ok) {
         setHeaderError(res.error);
+        pushToast('error', res.error);
+      } else if (successMessage) {
+        pushToast('success', successMessage);
       }
     } finally {
       setBusyWorkerControl(false);
@@ -250,15 +362,138 @@ export function DashboardApp({
     return api.exportCsvDialog(kind);
   };
 
+  const dropsBadgeCount = (status.dropsCampaigns ?? []).filter(
+    (c) => c.status === 'active' || c.status === 'upcoming',
+  ).length;
+
+  const closeMenu = (): void => {
+    if (menuRef.current) {
+      menuRef.current.open = false;
+    }
+  };
+
+  const keeperEnabled = appState.keeperConfig.enabled;
+  const autoDropsEnabled = appState.keeperConfig.autoDropsEnabled;
+  const paletteCommands: PaletteCommand[] = [
+    ...TABS.map((tab, idx) => ({
+      id: `nav-${tab.id}`,
+      label: `Go to ${tab.label}`,
+      group: 'Navigate',
+      hint: `Alt+${idx + 1}`,
+      keywords: 'tab open page',
+      run: () => handleSelectTab(tab.id),
+    })),
+    {
+      id: 'player-toggle',
+      label: keeperEnabled ? 'Stop Background Player' : 'Start Background Player',
+      group: 'Player',
+      keywords: 'keeper worker play pause',
+      disabled: busyWorkerControl,
+      run: () =>
+        void runHeaderAction(
+          { type: keeperEnabled ? 'KEEPER_STOP' : 'KEEPER_START' },
+          keeperEnabled ? 'Background player stopped' : 'Background player started',
+        ),
+    },
+    {
+      id: 'kick-window',
+      label: status.isKickWindowVisible ? 'Hide Kick Window' : 'Show Kick Window',
+      group: 'Player',
+      keywords: 'preview stream',
+      disabled: busyWorkerControl,
+      run: () => void runHeaderAction({ type: 'TOGGLE_KICK_WINDOW' }),
+    },
+    {
+      id: 'auto-drops',
+      label: autoDropsEnabled ? 'Disable Autonomous Drop Farming' : 'Enable Autonomous Drop Farming',
+      group: 'Drops',
+      keywords: 'auto drops farm',
+      disabled: busyWorkerControl,
+      run: () =>
+        void runHeaderAction(
+          { type: 'KEEPER_UPDATE_CONFIG', patch: { autoDropsEnabled: !autoDropsEnabled } },
+          autoDropsEnabled ? 'Auto drop farming off' : 'Auto drop farming on',
+        ),
+    },
+    {
+      id: 'scan-drops',
+      label: 'Scan Drops Now',
+      group: 'Drops',
+      keywords: 'refresh campaigns',
+      disabled: busyWorkerControl,
+      run: () => void runHeaderAction({ type: 'SCAN_DROPS_NOW' }, 'Drops scan complete'),
+    },
+    {
+      id: 'claim-ready',
+      label: 'Claim Ready Rewards Now',
+      group: 'Rewards',
+      keywords: 'open cases claim drops',
+      disabled: busyWorkerControl,
+      run: () => void runHeaderAction({ type: 'CLAIM_READY_NOW' }, 'Claim attempt finished'),
+    },
+    {
+      id: 'sync-account',
+      label: 'Sync Account & Inventory',
+      group: 'Account',
+      keywords: 'refresh profile backtrack',
+      disabled: busyWorkerControl,
+      run: () => void runHeaderAction({ type: 'SYNC_ACCOUNT_NOW' }, 'Account & inventory synced'),
+    },
+    {
+      id: 'resource-saver',
+      label: desktopConfig.resourceSaverEnabled ? 'Turn Resource Saver Off' : 'Turn Resource Saver On',
+      group: 'Worker',
+      keywords: 'cpu memory performance eco',
+      disabled: busyWorkerControl,
+      run: () =>
+        void runHeaderAction(
+          {
+            type: 'UPDATE_DESKTOP_CONFIG',
+            patch: { resourceSaverEnabled: !desktopConfig.resourceSaverEnabled },
+          },
+          desktopConfig.resourceSaverEnabled ? 'Resource saver off' : 'Resource saver on',
+        ),
+    },
+    ...(['hidden', 'offscreen_1fps', 'micro_window'] as const).map((mode) => ({
+      id: `mode-${mode}`,
+      label: `Worker Mode: ${formatWorkerModeLabel(mode)}`,
+      group: 'Worker',
+      keywords: 'mode background',
+      disabled: busyWorkerControl || desktopConfig.workerMode === mode,
+      run: () =>
+        void runHeaderAction(
+          { type: 'UPDATE_DESKTOP_CONFIG', patch: { workerMode: mode } },
+          `Worker mode: ${formatWorkerModeLabel(mode)}`,
+        ),
+    })),
+    {
+      id: 'export-json',
+      label: 'Export Full JSON Backup…',
+      group: 'Data',
+      keywords: 'backup save',
+      run: () =>
+        void handleExportJsonDialog().then((res) => {
+          if (!res.ok) pushToast('error', res.error ?? 'Export failed');
+          else if (!res.canceled) pushToast('success', 'Backup exported');
+        }),
+    },
+  ];
+
   return (
     <div className="kd-shell" style={{ background: KICK_THEME.bg, color: KICK_THEME.colors.text }}>
       <header
         className="kd-card kd-header"
         style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
       >
-        <div className="kd-row" style={{ flexWrap: 'wrap', gap: '12px' }}>
+        <div className="kd-topbar">
           <div className="kd-row" style={{ gap: '10px' }}>
             <span
+              className={
+                appState.keeperRuntime.playbackState === 'playing' && appState.keeperConfig.enabled
+                  ? 'kd-live-dot'
+                  : 'kd-live-dot kd-live-dot-idle'
+              }
+              title={statusPill.label}
               style={{
                 width: '12px',
                 height: '12px',
@@ -279,14 +514,29 @@ export function DashboardApp({
             <span className="kd-badge kd-mono" style={pillStyle}>
               {statusPill.label}
             </span>
-            <button
-              type="button"
-              className="kd-btn"
-              disabled={busyWorkerControl}
-              onClick={() => void runHeaderAction({ type: 'TOGGLE_KICK_WINDOW' })}
-            >
-              {status.isKickWindowVisible ? 'Hide Kick Window' : 'Show Kick Window'}
-            </button>
+            {appState.keeperConfig.autoDropsEnabled && (() => {
+              const activeCamp = (status.dropsCampaigns ?? []).find(
+                (c) => c.id === status.activeDropCampaignId,
+              );
+              const label = activeCamp
+                ? `Auto Drops: ${activeCamp.categoryName} (${formatWatchMinutes(activeCamp.progressMinutes)} / ${formatWatchMinutes(activeCamp.maxRequiredMinutes)})`
+                : 'Auto Drops: Active / Scanning';
+              return (
+                <button
+                  type="button"
+                  className="kd-badge kd-mono"
+                  style={{
+                    color: KICK_THEME.accent,
+                    borderColor: 'rgba(83, 252, 24, 0.35)',
+                    background: 'rgba(83, 252, 24, 0.08)',
+                    cursor: 'pointer',
+                  }}
+                  onClick={() => handleSelectTab('drops')}
+                >
+                  {label}
+                </button>
+              );
+            })()}
             <button
               type="button"
               className={
@@ -303,74 +553,134 @@ export function DashboardApp({
                 ? 'Stop Background Player'
                 : 'Start Background Player'}
             </button>
-          </div>
-        </div>
 
-        <div
-          className="kd-row kd-status-strip"
-          style={{ flexWrap: 'wrap', gap: '8px', justifyContent: 'flex-start' }}
-        >
-          <span className="kd-badge kd-mono">{formatWorkerModeLabel(desktopConfig.workerMode)}</span>
-          <span
-            className="kd-badge kd-mono"
-            style={
-              desktopConfig.resourceSaverEnabled
-                ? {
-                    color: KICK_THEME.accent,
-                    borderColor: 'rgba(83, 252, 24, 0.35)',
-                    background: 'rgba(83, 252, 24, 0.08)',
-                  }
-                : undefined
-            }
-          >
-            Resource Saver: {desktopConfig.resourceSaverEnabled ? 'ON' : 'OFF'}
-          </span>
-          <span className="kd-badge kd-mono">
-            {status.isKickWindowVisible
-              ? status.isPreviewUnmuted
-                ? 'Audio: Preview Unmuted'
-                : 'Audio: Preview Muted'
-              : 'Audio: Muted (Background)'}
-          </span>
-          {status.isKickWindowVisible && (
             <button
               type="button"
-              className="kd-btn"
-              style={{ padding: '4px 10px' }}
-              disabled={busyWorkerControl}
-              onClick={() =>
-                void runHeaderAction({
-                  type: 'SET_PREVIEW_UNMUTED',
-                  unmuted: !status.isPreviewUnmuted,
-                })
-              }
+              className="kd-btn kd-palette-trigger"
+              title="Command palette (Ctrl+K)"
+              onClick={() => setPaletteOpen(true)}
             >
-              {status.isPreviewUnmuted ? 'Mute Preview' : 'Unmute Preview'}
+              <span aria-hidden="true">⌕</span> Search <kbd className="kd-kbd">Ctrl K</kbd>
             </button>
-          )}
-          <span className="kd-badge kd-mono kd-muted" title="Background Kick worker memory">
-            Worker RAM: {memoryBadgeText}
-          </span>
-          {appState.keeperConfig.autoDropsEnabled && (() => {
-            const activeCamp = (status.dropsCampaigns ?? []).find(
-              (c) => c.id === status.activeDropCampaignId,
-            );
-            const label = activeCamp
-              ? `Auto Drops: ${activeCamp.categoryName} (${formatWatchMinutes(activeCamp.progressMinutes)} / ${formatWatchMinutes(activeCamp.maxRequiredMinutes)})`
-              : 'Auto Drops: Active / Scanning';
-            return (
-              <span
-                className="kd-badge kd-mono"
-                style={{
-                  color: KICK_THEME.accent,
-                  borderColor: 'rgba(83, 252, 24, 0.35)',
-                  background: 'rgba(83, 252, 24, 0.08)',
-                }}
-              >
-                {label}
-              </span>
-            );
-          })()}
+
+            <details ref={menuRef} className="kd-menu-popover">
+              <summary className="kd-menu-trigger" aria-label="Controls Menu">
+                Menu ▾
+              </summary>
+              <div className="kd-menu-panel">
+                <div className="kd-muted kd-label">Worker Telemetry</div>
+                <div className="kd-row" style={{ flexWrap: 'wrap', gap: '6px', justifyContent: 'flex-start' }}>
+                  <span className="kd-badge kd-mono">{formatWorkerModeLabel(desktopConfig.workerMode)}</span>
+                  <span
+                    className="kd-badge kd-mono"
+                    style={
+                      desktopConfig.resourceSaverEnabled
+                        ? {
+                            color: KICK_THEME.accent,
+                            borderColor: 'rgba(83, 252, 24, 0.35)',
+                            background: 'rgba(83, 252, 24, 0.08)',
+                          }
+                        : undefined
+                    }
+                  >
+                    Resource Saver: {desktopConfig.resourceSaverEnabled ? 'ON' : 'OFF'}
+                  </span>
+                  <span className="kd-badge kd-mono">
+                    {status.isKickWindowVisible
+                      ? status.isPreviewUnmuted
+                        ? 'Audio: Preview Unmuted'
+                        : 'Audio: Preview Muted'
+                      : 'Audio: Muted (Background)'}
+                  </span>
+                  <span className="kd-badge kd-mono kd-muted" title="Background Kick worker memory">
+                    Worker RAM: {memoryBadgeText}
+                  </span>
+                </div>
+
+                <div
+                  className="kd-muted kd-label"
+                  style={{ borderTop: `1px solid ${KICK_THEME.border}`, paddingTop: '8px' }}
+                >
+                  Quick Actions
+                </div>
+                <div className="kd-stack" style={{ gap: '6px' }}>
+                  <button
+                    type="button"
+                    className="kd-btn"
+                    disabled={busyWorkerControl}
+                    onClick={() => {
+                      closeMenu();
+                      void runHeaderAction({ type: 'TOGGLE_KICK_WINDOW' });
+                    }}
+                  >
+                    {status.isKickWindowVisible ? 'Hide Kick Window' : 'Show Kick Window'}
+                  </button>
+                  {status.isKickWindowVisible && (
+                    <button
+                      type="button"
+                      className="kd-btn"
+                      disabled={busyWorkerControl}
+                      onClick={() => {
+                        closeMenu();
+                        void runHeaderAction({
+                          type: 'SET_PREVIEW_UNMUTED',
+                          unmuted: !status.isPreviewUnmuted,
+                        });
+                      }}
+                    >
+                      {status.isPreviewUnmuted ? 'Mute Preview' : 'Unmute Preview'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="kd-btn"
+                    disabled={busyWorkerControl}
+                    onClick={() => {
+                      closeMenu();
+                      void runHeaderAction({ type: 'SYNC_ACCOUNT_NOW' }, 'Account & inventory synced');
+                    }}
+                  >
+                    Sync Account &amp; Inventory
+                  </button>
+                  <button
+                    type="button"
+                    className="kd-btn"
+                    disabled={busyWorkerControl}
+                    onClick={() => {
+                      closeMenu();
+                      void runHeaderAction({ type: 'SCAN_DROPS_NOW' }, 'Drops scan complete');
+                    }}
+                  >
+                    Scan Drops Now
+                  </button>
+                  <button
+                    type="button"
+                    className="kd-btn"
+                    disabled={busyWorkerControl}
+                    onClick={() => {
+                      closeMenu();
+                      void runHeaderAction({ type: 'CLAIM_READY_NOW' }, 'Claim attempt finished');
+                    }}
+                  >
+                    Claim Ready Now
+                  </button>
+                  <button
+                    type="button"
+                    className="kd-btn"
+                    onClick={() => {
+                      closeMenu();
+                      handleSelectTab('settings');
+                    }}
+                  >
+                    Open Settings
+                  </button>
+                </div>
+                <div className="kd-menu-version kd-muted kd-mono">
+                  Kick Tracker v{APP_VERSION} • <kbd className="kd-kbd">Ctrl K</kbd> for commands
+                </div>
+              </div>
+            </details>
+          </div>
         </div>
 
         <nav className="kd-tabs" role="tablist" aria-label="Dashboard sections">
@@ -396,9 +706,11 @@ export function DashboardApp({
                         borderColor: KICK_THEME.border,
                       }
                 }
+                title={`${tab.label} (Alt+${TABS.indexOf(tab) + 1})`}
                 onClick={() => handleSelectTab(tab.id)}
               >
                 {tab.label}
+                {tab.id === 'drops' && dropsBadgeCount > 0 ? ` (${dropsBadgeCount})` : ''}
               </button>
             );
           })}
@@ -516,126 +828,125 @@ export function DashboardApp({
       {!status.hasSavedSessionCookie &&
         !appState.profileProgress &&
         appState.keeperRuntime.playbackState !== 'auth_blocked' && (
-          <section
-            className="kd-card"
-            style={{
-              background: KICK_THEME.card,
-              borderColor: 'rgba(83, 252, 24, 0.45)',
-              marginBottom: '12px',
-            }}
-          >
-            <div className="kd-row" style={{ flexWrap: 'wrap', gap: '12px' }}>
-              <div style={{ flex: '1 1 320px' }}>
-                <div style={{ fontSize: '15px', fontWeight: 700, color: KICK_THEME.accent }}>
-                  Connect Your Kick Account
-                </div>
-                <div className="kd-muted" style={{ fontSize: '12px', marginTop: '4px' }}>
-                  Use <strong>Sign in Inside App</strong> for Kick email/password (no extension
-                  needed — automatically syncs &amp; backtracks your data), or{' '}
-                  <strong>Sign in with Browser</strong> for Google / Apple sign-in via Opera GX or
-                  Chrome.
-                </div>
-                {status.inAppLoginPending && (
-                  <div
-                    style={{
-                      marginTop: '8px',
-                      padding: '6px 10px',
-                      borderRadius: '6px',
-                      background: 'rgba(83, 252, 24, 0.1)',
-                      border: '1px solid rgba(83, 252, 24, 0.35)',
-                      color: KICK_THEME.accent,
-                      fontSize: '12px',
-                    }}
-                  >
-                    Kick sign-in window is open — log in with your Kick email/password and Kick
-                    Tracker will automatically close it, sync your profile, and backtrack your
-                    rewards.
-                  </div>
-                )}
-                {status.browserAuth?.phase === 'waiting' && (
-                  <div
-                    style={{
-                      marginTop: '8px',
-                      padding: '6px 10px',
-                      borderRadius: '6px',
-                      background: 'rgba(245, 158, 11, 0.12)',
-                      border: '1px solid rgba(245, 158, 11, 0.35)',
-                      color: '#FDE68A',
-                      fontSize: '12px',
-                    }}
-                  >
-                    Browser opened — finish signing in on Kick.com and Kick Tracker will connect
-                    automatically.
-                  </div>
-                )}
-                {(status.browserAuth?.phase === 'expired' ||
-                  status.browserAuth?.phase === 'error') &&
-                  status.browserAuth.message && (
-                    <div
-                      style={{
-                        marginTop: '8px',
-                        padding: '6px 10px',
-                        borderRadius: '6px',
-                        background: 'rgba(239, 68, 68, 0.12)',
-                        border: '1px solid rgba(239, 68, 68, 0.35)',
-                        color: '#FCA5A5',
-                        fontSize: '12px',
-                      }}
-                    >
-                      {status.browserAuth.message}
-                    </div>
-                  )}
+          <section className="kd-card kd-signin-card">
+            <div style={{ marginBottom: '12px' }}>
+              <div style={{ fontSize: '15px', fontWeight: 700, color: KICK_THEME.accent }}>
+                Connect Your Kick Account
               </div>
-              <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
-                {status.inAppLoginPending ? (
-                  <>
-                    <button
-                      type="button"
-                      className="kd-btn kd-btn-primary"
-                      disabled={busyWorkerControl}
-                      onClick={() => void runHeaderAction({ type: 'OPEN_IN_APP_LOGIN' })}
-                    >
-                      Focus Login Window
-                    </button>
+              <div className="kd-muted" style={{ fontSize: '12px', marginTop: '4px' }}>
+                Pick how you sign in to Kick. Your session is saved securely and renewed
+                automatically — you only do this once.
+              </div>
+            </div>
+
+            {status.inAppLoginPending ? (
+              <div className="kd-signin-pending">
+                <div style={{ color: KICK_THEME.accent, fontSize: '12px' }}>
+                  Kick sign-in window is open — log in with your Kick email/password (2FA works too).
+                  Kick Tracker closes it automatically, then syncs your profile and rewards.
+                </div>
+                <div className="kd-row" style={{ gap: '8px', justifyContent: 'flex-start' }}>
+                  <button
+                    type="button"
+                    className="kd-btn kd-btn-primary"
+                    disabled={busyWorkerControl}
+                    onClick={() => void runHeaderAction({ type: 'OPEN_IN_APP_LOGIN' })}
+                  >
+                    Focus Login Window
+                  </button>
+                  <button
+                    type="button"
+                    className="kd-btn"
+                    disabled={busyWorkerControl}
+                    onClick={() =>
+                      void runHeaderAction({ type: 'TOGGLE_KICK_WINDOW', visible: false })
+                    }
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : status.browserAuth?.phase === 'waiting' ||
+              status.browserAuth?.phase === 'expired' ||
+              status.browserAuth?.phase === 'error' ? (
+              <div className="kd-signin-pending">
+                <BrowserSignInProgress auth={status.browserAuth} />
+                {status.browserAuth.message && (
+                  <div
+                    className={
+                      status.browserAuth.phase === 'waiting' &&
+                      !status.browserAuth.needsExtensionSetup
+                        ? 'kd-signin-message'
+                        : 'kd-signin-message kd-signin-message-warn'
+                    }
+                  >
+                    {status.browserAuth.message}
+                  </div>
+                )}
+                <div className="kd-row" style={{ gap: '8px', justifyContent: 'flex-start', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="kd-btn kd-btn-primary"
+                    disabled={busyWorkerControl}
+                    onClick={() =>
+                      void runHeaderAction({
+                        type: 'START_BROWSER_LOGIN',
+                        ...(status.browserAuth?.launchedVia === 'edge'
+                          ? { browser: 'edge' as const }
+                          : {}),
+                      })
+                    }
+                  >
+                    {status.browserAuth.phase === 'waiting'
+                      ? `Open ${status.browserAuth.launchedVia === 'edge' ? 'Edge' : browserButtonLabel(status.browserAuth.browser)} Again`
+                      : 'Try Again'}
+                  </button>
+                  <button
+                    type="button"
+                    className="kd-btn"
+                    disabled={busyWorkerControl}
+                    onClick={() => void runHeaderAction({ type: 'CANCEL_BROWSER_LOGIN' })}
+                  >
+                    Cancel
+                  </button>
+                  {!status.browserAuth.needsExtensionSetup && (
                     <button
                       type="button"
                       className="kd-btn"
-                      disabled={busyWorkerControl}
-                      onClick={() =>
-                        void runHeaderAction({ type: 'TOGGLE_KICK_WINDOW', visible: false })
-                      }
-                    >
-                      Cancel
-                    </button>
-                  </>
-                ) : status.browserAuth?.phase === 'waiting' ? (
-                  <>
-                    <button
-                      type="button"
-                      className="kd-btn kd-btn-primary"
-                      disabled={busyWorkerControl}
-                      onClick={() => void runHeaderAction({ type: 'START_BROWSER_LOGIN' })}
-                    >
-                      Open Browser Again
-                    </button>
-                    <button
-                      type="button"
-                      className="kd-btn"
-                      disabled={busyWorkerControl}
-                      onClick={() => void runHeaderAction({ type: 'CANCEL_BROWSER_LOGIN' })}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      className="kd-btn"
-                      onClick={() => handleSelectTab('settings')}
+                      onClick={() => setShowSignInSetup((v) => !v)}
                     >
                       Extension Setup Help
                     </button>
-                  </>
-                ) : (
-                  <>
+                  )}
+                  <button
+                    type="button"
+                    className="kd-btn"
+                    disabled={busyWorkerControl}
+                    onClick={() => void runHeaderAction({ type: 'OPEN_IN_APP_LOGIN' })}
+                  >
+                    Use Email &amp; Password Instead
+                  </button>
+                </div>
+                {(status.browserAuth.needsExtensionSetup || showSignInSetup) && (
+                  <ExtensionSetupGuide
+                    auth={status.browserAuth}
+                    busy={busyWorkerControl}
+                    onCopy={(what) => dispatch({ type: 'COPY_SIGN_IN_HELP', what })}
+                    onOpenFolder={() => dispatch({ type: 'OPEN_EXTENSION_FOLDER' })}
+                    onRetry={(browser) =>
+                      dispatch({ type: 'START_BROWSER_LOGIN', ...(browser ? { browser } : {}) })
+                    }
+                  />
+                )}
+              </div>
+            ) : (
+              <>
+                <div className="kd-signin-choices">
+                  <div className="kd-signin-choice">
+                    <div className="kd-signin-choice-title">Email &amp; password</div>
+                    <div className="kd-muted kd-signin-choice-desc">
+                      Fastest. Signs in right here — no browser or extension needed.
+                    </div>
                     <button
                       type="button"
                       className="kd-btn kd-btn-primary"
@@ -644,31 +955,59 @@ export function DashboardApp({
                     >
                       Sign in Inside App
                     </button>
+                  </div>
+                  <div className="kd-signin-choice">
+                    <div className="kd-signin-choice-title">Google, Apple or other</div>
+                    <div className="kd-muted kd-signin-choice-desc">
+                      {status.browserAuth?.browser?.supportsExtension === false
+                        ? `${status.browserAuth.browser.name} can't run the companion extension, so this opens Microsoft Edge.`
+                        : `Opens ${status.browserAuth?.browser?.name ?? 'your browser'}. Already signed in to Kick there? It connects automatically.`}
+                    </div>
                     <button
                       type="button"
                       className="kd-btn"
                       disabled={busyWorkerControl}
-                      onClick={() => void runHeaderAction({ type: 'START_BROWSER_LOGIN' })}
+                      onClick={() =>
+                        void runHeaderAction({
+                          type: 'START_BROWSER_LOGIN',
+                          ...(status.browserAuth?.browser?.supportsExtension === false
+                            ? { browser: 'edge' as const }
+                            : {}),
+                        })
+                      }
                     >
-                      Sign in with Browser
+                      {status.browserAuth?.browser?.supportsExtension === false
+                        ? 'Sign in with Edge'
+                        : `Sign in with ${browserButtonLabel(status.browserAuth?.browser)}`}
                     </button>
                     <button
                       type="button"
-                      className="kd-btn"
-                      onClick={() => handleSelectTab('settings')}
+                      className="kd-link-btn"
+                      onClick={() => setShowSignInSetup((v) => !v)}
                     >
-                      Setup Guide
+                      {showSignInSetup ? 'Hide Extension Setup Guide' : 'First time? Extension Setup Guide'}
                     </button>
-                  </>
+                  </div>
+                </div>
+                {showSignInSetup && (
+                  <ExtensionSetupGuide
+                    auth={status.browserAuth}
+                    busy={busyWorkerControl}
+                    onCopy={(what) => dispatch({ type: 'COPY_SIGN_IN_HELP', what })}
+                    onOpenFolder={() => dispatch({ type: 'OPEN_EXTENSION_FOLDER' })}
+                    onRetry={(browser) =>
+                      dispatch({ type: 'START_BROWSER_LOGIN', ...(browser ? { browser } : {}) })
+                    }
+                  />
                 )}
-              </div>
-            </div>
+              </>
+            )}
           </section>
         )}
 
       {headerError && <div className="kd-alert">{headerError}</div>}
 
-      <main>
+      <main key={activeTab} className="kd-tab-panel">
         {activeTab === 'overview' && (
           <OverviewTab
             state={appState}
@@ -676,6 +1015,18 @@ export function DashboardApp({
             status={status}
             onSyncAccountNow={() => dispatch({ type: 'SYNC_ACCOUNT_NOW' })}
             onUpdateUiPrefs={(patch) => dispatch({ type: 'UPDATE_UI_PREFS', patch })}
+            onNavigateTab={handleSelectTab}
+          />
+        )}
+
+        {activeTab === 'drops' && (
+          <DropsTab
+            state={appState}
+            status={status}
+            nowMs={effectiveNowMs}
+            onUpdateKeeperConfig={(patch) => dispatch({ type: 'KEEPER_UPDATE_CONFIG', patch })}
+            onScanDrops={() => dispatch({ type: 'SCAN_DROPS_NOW' })}
+            onClaimReadyNow={() => dispatch({ type: 'CLAIM_READY_NOW' })}
           />
         )}
 
@@ -695,6 +1046,8 @@ export function DashboardApp({
             }
             onUpdateReward={(id, patch) => dispatch({ type: 'UPDATE_REWARD', id, patch })}
             onDeleteReward={(id) => dispatch({ type: 'DELETE_REWARD', id })}
+            onNavigateTab={handleSelectTab}
+            nowMs={effectiveNowMs}
           />
         )}
 
@@ -728,6 +1081,7 @@ export function DashboardApp({
             onScanCategory={(category) => dispatch({ type: 'SCAN_FALLBACK_CATEGORY', category })}
             onScanDrops={() => dispatch({ type: 'SCAN_DROPS_NOW' })}
             onExportChannelsCsv={() => handleExportCsvDialog('channels')}
+            onNavigateTab={handleSelectTab}
           />
         )}
 
@@ -737,7 +1091,10 @@ export function DashboardApp({
             desktopConfig={desktopConfig}
             status={status}
             onOpenInAppLogin={() => dispatch({ type: 'OPEN_IN_APP_LOGIN' })}
-            onStartBrowserLogin={() => dispatch({ type: 'START_BROWSER_LOGIN' })}
+            onStartBrowserLogin={(browser) =>
+              dispatch({ type: 'START_BROWSER_LOGIN', ...(browser ? { browser } : {}) })
+            }
+            onCopySignInHelp={(what) => dispatch({ type: 'COPY_SIGN_IN_HELP', what })}
             onCancelBrowserLogin={() => dispatch({ type: 'CANCEL_BROWSER_LOGIN' })}
             onOpenExtensionFolder={() => dispatch({ type: 'OPEN_EXTENSION_FOLDER' })}
             onOpenKickWindow={() => dispatch({ type: 'TOGGLE_KICK_WINDOW', visible: true })}
@@ -757,6 +1114,13 @@ export function DashboardApp({
           />
         )}
       </main>
+
+      <CommandPalette
+        open={paletteOpen}
+        commands={paletteCommands}
+        onClose={() => setPaletteOpen(false)}
+      />
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

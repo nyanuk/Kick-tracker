@@ -109,7 +109,14 @@ export {
 
 export {
   parseDropCampaignsAndProgress,
+  refreshDropCampaignStatuses,
+  findLiveEligibleChannelsForDrop,
+  planDropSchedule,
   selectNextDropCampaign,
+  type DropRewardCalculation,
+  type DropScheduleEntryState,
+  type DropCampaignScheduleEntry,
+  type DropSchedulePlan,
 } from './drops/dropPlanner.js';
 
 export {

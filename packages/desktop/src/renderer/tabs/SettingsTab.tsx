@@ -10,8 +10,20 @@ import {
   MIN_XP_STAGNATION_THRESHOLD_MINUTES,
   type DesktopConfig,
 } from '../../shared/desktopConfig.js';
-import type { DesktopDialogResult, DesktopImportDialogResult, DesktopRuntimeStatus } from '../../shared/ipc.js';
+import type {
+  BrowserLoginTarget,
+  DesktopDialogResult,
+  DesktopImportDialogResult,
+  DesktopRuntimeStatus,
+} from '../../shared/ipc.js';
 import { KICK_THEME } from '../theme.js';
+import { CollapsibleSection } from '../components/CollapsibleSection.js';
+import { APP_VERSION } from '../appVersion.js';
+import {
+  BrowserSignInProgress,
+  ExtensionSetupGuide,
+  browserButtonLabel,
+} from '../components/BrowserSignIn.js';
 import { formatDateTimeCompact, type DesktopActionOutcome } from '../desktopView.js';
 
 export interface SettingsTabProps {
@@ -19,9 +31,12 @@ export interface SettingsTabProps {
   desktopConfig: DesktopConfig;
   status?: DesktopRuntimeStatus;
   onOpenInAppLogin?: () => Promise<DesktopActionOutcome>;
-  onStartBrowserLogin?: () => Promise<DesktopActionOutcome>;
+  onStartBrowserLogin?: (browser?: BrowserLoginTarget) => Promise<DesktopActionOutcome>;
   onCancelBrowserLogin?: () => Promise<DesktopActionOutcome>;
   onOpenExtensionFolder?: () => Promise<DesktopActionOutcome>;
+  onCopySignInHelp?: (
+    what: 'extensions_url' | 'extension_folder',
+  ) => Promise<DesktopActionOutcome>;
   onOpenKickWindow?: () => Promise<DesktopActionOutcome>;
   onClearKickSession?: () => Promise<DesktopActionOutcome>;
   onImportKickCookie?: (cookieValue: string) => Promise<DesktopActionOutcome>;
@@ -72,6 +87,7 @@ export function SettingsTab({
   onStartBrowserLogin,
   onCancelBrowserLogin,
   onOpenExtensionFolder,
+  onCopySignInHelp,
   onOpenKickWindow,
   onClearKickSession,
   onImportKickCookie,
@@ -279,7 +295,10 @@ export function SettingsTab({
     setSettingsError(null);
     setSyncFeedback(null);
     try {
-      const res = await onStartBrowserLogin();
+      // Browsers that can't run the companion extension (Firefox) sign in via Edge.
+      const res = await onStartBrowserLogin(
+        status?.browserAuth?.browser?.supportsExtension === false ? 'edge' : undefined,
+      );
       if (!res.ok) setSettingsError(res.error);
     } finally {
       setBusy(false);
@@ -377,17 +396,11 @@ export function SettingsTab({
         </div>
       )}
 
-      <section
-        className="kd-card"
-        style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
-      >
-        <div className="kd-row" style={{ flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
-          <div>
-            <h2 className="kd-section-title">Kick Account &amp; Authentication</h2>
-            <p className="kd-muted kd-subtext">
-              Manage your Kick authentication state and session cookies for tracking and rewards.
-            </p>
-          </div>
+      <CollapsibleSection
+        title="Kick Account & Authentication"
+        subtitle="Manage your Kick authentication state and session cookies for tracking and rewards."
+        defaultOpen={true}
+        summaryRight={
           <div className="kd-row" style={{ gap: '8px' }}>
             {status && (
               <span className="kd-muted" style={{ fontSize: '11px' }}>
@@ -440,7 +453,8 @@ export function SettingsTab({
               </span>
             )}
           </div>
-        </div>
+        }
+      >
 
         <div
           className="kd-stack"
@@ -458,7 +472,12 @@ export function SettingsTab({
                 Sign in with Browser (Recommended)
               </div>
               <div className="kd-muted" style={{ fontSize: '11px', lineHeight: '1.45' }}>
-                Uses Opera GX or Chrome so Google, Apple, Passkey, and 2FA sign-in work smoothly.
+                Uses {status?.browserAuth?.browser && status.browserAuth.browser.id !== 'unknown'
+                  ? status.browserAuth.browser.supportsExtension
+                    ? status.browserAuth.browser.name
+                    : 'Microsoft Edge'
+                  : 'your browser'}{' '}
+                so Google, Apple, Passkey, and 2FA sign-in work smoothly.
               </div>
               <div
                 className="kd-row"
@@ -505,7 +524,9 @@ export function SettingsTab({
                 disabled={busy}
                 onClick={() => void handleStartBrowserLogin()}
               >
-                Sign in with Browser
+                {status?.browserAuth?.browser?.supportsExtension === false
+                  ? 'Sign in with Edge'
+                  : `Sign in with ${browserButtonLabel(status?.browserAuth?.browser)}`}
               </button>
               <button
                 type="button"
@@ -540,9 +561,12 @@ export function SettingsTab({
                 fontSize: '12px',
               }}
             >
-              <span>
-                {status.browserAuth.message ?? 'Waiting for Kick login in Opera GX / Chrome...'}
-              </span>
+              <div style={{ flex: '1 1 260px' }}>
+                <BrowserSignInProgress auth={status.browserAuth} />
+                <div style={{ marginTop: '6px' }}>
+                  {status.browserAuth.message ?? 'Waiting for you to sign in to Kick in your browser...'}
+                </div>
+              </div>
               <button
                 type="button"
                 className="kd-btn"
@@ -572,7 +596,10 @@ export function SettingsTab({
             )}
 
           <details
-            open={!status?.hasSavedSessionCookie}
+            open={
+              !status?.hasSavedSessionCookie ||
+              Boolean(status?.browserAuth?.needsExtensionSetup)
+            }
             style={{
               borderTop: `1px solid ${KICK_THEME.border}`,
               paddingTop: '8px',
@@ -586,46 +613,29 @@ export function SettingsTab({
                 color: '#E5E7EB',
               }}
             >
-              First-Time Browser Extension Setup (Opera GX / Chrome)
+              First-Time Browser Extension Setup (
+              {status?.browserAuth?.browser && status.browserAuth.browser.id !== 'unknown'
+                ? status.browserAuth.browser.supportsExtension
+                  ? status.browserAuth.browser.name
+                  : 'Microsoft Edge'
+                : 'Chrome / Edge / Opera GX'}
+              )
             </summary>
-            <div
-              className="kd-row"
-              style={{
-                flexWrap: 'wrap',
-                gap: '10px',
-                marginTop: '8px',
-              }}
-            >
-              <ol
-                className="kd-muted"
-                style={{
-                  fontSize: '11px',
-                  lineHeight: '1.5',
-                  margin: 0,
-                  paddingLeft: '18px',
-                  flex: '1 1 300px',
-                }}
-              >
-                <li>
-                  Open <code>opera://extensions</code> (or <code>chrome://extensions</code>) and
-                  enable <strong>Developer mode</strong>.
-                </li>
-                <li>
-                  Click <strong>Load unpacked</strong> (or <strong>Reload</strong> after updating)
-                  and pick the extension folder.
-                </li>
-                <li>
-                  Come back here and click <strong>Sign in with Browser</strong>.
-                </li>
-              </ol>
-              <button
-                type="button"
-                className="kd-btn"
-                disabled={busy}
-                onClick={() => void handleOpenExtensionFolder()}
-              >
-                Open Extension Folder
-              </button>
+            <div style={{ marginTop: '8px' }}>
+              <ExtensionSetupGuide
+                auth={status?.browserAuth}
+                busy={busy}
+                {...(onCopySignInHelp ? { onCopy: onCopySignInHelp } : {})}
+                {...(onOpenExtensionFolder
+                  ? {
+                      onOpenFolder: async () => {
+                        await handleOpenExtensionFolder();
+                        return { ok: true as const };
+                      },
+                    }
+                  : {})}
+                {...(onStartBrowserLogin ? { onRetry: (browser?: BrowserLoginTarget) => onStartBrowserLogin(browser) } : {})}
+              />
             </div>
           </details>
         </div>
@@ -678,7 +688,7 @@ export function SettingsTab({
             </summary>
             <div style={{ marginTop: '8px' }}>
               <p className="kd-muted kd-subtext" style={{ marginBottom: '8px' }}>
-                If the browser extension cannot connect, open Kick.com in Opera GX/Chrome while logged
+                If the browser extension cannot connect, open Kick.com in your browser while logged
                 in → press <code>F12</code> → <strong>Application</strong> → <strong>Cookies</strong>{' '}
                 → <code>https://kick.com</code> → copy your <code>session_token</code> value and paste
                 it below.
@@ -687,7 +697,7 @@ export function SettingsTab({
                 <textarea
                   className="kd-input kd-mono"
                   rows={2}
-                  placeholder="Paste session_token value (e.g. 123456%7C...) or full Cookie header from Opera GX"
+                  placeholder="Paste session_token value (e.g. 123456%7C...) or full Cookie header from your browser"
                   value={cookieDraft}
                   onChange={(e) => setCookieDraft(e.target.value)}
                 />
@@ -705,20 +715,18 @@ export function SettingsTab({
             </div>
           </details>
         </div>
-      </section>
+      </CollapsibleSection>
 
-      <div className="kd-grid-2">
-        <section
-          className="kd-card"
-          style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
-        >
-          <div style={{ marginBottom: '10px' }}>
-            <h2 className="kd-section-title">Windows Notifications &amp; Desktop Startup</h2>
-            <p className="kd-muted kd-subtext">
-              Configure Windows notification alerts, tray startup behavior, and XP stagnation
-              thresholds.
-            </p>
-          </div>
+      <CollapsibleSection
+        title="Windows Notifications & Desktop Startup"
+        subtitle="Configure Windows notification alerts, tray startup behavior, and XP stagnation thresholds."
+        defaultOpen={false}
+        summaryRight={
+          <span className="kd-badge kd-mono">
+            Tray: {desktopConfig.startMinimizedToTray ? 'Minimized' : 'Window'}
+          </span>
+        }
+      >
 
           <div className="kd-stack" style={{ gap: '8px', marginBottom: '12px' }}>
             {NOTIFICATION_TOGGLES.map((item) => (
@@ -792,19 +800,24 @@ export function SettingsTab({
               />
             </label>
           </div>
-        </section>
+        </CollapsibleSection>
 
-        <section
-          className="kd-card"
-          style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+        <CollapsibleSection
+          title="Opt-In Auto-Claim & Backup / Export"
+          subtitle="Disabled by default. Only interacts with visible reward claim buttons inside the background Kick worker."
+          defaultOpen={false}
+          summaryRight={
+            <span
+              className={
+                state.keeperConfig.autoClaimEnabled
+                  ? 'kd-badge kd-pill-live kd-mono'
+                  : 'kd-badge kd-pill-muted kd-mono'
+              }
+            >
+              Auto-Claim: {state.keeperConfig.autoClaimEnabled ? 'ON' : 'OFF'}
+            </span>
+          }
         >
-          <div style={{ marginBottom: '10px' }}>
-            <h2 className="kd-section-title">Opt-In Auto-Claim &amp; Safety Guardrails</h2>
-            <p className="kd-muted kd-subtext">
-              Disabled by default. Only interacts with visible reward claim buttons inside the
-              background Kick worker.
-            </p>
-          </div>
 
           <div
             className="kd-alert"
@@ -973,20 +986,21 @@ export function SettingsTab({
               )}
             </div>
           </div>
-        </section>
-      </div>
+        </CollapsibleSection>
 
-      <section
-        className="kd-card"
-        style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+      <CollapsibleSection
+        title="Debug Payload Inspector"
+        subtitle="Inspect the last 30 sanitized Kick API and DOM captures (auth tokens and cookies are stripped)."
+        defaultOpen={false}
+        summaryRight={
+          <span className="kd-badge kd-mono">
+            {debugCapturesNewestFirst.length} captures
+          </span>
+        }
       >
         <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
-          <div>
-            <h2 className="kd-section-title">Debug Payload Inspector</h2>
-            <p className="kd-muted kd-subtext">
-              Inspect the last 30 sanitized Kick API and DOM captures (auth tokens and cookies are
-              stripped).
-            </p>
+          <div className="kd-muted" style={{ fontSize: '12px' }}>
+            Toggle sanitized API &amp; DOM payload capture:
           </div>
           <label className="kd-check">
             <input
@@ -1037,7 +1051,48 @@ export function SettingsTab({
             ))}
           </div>
         )}
-      </section>
+      </CollapsibleSection>
+
+      <CollapsibleSection
+        title="About & Keyboard Shortcuts"
+        subtitle="Version info and the fastest ways to get around the dashboard."
+        defaultOpen={false}
+        summaryRight={<span className="kd-badge kd-mono">v{APP_VERSION}</span>}
+      >
+        <div className="kd-grid-2">
+          <div className="kd-subcard">
+            <div className="kd-muted kd-label">Kick Tracker Desktop</div>
+            <div className="kd-mono kd-kpi-sm">v{APP_VERSION}</div>
+            <div className="kd-muted" style={{ fontSize: '12px', marginTop: '6px' }}>
+              Background watch-time keeper, drop planner and rewards tracker for Kick.
+            </div>
+          </div>
+          <div className="kd-subcard">
+            <div className="kd-muted kd-label" style={{ marginBottom: '8px' }}>
+              Keyboard Shortcuts
+            </div>
+            <div className="kd-stack" style={{ gap: '6px', fontSize: '12px' }}>
+              <div className="kd-row">
+                <span>Command palette</span>
+                <span>
+                  <kbd className="kd-kbd">Ctrl</kbd> + <kbd className="kd-kbd">K</kbd>
+                </span>
+              </div>
+              <div className="kd-row">
+                <span>Switch tabs</span>
+                <span>
+                  <kbd className="kd-kbd">Alt</kbd> + <kbd className="kd-kbd">1</kbd>–
+                  <kbd className="kd-kbd">6</kbd>
+                </span>
+              </div>
+              <div className="kd-row">
+                <span>Close menu / palette</span>
+                <kbd className="kd-kbd">Esc</kbd>
+              </div>
+            </div>
+          </div>
+        </div>
+      </CollapsibleSection>
     </div>
   );
 }

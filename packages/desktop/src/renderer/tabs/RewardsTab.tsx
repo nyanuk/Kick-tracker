@@ -17,10 +17,16 @@ import {
 import type { DesktopRuntimeStatus } from '../../shared/ipc.js';
 import { KICK_THEME } from '../theme.js';
 import { CollectiblesInventoryView } from '../components/CollectiblesInventoryView.js';
+import { CollapsibleSection } from '../components/CollapsibleSection.js';
 import {
   CASE_TYPE_OPTIONS,
   ITEM_CATEGORY_OPTIONS,
+  deriveWatchTimeRewardCalculations,
+  formatClockTime,
   formatDateTimeCompact,
+  formatMinutesCompact,
+  formatMsCountdown,
+  formatSlackLabel,
   type DesktopActionOutcome,
 } from '../desktopView.js';
 
@@ -51,6 +57,11 @@ export interface RewardsTabProps {
     patch: Partial<RewardUnpackRecord>,
   ) => Promise<DesktopActionOutcome>;
   onDeleteReward: (id: string) => Promise<DesktopActionOutcome>;
+  /** Shared dashboard clock so countdowns tick in sync with the rest of the app. */
+  nowMs?: number;
+  onNavigateTab?: (
+    tab: 'overview' | 'drops' | 'rewards' | 'collectibles' | 'channels' | 'settings',
+  ) => void;
 }
 
 type InspectModalTarget =
@@ -191,6 +202,8 @@ export function RewardsTab({
   onLogReward,
   onUpdateReward,
   onDeleteReward,
+  onNavigateTab,
+  nowMs,
 }: RewardsTabProps) {
   const [filter, setFilter] = useState<RewardStatsFilter>({ scope: 'all' });
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -371,6 +384,14 @@ export function RewardsTab({
   const totalReadyToClaim = claimableChallengesCount + boxedCount + readyDropCount;
   const claimImmediately = state.keeperConfig.autoClaimCutoffHourLocal === null;
   const accountSync = status?.accountSync ?? null;
+  const rewardCalcs = useMemo(
+    () => deriveWatchTimeRewardCalculations(state, status, nowMs ?? Date.now()),
+    [state, status, nowMs],
+  );
+  const ownedCatalogCount = useMemo(
+    () => collectiblesCatalog.filter((c) => c.unlocked).length,
+    [collectiblesCatalog],
+  );
 
   const handleToggleAutoClaim = async (checked: boolean): Promise<void> => {
     if (!onUpdateKeeperConfig) return;
@@ -473,13 +494,137 @@ export function RewardsTab({
         className="kd-card"
         style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
       >
-        <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
+        <div className="kd-row" style={{ marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
           <div>
-            <h2 className="kd-section-title">Auto-Open Cases &amp; Inventory Sync</h2>
+            <h2 className="kd-section-title">Watch-Time Rewards, Badges &amp; Emotes Calculations</h2>
             <p className="kd-muted kd-subtext">
-              Automatically open Daily &amp; Watch cases as soon as they unlock and scan previous
-              rewards from your Kick inventory.
+              Live remaining watch time, completion ETAs, and badge/emote counts across cases,
+              challenges, and event drops.
             </p>
+          </div>
+          {onNavigateTab && (
+            <button
+              type="button"
+              className="kd-btn"
+              onClick={() => onNavigateTab('drops')}
+            >
+              Open Drops Planner &rarr;
+            </button>
+          )}
+        </div>
+
+        <div className="kd-grid-3">
+          <div className="kd-subcard">
+            <div className="kd-muted kd-label">{rewardCalcs.watchCase.name}</div>
+            <div className="kd-mono kd-kpi-sm" style={{ color: KICK_THEME.accent }}>
+              {rewardCalcs.watchCase.claimed
+                ? 'Claimed'
+                : rewardCalcs.watchCase.ready
+                  ? 'Ready to Open!'
+                  : `${formatMinutesCompact(rewardCalcs.watchCase.remainingMinutes)} left`}
+            </div>
+            <div className="kd-muted kd-mono" style={{ fontSize: '11px', marginTop: '4px' }}>
+              {rewardCalcs.watchCase.claimed || rewardCalcs.watchCase.ready
+                ? `Resets in ${formatMsCountdown(rewardCalcs.watchCase.msUntilReset)}`
+                : `Ready ${formatClockTime(rewardCalcs.watchCase.etaFinishIso)} • ${formatSlackLabel(rewardCalcs.watchCase.slackMinutes)}`}
+            </div>
+          </div>
+
+          <div className="kd-subcard">
+            <div className="kd-muted kd-label">Badges &amp; Emotes Inventory</div>
+            <div className="kd-mono kd-kpi-sm">
+              {rewardCalcs.badgeEmoteCounts.dailyBadgesOwned +
+                rewardCalcs.badgeEmoteCounts.dropBadgesOwned}{' '}
+              Badges •{' '}
+              {rewardCalcs.badgeEmoteCounts.dailyEmotesOwned +
+                rewardCalcs.badgeEmoteCounts.dropEmotesOwned}{' '}
+              Emotes
+            </div>
+            <div className="kd-muted kd-mono" style={{ fontSize: '11px', marginTop: '4px' }}>
+              Daily: {rewardCalcs.badgeEmoteCounts.dailyBadgesOwned}/
+              {rewardCalcs.badgeEmoteCounts.dailyBadgesTotal} badges,{' '}
+              {rewardCalcs.badgeEmoteCounts.dailyEmotesOwned}/
+              {rewardCalcs.badgeEmoteCounts.dailyEmotesTotal} emotes
+            </div>
+          </div>
+
+          <div className="kd-subcard">
+            <div className="kd-muted kd-label">Event Drop Badges &amp; Emotes</div>
+            <div className="kd-mono kd-kpi-sm">
+              {rewardCalcs.badgeEmoteCounts.activeDropBadgesRemaining} badges •{' '}
+              {rewardCalcs.badgeEmoteCounts.activeDropEmotesRemaining} emotes
+            </div>
+            <div className="kd-muted kd-mono" style={{ fontSize: '11px', marginTop: '4px' }}>
+              {rewardCalcs.dropPlan.totals.totalWatchMinutesNeeded > 0
+                ? `${formatMinutesCompact(rewardCalcs.dropPlan.totals.totalWatchMinutesNeeded)} active watch needed`
+                : 'All active drops complete'}
+              {rewardCalcs.dropPlan.totals.upcomingCount > 0 &&
+                ` • ${rewardCalcs.dropPlan.totals.upcomingCount} upcoming`}
+            </div>
+          </div>
+        </div>
+
+        {rewardCalcs.activeChallenges.length > 0 && (
+          <div className="kd-row" style={{ flexWrap: 'wrap', gap: '6px', marginTop: '10px', justifyContent: 'flex-start' }}>
+            {rewardCalcs.activeChallenges.map((item) => (
+              <span
+                key={item.challenge.id}
+                className="kd-badge kd-mono"
+                style={{
+                  fontSize: '11px',
+                  color:
+                    item.remainingMinutes === 0
+                      ? KICK_THEME.accent
+                      : item.achievable
+                        ? KICK_THEME.colors.text
+                        : '#F87171',
+                }}
+              >
+                {item.challenge.name}:{' '}
+                {item.remainingMinutes === 0
+                  ? item.challenge.status
+                  : `${formatMinutesCompact(item.remainingMinutes)} left → ${formatClockTime(item.etaFinishIso)}`}
+              </span>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <CollapsibleSection
+        title="Auto-Open Cases & Inventory Sync"
+        subtitle="Automatically open Daily & Watch cases as soon as they unlock and scan previous rewards from your Kick inventory."
+        defaultOpen={false}
+        summaryRight={
+          <>
+            <span
+              className={
+                state.keeperConfig.autoClaimEnabled
+                  ? 'kd-badge kd-pill-live kd-mono'
+                  : 'kd-badge kd-pill-muted kd-mono'
+              }
+            >
+              Cases: {state.keeperConfig.autoClaimEnabled ? 'ON' : 'OFF'}
+            </span>
+            <span
+              className={
+                state.keeperConfig.autoClaimDropsEnabled
+                  ? 'kd-badge kd-pill-live kd-mono'
+                  : 'kd-badge kd-pill-muted kd-mono'
+              }
+            >
+              Drops: {state.keeperConfig.autoClaimDropsEnabled ? 'ON' : 'OFF'}
+            </span>
+            {totalReadyToClaim > 0 && (
+              <span className="kd-badge kd-pill-urgent kd-mono">
+                {totalReadyToClaim} Ready
+              </span>
+            )}
+          </>
+        }
+      >
+        <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
+          <div className="kd-muted" style={{ fontSize: '12px' }}>
+            Manage automatic reward claiming and inventory sync.
           </div>
           <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
             <button
@@ -663,14 +808,41 @@ export function RewardsTab({
             {automationFeedback.message}
           </div>
         )}
-      </section>
+      </CollapsibleSection>
 
-      <CollectiblesInventoryView
-        state={state}
-        status={status}
-        onDownloadCollectiblesLibrary={onDownloadCollectiblesLibrary}
-        onOpenCollectiblesPage={onOpenCollectiblesPage}
-      />
+      <CollapsibleSection
+        title="Collectibles Library"
+        subtitle="Preview your Daily Collectibles and Drops & Event Rewards catalog."
+        defaultOpen={false}
+        summaryRight={
+          <>
+            <span className="kd-badge kd-mono">
+              {ownedCatalogCount} / {collectiblesCatalog.length} Unlocked
+            </span>
+            {onNavigateTab && (
+              <button
+                type="button"
+                className="kd-btn"
+                style={{ padding: '4px 8px', fontSize: '11px' }}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onNavigateTab('collectibles');
+                }}
+              >
+                Full Inventory &rarr;
+              </button>
+            )}
+          </>
+        }
+      >
+        <CollectiblesInventoryView
+          state={state}
+          status={status}
+          onDownloadCollectiblesLibrary={onDownloadCollectiblesLibrary}
+          onOpenCollectiblesPage={onOpenCollectiblesPage}
+        />
+      </CollapsibleSection>
 
       <section
         className="kd-card"
@@ -793,20 +965,14 @@ export function RewardsTab({
         </div>
       </div>
 
-      <section
-        className="kd-card"
-        style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+      <CollapsibleSection
+        title="6-Tier Rarity Distribution & 95% Wilson CI"
+        subtitle="Empirical drop rates with 95% Wilson score confidence intervals across your filtered unpacks."
+        defaultOpen={false}
+        summaryRight={
+          <span className="kd-badge kd-mono">{analytics.totalCount} pulls</span>
+        }
       >
-        <div className="kd-row" style={{ marginBottom: '12px' }}>
-          <div>
-            <h2 className="kd-section-title">6-Tier Rarity Distribution &amp; 95% Wilson CI</h2>
-            <p className="kd-muted kd-subtext">
-              Empirical drop rates with 95% Wilson score confidence intervals across your filtered
-              unpacks.
-            </p>
-          </div>
-        </div>
-
         <div className="kd-table-wrap">
           <table className="kd-table">
             <thead>
@@ -856,7 +1022,7 @@ export function RewardsTab({
             </tbody>
           </table>
         </div>
-      </section>
+      </CollapsibleSection>
 
       <section
         className="kd-card"

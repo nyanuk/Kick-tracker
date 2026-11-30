@@ -630,7 +630,8 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(html).toContain('Open Kick Window');
     expect(html).toContain('Log Out');
     expect(html).toContain('Sign in with Browser (Recommended)');
-    expect(html).toContain('First-Time Browser Extension Setup (Opera GX / Chrome)');
+    expect(html).toContain('First-Time Browser Extension Setup (');
+    expect(html).toContain('Chrome / Edge / Opera GX');
     expect(html).toContain('Open Extension Folder');
     expect(html).toContain('Advanced: Manual Cookie Import (Fallback)');
     expect(html).toContain('Import Cookie');
@@ -1306,5 +1307,158 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(html).toContain('Duplicate (+25m)');
     // Total: 360 + 1140 + 25 = 1525m = 1d 1h 25m
     expect(html).toContain('1d 1h 25m');
+  });
+
+  it('DropsTab renders EDF schedule, short-window flash drop calculations, Waiting for Live, Badge/Emote ETAs, and Upcoming Drops countdowns', () => {
+    const baseApp = createPopulatedAppState();
+    const dropsSnap = createPopulatedSnapshot({
+      appState: {
+        ...baseApp,
+        keeperConfig: {
+          ...baseApp.keeperConfig,
+          autoDropsEnabled: true,
+        },
+      },
+      status: {
+        ...createDefaultRuntimeStatus(),
+        activeDropCampaignId: 'drop-valo',
+        dropsLastScannedAt: new Date(NOW_MS).toISOString(),
+        liveChannels: {
+          valopro: {
+            slug: 'valopro',
+            isLive: true,
+            category: 'Valorant',
+            categorySlug: 'valorant',
+            viewerCount: 900,
+          },
+        },
+        dropsCampaigns: [
+          {
+            id: 'drop-flash-offline',
+            name: 'Flash Arkheron',
+            organizationName: 'Ark',
+            categoryName: 'Arkheron',
+            categorySlug: 'arkheron',
+            eligibleChannelSlugs: [],
+            startsAt: new Date(NOW_MS - 3_600_000).toISOString(),
+            endsAt: new Date(NOW_MS + 3 * 3_600_000).toISOString(), // 3h left
+            status: 'active',
+            progressMinutes: 0,
+            maxRequiredMinutes: 90,
+            remainingMinutes: 90,
+            allClaimed: false,
+            hasReadyReward: false,
+            rewards: [
+              {
+                id: 'r-ark-badge',
+                name: 'Ark Flash Badge',
+                requiredMinutes: 90,
+                progressMinutes: 0,
+                claimed: false,
+                readyToClaim: false,
+                itemCategory: 'badge',
+              },
+            ],
+            updatedAt: new Date(NOW_MS).toISOString(),
+          },
+          {
+            id: 'drop-valo',
+            name: 'Valorant Launch',
+            organizationName: 'Riot',
+            categoryName: 'Valorant',
+            categorySlug: 'valorant',
+            eligibleChannelSlugs: [],
+            startsAt: new Date(NOW_MS - 12 * 3_600_000).toISOString(),
+            endsAt: new Date(NOW_MS + 10 * 86_400_000).toISOString(),
+            status: 'active',
+            progressMinutes: 30,
+            maxRequiredMinutes: 120,
+            remainingMinutes: 90,
+            allClaimed: false,
+            hasReadyReward: false,
+            rewards: [
+              {
+                id: 'r-valo-emote',
+                name: 'Valo Pog Emote',
+                requiredMinutes: 120,
+                progressMinutes: 30,
+                claimed: false,
+                readyToClaim: false,
+                itemCategory: 'emote',
+              },
+            ],
+            updatedAt: new Date(NOW_MS).toISOString(),
+          },
+          {
+            id: 'drop-upcoming',
+            name: 'Upcoming CS2 Major',
+            organizationName: 'ESL',
+            categoryName: 'Counter-Strike 2',
+            categorySlug: 'counter-strike-2',
+            eligibleChannelSlugs: [],
+            startsAt: new Date(NOW_MS + 2 * 3_600_000).toISOString(),
+            endsAt: new Date(NOW_MS + 6 * 3_600_000).toISOString(),
+            status: 'upcoming',
+            progressMinutes: 0,
+            maxRequiredMinutes: 120,
+            remainingMinutes: 120,
+            allClaimed: false,
+            hasReadyReward: false,
+            rewards: [
+              {
+                id: 'r-cs-badge',
+                name: 'Major Badge',
+                requiredMinutes: 120,
+                progressMinutes: 0,
+                claimed: false,
+                readyToClaim: false,
+                itemCategory: 'badge',
+              },
+            ],
+            updatedAt: new Date(NOW_MS).toISOString(),
+          },
+        ],
+      },
+    });
+
+    const dropsHtml = renderToStaticMarkup(
+      createElement(DashboardApp, {
+        initialSnapshot: dropsSnap,
+        initialTab: 'drops',
+        nowMsOverride: NOW_MS,
+      }),
+    );
+
+    expect(dropsHtml).toContain('Drops (3)');
+    expect(dropsHtml).toContain('Optimal Event Drops Scheduler');
+    expect(dropsHtml).toContain('#2 Farming Now');
+    expect(dropsHtml).toContain('Valorant Launch');
+    expect(dropsHtml).toContain('1 live (top: #valopro)');
+    expect(dropsHtml).toContain('Waiting for Live');
+    expect(dropsHtml).toContain('Flash Arkheron');
+    expect(dropsHtml).toContain('Flash Window');
+    expect(dropsHtml).toContain('[Badge] Ark Flash Badge');
+    expect(dropsHtml).toContain('[Emote] Valo Pog Emote');
+    expect(dropsHtml).toContain('1 badges • 1 emotes');
+    expect(dropsHtml).toContain('Upcoming Drops Watchlist (1)');
+    expect(dropsHtml).toContain('Upcoming CS2 Major');
+    expect(dropsHtml).toContain('Starts in 2h');
+    expect(dropsHtml).toContain('Flash Event');
+    expect(dropsHtml).toContain('kd-menu-popover');
+    expect(dropsHtml).toContain('Menu ▾');
+
+    // OverviewTab renders Watch-Time & Badges/Emotes Calculations + Event Drops Radar + CollapsibleSections
+    const overviewHtml = renderToStaticMarkup(
+      createElement(DashboardApp, {
+        initialSnapshot: dropsSnap,
+        initialTab: 'overview',
+        nowMsOverride: NOW_MS,
+      }),
+    );
+    expect(overviewHtml).toContain('Badges &amp; Emotes Watch-Time');
+    expect(overviewHtml).toContain('1 badges • 1 emotes active');
+    expect(overviewHtml).toContain('Event Drops Radar');
+    expect(overviewHtml).toContain('Open Drops Planner');
+    expect(overviewHtml).toContain('kd-disclosure');
   });
 });

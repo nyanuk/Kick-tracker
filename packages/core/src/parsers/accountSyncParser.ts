@@ -1817,11 +1817,12 @@ export function extractClaimedDropRewards(
         caseType: 'watch_event',
         caseName: `Drop: ${camp.name}`,
         itemName: reward.name,
-        itemCategory: 'prize',
+        itemCategory: reward.itemCategory ?? 'prize',
         rarity: 'rare',
         isDuplicate: false,
         bonusWatchMinutes: 0,
         source: 'auto_api',
+        ...(reward.imageUrl ? { imageUrl: reward.imageUrl } : {}),
         notes: camp.categoryName ? `Kick Drop (${camp.categoryName})` : 'Kick Drop',
       });
     }

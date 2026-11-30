@@ -159,7 +159,7 @@ function isValidCookieName(name: string): boolean {
 }
 
 /**
- * Parses user-provided cookie input from Opera GX / Chrome.
+ * Parses user-provided cookie input copied from the user's browser.
  * Accepts:
  * - A raw token (e.g., 'eyJ...'), treated as kick_session.
  * - Single 'name=value' cookie (with optional leading 'Cookie:' prefix).
@@ -1291,6 +1291,111 @@ export async function fetchCategoryLiveChannels(
   return Array.from(bySlug.values());
 }
 
+const SOON_UPCOMING_WINDOW_MS = 120 * 60_000;
+const MAX_DROP_CAMPAIGNS_TO_SCAN = 6;
+const MAX_DROP_ELIGIBLE_SLUGS_TO_FETCH = 25;
+
+function selectDropCampaignsForLiveScan(
+  campaigns: readonly DropCampaignProgress[],
+  excludedCampaignIds: readonly string[] = [],
+  nowMs = Date.now(),
+): DropCampaignProgress[] {
+  const excluded = new Set(excludedCampaignIds.map((id) => id.trim()).filter(Boolean));
+  const candidates = campaigns.filter((c) => {
+    if (excluded.has(c.id)) return false;
+    if (c.status === 'active') return c.remainingMinutes > 0;
+    if (c.status === 'upcoming' && c.startsAt) {
+      const startMs = Date.parse(c.startsAt);
+      return Number.isFinite(startMs) && startMs - nowMs <= SOON_UPCOMING_WINDOW_MS;
+    }
+    return false;
+  });
+
+  return candidates
+    .sort((a, b) => {
+      if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
+      const endA = a.endsAt ? Date.parse(a.endsAt) : Infinity;
+      const endB = b.endsAt ? Date.parse(b.endsAt) : Infinity;
+      if (endA !== endB) return endA - endB;
+      return a.remainingMinutes - b.remainingMinutes;
+    })
+    .slice(0, MAX_DROP_CAMPAIGNS_TO_SCAN);
+}
+
+/**
+ * Fetch live channel availability for active incomplete and soon-upcoming (<120m)
+ * Kick Drop campaigns so the scheduler can avoid offline campaigns and react immediately
+ * when an eligible streamer goes live.
+ */
+export async function fetchLiveChannelsForDrops(
+  campaigns: readonly DropCampaignProgress[],
+  existingLiveMap: Record<string, ChannelLiveInfo> = {},
+  fetchImpl: typeof fetch | undefined = globalThis.fetch,
+  nowMs = Date.now(),
+  excludedCampaignIds: readonly string[] = [],
+): Promise<Record<string, ChannelLiveInfo>> {
+  const liveMap: Record<string, ChannelLiveInfo> = {};
+  for (const [key, info] of Object.entries(existingLiveMap)) {
+    const slug = normalizeSlug(info?.slug || key);
+    if (slug && info) {
+      liveMap[slug] = { ...info, slug };
+    }
+  }
+
+  if (typeof fetchImpl !== 'function' || campaigns.length === 0) {
+    return liveMap;
+  }
+
+  const targetCampaigns = selectDropCampaignsForLiveScan(campaigns, excludedCampaignIds, nowMs);
+  if (targetCampaigns.length === 0) {
+    return liveMap;
+  }
+
+  const slugsToFetch = new Set<string>();
+  for (const camp of targetCampaigns) {
+    for (const raw of camp.eligibleChannelSlugs) {
+      const slug = normalizeSlug(raw);
+      if (slug) slugsToFetch.add(slug);
+      if (slugsToFetch.size >= MAX_DROP_ELIGIBLE_SLUGS_TO_FETCH) break;
+    }
+    if (slugsToFetch.size >= MAX_DROP_ELIGIBLE_SLUGS_TO_FETCH) break;
+  }
+
+  const nowIso = new Date(nowMs).toISOString();
+  const slugList = Array.from(slugsToFetch);
+  const batchSize = 3;
+  for (let i = 0; i < slugList.length; i += batchSize) {
+    const batch = slugList.slice(i, i + batchSize);
+    const results = await Promise.all(
+      batch.map((slug) => fetchSingleChannelLiveInfo(slug, fetchImpl, nowIso, liveMap[slug])),
+    );
+    for (const info of results) {
+      liveMap[info.slug] = info;
+    }
+  }
+
+  const scannedSlugs = new Set<string>();
+  for (const camp of targetCampaigns) {
+    if (scannedSlugs.size >= MAX_DROP_CAMPAIGNS_TO_SCAN) break;
+    const dropCat = (camp.categorySlug || camp.categoryName).trim();
+    const dropCatNorm = normalizeCategorySlug(dropCat);
+    if (!dropCat || !dropCatNorm || scannedSlugs.has(dropCatNorm)) continue;
+    scannedSlugs.add(dropCatNorm);
+    const scanned = await fetchCategoryLiveChannels(dropCat, fetchImpl, nowMs);
+    for (const info of scanned) {
+      const existing = liveMap[info.slug];
+      liveMap[info.slug] = {
+        ...info,
+        ...(info.isFollowed === undefined && existing?.isFollowed !== undefined
+          ? { isFollowed: existing.isFollowed }
+          : {}),
+      };
+    }
+  }
+
+  return liveMap;
+}
+
 /**
  * Poll Kick public channel endpoints in batches of 3 for configured priority,
  * fallback, and active channels while preserving cached followed metadata, and
@@ -1301,7 +1406,7 @@ export async function fetchChannelLiveMap(
   cachedLiveChannels: Record<string, ChannelLiveInfo> = {},
   fetchImpl: typeof fetch | undefined = globalThis.fetch,
   nowMs = Date.now(),
-  activeDropCampaign: DropCampaignProgress | null = null,
+  activeDropOrCampaigns: DropCampaignProgress | readonly DropCampaignProgress[] | null = null,
 ): Promise<Record<string, ChannelLiveInfo>> {
   const liveMap: Record<string, ChannelLiveInfo> = {};
   for (const [key, info] of Object.entries(cachedLiveChannels)) {
@@ -1315,6 +1420,16 @@ export async function fetchChannelLiveMap(
     return liveMap;
   }
 
+  const dropCampaigns: DropCampaignProgress[] = Array.isArray(activeDropOrCampaigns)
+    ? selectDropCampaignsForLiveScan(
+        activeDropOrCampaigns,
+        state.keeperConfig.dropsExcludedCampaignIds,
+        nowMs,
+      )
+    : activeDropOrCampaigns
+      ? [activeDropOrCampaigns as DropCampaignProgress]
+      : [];
+
   const slugsToFetch = new Set<string>();
   for (const raw of state.keeperConfig.priorityChannels) {
     const slug = normalizeSlug(raw);
@@ -1324,10 +1439,18 @@ export async function fetchChannelLiveMap(
     const slug = normalizeSlug(raw);
     if (slug) slugsToFetch.add(slug);
   }
-  if (state.keeperConfig.autoDropsEnabled && activeDropCampaign) {
-    for (const raw of activeDropCampaign.eligibleChannelSlugs.slice(0, 15)) {
-      const slug = normalizeSlug(raw);
-      if (slug) slugsToFetch.add(slug);
+  if (state.keeperConfig.autoDropsEnabled && dropCampaigns.length > 0) {
+    let dropSlugCount = 0;
+    for (const camp of dropCampaigns) {
+      for (const raw of camp.eligibleChannelSlugs) {
+        const slug = normalizeSlug(raw);
+        if (slug && !slugsToFetch.has(slug)) {
+          slugsToFetch.add(slug);
+          dropSlugCount += 1;
+          if (dropSlugCount >= MAX_DROP_ELIGIBLE_SLUGS_TO_FETCH) break;
+        }
+      }
+      if (dropSlugCount >= MAX_DROP_ELIGIBLE_SLUGS_TO_FETCH) break;
     }
   }
   const activeSlug = normalizeSlug(state.keeperRuntime.activeChannelSlug);
@@ -1367,11 +1490,17 @@ export async function fetchChannelLiveMap(
     await mergeScannedCategory(categoryTarget);
   }
 
-  if (state.keeperConfig.autoDropsEnabled && activeDropCampaign) {
-    const dropCat = (activeDropCampaign.categorySlug || activeDropCampaign.categoryName).trim();
-    const dropCatNorm = normalizeCategorySlug(dropCat);
-    if (dropCat && dropCatNorm && !scannedSlugs.has(dropCatNorm)) {
-      await mergeScannedCategory(dropCat);
+  if (state.keeperConfig.autoDropsEnabled && dropCampaigns.length > 0) {
+    let scannedDropCats = 0;
+    for (const camp of dropCampaigns) {
+      if (scannedDropCats >= MAX_DROP_CAMPAIGNS_TO_SCAN) break;
+      const dropCat = (camp.categorySlug || camp.categoryName).trim();
+      const dropCatNorm = normalizeCategorySlug(dropCat);
+      if (dropCat && dropCatNorm && !scannedSlugs.has(dropCatNorm)) {
+        scannedSlugs.add(dropCatNorm);
+        scannedDropCats += 1;
+        await mergeScannedCategory(dropCat);
+      }
     }
   }
 
@@ -1450,7 +1579,7 @@ export interface KickWorkerManager {
   fetchChannelLiveMapForState(
     state: AppState,
     cachedLiveChannels?: Record<string, ChannelLiveInfo>,
-    activeDropCampaign?: DropCampaignProgress | null,
+    activeDropOrCampaigns?: DropCampaignProgress | readonly DropCampaignProgress[] | null,
   ): Promise<Record<string, ChannelLiveInfo>>;
   destroy(): void;
 }
@@ -2077,7 +2206,7 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
       return {
         authVerified: false,
         authWarning:
-          'Cookies saved, but no Kick session_token cookie was found (kick_session alone is a guest cookie). Update/reload the companion extension in Opera GX or paste your session_token cookie from DevTools.',
+          'Cookies saved, but no Kick session_token cookie was found (kick_session alone is a guest cookie). Reload the Kick Tracker extension in your browser, or use Sign in Inside App with your Kick email and password.',
       };
     }
 
@@ -2085,7 +2214,7 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
       return {
         authVerified: false,
         authWarning:
-          `Kick session cookies were imported, but Kick rejected the session (HTTP ${authCheck.status || 'network'}). Refresh Kick.com in Opera GX while signed in and click Sign in via Browser again.`,
+          `Kick session cookies were imported, but Kick rejected the session (HTTP ${authCheck.status || 'network'}). Refresh Kick.com in your browser while signed in and click Sign in with Browser again — or use Sign in Inside App.`,
       };
     }
 
@@ -2172,6 +2301,13 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
         fetchImpl: resolveSessionFetch(),
         sessionToken,
       });
+    },
+
+    fetchLiveChannelsForDrops(
+      campaigns: readonly DropCampaignProgress[],
+      cachedLiveChannels: Record<string, ChannelLiveInfo> = {},
+    ): Promise<Record<string, ChannelLiveInfo>> {
+      return fetchLiveChannelsForDrops(campaigns, cachedLiveChannels, resolveSessionFetch());
     },
 
     async syncAccountAndInventory(
@@ -2481,7 +2617,7 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     fetchChannelLiveMapForState(
       state: AppState,
       cachedLiveChannels: Record<string, ChannelLiveInfo> = {},
-      activeDropCampaign: DropCampaignProgress | null = null,
+      activeDropOrCampaigns: DropCampaignProgress | readonly DropCampaignProgress[] | null = null,
     ): Promise<Record<string, ChannelLiveInfo>> {
       ensureFilterInstalled();
       return fetchChannelLiveMap(
@@ -2489,7 +2625,7 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
         cachedLiveChannels,
         resolveSessionFetch(),
         Date.now(),
-        activeDropCampaign,
+        activeDropOrCampaigns,
       );
     },
 

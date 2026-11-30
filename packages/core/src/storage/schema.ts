@@ -122,6 +122,8 @@ export interface DropRewardProgress {
   progressMinutes: number;
   claimed: boolean;
   readyToClaim: boolean;
+  itemCategory?: ItemCategory;
+  imageUrl?: string | null;
 }
 
 export interface DropCampaignProgress {
@@ -212,6 +214,7 @@ export interface HealthLogEntry {
     | 'auto_claim_attempted'
     | 'auto_claim_aborted'
     | 'drop_claimed'
+    | 'drop_detected'
     | 'account_synced'
     | 'offline_waiting';
   channelSlug: string | null;

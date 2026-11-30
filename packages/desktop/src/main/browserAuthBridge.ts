@@ -1,12 +1,17 @@
 import crypto from 'node:crypto';
 import http, { type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import type { BrowserAuthBridgeStatus } from '../shared/ipc.js';
+import type {
+  BrowserAuthBridgeStatus,
+  BrowserLoginTarget,
+  DefaultBrowserInfo,
+} from '../shared/ipc.js';
 import type { PersistedKickCookie } from './cookieVault.js';
 import { isSessionCookieName } from './kickWorker.js';
 
 export type { BrowserAuthBridgeStatus };
 
 const DEFAULT_TIMEOUT_MS = 5 * 60_000;
+const DEFAULT_EXTENSION_DETECT_MS = 20_000;
 const MAX_BODY_BYTES = 128 * 1024;
 const VALID_SAME_SITE = new Set(['unspecified', 'no_restriction', 'lax', 'strict']);
 
@@ -17,10 +22,16 @@ export interface BrowserAuthBridgeOptions {
   ) => Promise<{ ok: boolean; error?: string; username?: string }>;
   onStatusChanged?: (status: BrowserAuthBridgeStatus) => void;
   timeoutMs?: number;
+  /** Open a URL specifically in Microsoft Edge (fallback when the default browser can't run the extension). */
+  openInEdge?: (url: string) => Promise<void> | void;
+  /** Detected default browser, used for messages and setup help. */
+  getBrowserInfo?: () => DefaultBrowserInfo | undefined;
+  /** How long to wait for the companion extension to check in before offering setup help. */
+  extensionDetectTimeoutMs?: number;
 }
 
 export interface BrowserAuthBridge {
-  startLoginFlow(): Promise<BrowserAuthBridgeStatus>;
+  startLoginFlow(opts?: { browser?: BrowserLoginTarget }): Promise<BrowserAuthBridgeStatus>;
   cancelLoginFlow(): void;
   getStatus(): BrowserAuthBridgeStatus;
   getActiveTargetPortForTest?(): number | null;
@@ -150,27 +161,63 @@ function readJsonBody(req: IncomingMessage): Promise<{ ok: true; data: unknown }
 /**
  * Create a short-lived, single-use localhost callback bridge (`127.0.0.1`)
  * that lets the companion browser extension hand off authenticated Kick cookies
- * from Opera GX / Chrome after OAuth or 2FA login completes.
+ * from the user's browser (Chrome, Edge, Opera GX, Brave...) after OAuth or 2FA login completes.
  */
 export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): BrowserAuthBridge {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const extensionDetectMs = options.extensionDetectTimeoutMs ?? DEFAULT_EXTENSION_DETECT_MS;
   let server: Server | null = null;
   let activePort: number | null = null;
   let activeState: string | null = null;
   let expiryTimer: ReturnType<typeof setTimeout> | null = null;
+  let detectTimer: ReturnType<typeof setTimeout> | null = null;
   let inFlightCallback = false;
+  let extensionSeen = false;
+  let launchedVia: BrowserLoginTarget = 'default';
   let status: BrowserAuthBridgeStatus = { phase: 'idle' };
 
+  const browserInfo = (): DefaultBrowserInfo | undefined => options.getBrowserInfo?.();
+  const launchedBrowserName = (): string =>
+    launchedVia === 'edge' ? 'Microsoft Edge' : (browserInfo()?.name ?? 'your browser');
+
   function updateStatus(next: BrowserAuthBridgeStatus): BrowserAuthBridgeStatus {
-    status = next;
+    const browser = browserInfo();
+    status = {
+      ...next,
+      ...(browser ? { browser } : {}),
+      ...(next.phase !== 'idle' ? { launchedVia } : {}),
+    };
     options.onStatusChanged?.({ ...status });
     return { ...status };
+  }
+
+  function clearDetectTimer(): void {
+    if (detectTimer !== null) {
+      clearTimeout(detectTimer);
+      detectTimer = null;
+    }
+  }
+
+  /** The companion extension reached us for the active attempt. */
+  function markExtensionSeen(): void {
+    clearDetectTimer();
+    if (extensionSeen) return;
+    extensionSeen = true;
+    if (status.phase === 'waiting') {
+      updateStatus({
+        phase: 'waiting',
+        extensionDetected: true,
+        message: `Connected to ${launchedBrowserName()}. Finish signing in to Kick in the browser tab — Kick Tracker will connect automatically.`,
+        ...(status.expiresAt ? { expiresAt: status.expiresAt } : {}),
+      });
+    }
   }
 
   function closeServerAndResetToken(): void {
     activeState = null;
     activePort = null;
     inFlightCallback = false;
+    clearDetectTimer();
     if (expiryTimer !== null) {
       clearTimeout(expiryTimer);
       expiryTimer = null;
@@ -214,6 +261,7 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
         writeJsonResponse(res, 403, { ok: false, error: 'Invalid or expired auth session.' }, corsOrigin);
         return;
       }
+      markExtensionSeen();
       writeJsonResponse(res, 200, { ok: true, waiting: true }, corsOrigin);
       return;
     }
@@ -235,6 +283,7 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
         writeJsonResponse(res, 403, { ok: false, error: 'Invalid or expired auth state token.' }, corsOrigin);
         return;
       }
+      markExtensionSeen();
 
       if (inFlightCallback) {
         writeJsonResponse(res, 202, { ok: true, status: 'processing' }, corsOrigin);
@@ -305,8 +354,10 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
   }
 
   return {
-    async startLoginFlow(): Promise<BrowserAuthBridgeStatus> {
+    async startLoginFlow(opts?: { browser?: BrowserLoginTarget }): Promise<BrowserAuthBridgeStatus> {
       closeServerAndResetToken();
+      extensionSeen = false;
+      launchedVia = opts?.browser === 'edge' && options.openInEdge ? 'edge' : 'default';
       const token = crypto.randomBytes(24).toString('hex');
       activeState = token;
 
@@ -344,7 +395,10 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
         closeServerAndResetToken();
         updateStatus({
           phase: 'expired',
-          message: 'Browser sign-in timed out after 5 minutes. Try again when ready.',
+          message: extensionSeen
+            ? 'Browser sign-in timed out after 5 minutes. Try again when ready.'
+            : `Browser sign-in timed out — ${launchedBrowserName()} never connected. Set up the Kick Tracker extension there, or use Email & password sign-in.`,
+          needsExtensionSetup: !extensionSeen,
         });
       }, timeoutMs);
       if (typeof (expiryTimer as { unref?: () => void }).unref === 'function') {
@@ -353,22 +407,54 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
 
       const handoffUrl = `https://kick.com/?kt_desktop_port=${boundPort}&kt_desktop_state=${token}`;
       try {
-        await options.openExternalUrl(handoffUrl);
+        if (launchedVia === 'edge' && options.openInEdge) {
+          await options.openInEdge(handoffUrl);
+        } else {
+          await options.openExternalUrl(handoffUrl);
+        }
       } catch (err) {
         closeServerAndResetToken();
-        const msg = err instanceof Error ? err.message : 'Could not open your default web browser.';
+        const msg =
+          err instanceof Error ? err.message : `Could not open ${launchedBrowserName()}.`;
         return updateStatus({ phase: 'error', message: msg });
+      }
+
+      const browser = browserInfo();
+      if (launchedVia === 'default' && browser && !browser.supportsExtension) {
+        // e.g. Firefox: the companion extension can never check in, say so now.
+        return updateStatus({
+          phase: 'waiting',
+          needsExtensionSetup: true,
+          message: `${browser.name} can't run the Kick Tracker extension. Use Microsoft Edge instead (already on your PC), or sign in with Email & password.`,
+          expiresAt,
+        });
+      }
+
+      detectTimer = setTimeout(() => {
+        detectTimer = null;
+        if (!extensionSeen && activeState === token && status.phase === 'waiting') {
+          updateStatus({
+            phase: 'waiting',
+            needsExtensionSetup: true,
+            message: `${launchedBrowserName()} hasn't connected yet. Already signed in there? Then the Kick Tracker extension probably isn't installed — set it up below (one time, about a minute).`,
+            expiresAt,
+          });
+        }
+      }, extensionDetectMs);
+      if (typeof (detectTimer as { unref?: () => void }).unref === 'function') {
+        (detectTimer as { unref: () => void }).unref();
       }
 
       return updateStatus({
         phase: 'waiting',
-        message: 'Waiting for Kick login in Opera GX / Chrome...',
+        message: `Opened ${launchedBrowserName()} — sign in to Kick in the new tab. Kick Tracker connects automatically.`,
         expiresAt,
       });
     },
 
     cancelLoginFlow(): void {
       closeServerAndResetToken();
+      extensionSeen = false;
       updateStatus({ phase: 'idle' });
     },
 

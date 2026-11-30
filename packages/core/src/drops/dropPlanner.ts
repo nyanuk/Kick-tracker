@@ -1,11 +1,82 @@
 import type {
   DropCampaignProgress,
   DropRewardProgress,
+  ItemCategory,
   KeeperConfig,
 } from '../storage/schema.js';
-import { normalizeCategorySlug } from '../channels/priorityResolver.js';
+import {
+  matchesCategoryNameOrSlug,
+  matchesFarmingKeywords,
+  normalizeCategorySlug,
+  type ChannelLiveInfo,
+} from '../channels/priorityResolver.js';
 
-const URGENCY_WINDOW_MS = 72 * 3_600_000;
+const MS_PER_MINUTE = 60_000;
+const SHORT_WINDOW_TOTAL_MINUTES = 24 * 60;
+const SHORT_WINDOW_REMAINING_MINUTES = 12 * 60;
+const TIGHT_WINDOW_MINUTES = 7 * 24 * 60;
+const TIGHT_SLACK_MINUTES = 72 * 60;
+
+export interface DropRewardCalculation {
+  reward: DropRewardProgress;
+  remainingMinutes: number;
+  percentComplete: number;
+  etaFinishIso: string | null;
+  achievableBeforeEnd: boolean;
+  slackMinutes: number | null;
+}
+
+export type DropScheduleEntryState =
+  | 'farming'
+  | 'queued'
+  | 'waiting_live'
+  | 'upcoming'
+  | 'partial'
+  | 'impossible'
+  | 'completed'
+  | 'excluded';
+
+export interface DropCampaignScheduleEntry {
+  campaign: DropCampaignProgress;
+  state: DropScheduleEntryState;
+  queueOrder: number | null;
+  startsInMinutes: number | null;
+  windowRemainingMinutes: number | null;
+  windowTotalMinutes: number | null;
+  isShortWindow: boolean;
+  neededWatchMinutes: number;
+  achievableWatchMinutes: number;
+  achievableRewardsCount: number;
+  unclaimedRewardsCount: number;
+  slackMinutes: number | null;
+  scheduledStartIso: string | null;
+  scheduledFinishIso: string | null;
+  willCompleteAllInQueue: boolean;
+  hasLiveEligibleChannel: boolean | null;
+  liveEligibleChannels: ChannelLiveInfo[];
+  recommendedChannelSlug: string | null;
+  rewardCalculations: DropRewardCalculation[];
+}
+
+export interface DropSchedulePlan {
+  generatedAtIso: string;
+  entries: DropCampaignScheduleEntry[];
+  activeTarget: DropCampaignProgress | null;
+  nextUpcoming: DropCampaignScheduleEntry | null;
+  waitingForLive: DropCampaignScheduleEntry[];
+  totals: {
+    activeCount: number;
+    upcomingCount: number;
+    completedCount: number;
+    totalWatchMinutesNeeded: number;
+    upcomingWatchMinutesNeeded: number;
+    activeBadgesRemaining: number;
+    activeEmotesRemaining: number;
+    activeOtherRemaining: number;
+    allActiveCanFinishInTime: boolean;
+    estimatedAllDoneIso: string | null;
+  };
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -62,6 +133,35 @@ function toIsoOrNull(raw: string | null): string | null {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
 
+function inferDropRewardCategory(rewardObj: Record<string, unknown>, name: string): ItemCategory {
+  const typeText = (
+    readString(rewardObj, ['type', 'reward_type', 'rewardType', 'category', 'kind']) ?? ''
+  ).toLowerCase();
+  const combined = `${typeText} ${name.toLowerCase()}`;
+  if (combined.includes('badge')) return 'badge';
+  if (combined.includes('emote')) return 'emote';
+  if (combined.includes('collectible') || combined.includes('card')) return 'collectible';
+  return 'prize';
+}
+
+function extractDropRewardImageUrl(rewardObj: Record<string, unknown>): string | null {
+  const direct = readString(rewardObj, [
+    'image_url',
+    'imageUrl',
+    'icon_url',
+    'iconUrl',
+    'thumbnail_url',
+    'thumbnailUrl',
+    'image',
+  ]);
+  if (direct) return direct;
+  if (isRecord(rewardObj.image)) {
+    const nested = readString(rewardObj.image, ['url', 'src', 'image_url']);
+    if (nested) return nested;
+  }
+  return null;
+}
+
 function extractEligibleChannelSlugs(campaign: Record<string, unknown>): string[] {
   const rawChannels = Array.isArray(campaign.channels) ? campaign.channels : [];
   const seen = new Set<string>();
@@ -81,10 +181,39 @@ function extractEligibleChannelSlugs(campaign: Record<string, unknown>): string[
   return out;
 }
 
+function parseFiniteMsOrNull(iso: string | null): number | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function sortCampaignsForDisplay(campaigns: DropCampaignProgress[]): DropCampaignProgress[] {
+  const statusRank: Record<DropCampaignProgress['status'], number> = {
+    active: 0,
+    upcoming: 1,
+    completed: 2,
+    expired: 3,
+  };
+  return campaigns.sort((a, b) => {
+    if (a.status !== b.status) {
+      return statusRank[a.status] - statusRank[b.status];
+    }
+    if (a.status === 'upcoming') {
+      const startA = parseFiniteMsOrNull(a.startsAt) ?? Infinity;
+      const startB = parseFiniteMsOrNull(b.startsAt) ?? Infinity;
+      if (startA !== startB) return startA - startB;
+    }
+    if (a.remainingMinutes !== b.remainingMinutes) {
+      return a.remainingMinutes - b.remainingMinutes;
+    }
+    return a.name.localeCompare(b.name);
+  });
+}
+
 /**
  * Parse Kick Drops campaigns (`https://web.kick.com/api/v1/drops/campaigns`) and
  * optional authenticated progress (`https://web.kick.com/api/v1/drops/progress`)
- * into normalized campaign progress entries sorted for UI & planning.
+ * into normalized campaign progress entries (keeping active, upcoming, and completed).
  */
 export function parseDropCampaignsAndProgress(
   campaignsPayload: unknown,
@@ -182,6 +311,8 @@ export function parseDropCampaignsAndProgress(
         requiredMinutes > 0 ? Math.min(requiredMinutes, effectiveProgress) : effectiveProgress;
       const readyToClaim =
         !claimed && requiredMinutes > 0 && effectiveProgress >= requiredMinutes;
+      const itemCategory = inferDropRewardCategory(r, rName);
+      const imageUrl = extractDropRewardImageUrl(r);
 
       rewards.push({
         id: rId,
@@ -190,6 +321,8 @@ export function parseDropCampaignsAndProgress(
         progressMinutes: Math.floor(cappedProgress),
         claimed,
         readyToClaim,
+        itemCategory,
+        ...(imageUrl ? { imageUrl } : {}),
       });
     }
 
@@ -223,8 +356,8 @@ export function parseDropCampaignsAndProgress(
       status = 'active';
     }
 
-    // Filter out long-expired campaigns and entries missing any target category/channels
-    if (status === 'expired' || status === 'upcoming') {
+    // Filter out expired campaigns and entries missing any target category/channels
+    if (status === 'expired') {
       continue;
     }
     if (!categorySlug && !categoryName && eligibleChannelSlugs.length === 0) {
@@ -251,71 +384,625 @@ export function parseDropCampaignsAndProgress(
     });
   }
 
-  return parsed.sort((a, b) => {
-    if (a.status !== b.status) {
-      return a.status === 'active' ? -1 : 1;
+  return sortCampaignsForDisplay(parsed);
+}
+
+/**
+ * Re-evaluate `startsAt` and `endsAt` timestamps for stored campaigns so
+ * upcoming campaigns promote to active and ended campaigns expire right on time.
+ */
+export function refreshDropCampaignStatuses(
+  campaigns: readonly DropCampaignProgress[],
+  nowMs = Date.now(),
+): {
+  campaigns: DropCampaignProgress[];
+  newlyActivated: DropCampaignProgress[];
+  newlyExpired: DropCampaignProgress[];
+} {
+  const nextCampaigns: DropCampaignProgress[] = [];
+  const newlyActivated: DropCampaignProgress[] = [];
+  const newlyExpired: DropCampaignProgress[] = [];
+
+  for (const camp of campaigns) {
+    const startsAtMs = parseFiniteMsOrNull(camp.startsAt) ?? -Infinity;
+    const endsAtMs = parseFiniteMsOrNull(camp.endsAt) ?? Infinity;
+    const isComplete =
+      camp.allClaimed ||
+      (camp.maxRequiredMinutes > 0 && camp.progressMinutes >= camp.maxRequiredMinutes);
+
+    if (endsAtMs <= nowMs || camp.status === 'expired') {
+      newlyExpired.push({ ...camp, status: 'expired' });
+      continue;
     }
-    if (a.remainingMinutes !== b.remainingMinutes) {
-      return a.remainingMinutes - b.remainingMinutes;
+
+    let nextStatus: DropCampaignProgress['status'];
+    if (startsAtMs > nowMs) {
+      nextStatus = 'upcoming';
+    } else if (isComplete) {
+      nextStatus = 'completed';
+    } else {
+      nextStatus = 'active';
     }
-    return a.name.localeCompare(b.name);
+
+    const updated: DropCampaignProgress =
+      nextStatus === camp.status ? camp : { ...camp, status: nextStatus };
+    if (camp.status === 'upcoming' && nextStatus === 'active') {
+      newlyActivated.push(updated);
+    }
+    nextCampaigns.push(updated);
+  }
+
+  return {
+    campaigns: sortCampaignsForDisplay(nextCampaigns),
+    newlyActivated,
+    newlyExpired,
+  };
+}
+
+/**
+ * Find all healthy live channels eligible for a given Drop campaign, ordered by
+ * priority list rank, 24/7 farming keyword match (when enabled), and viewer count.
+ */
+export function findLiveEligibleChannelsForDrop(
+  campaign: DropCampaignProgress,
+  liveMap: Record<string, ChannelLiveInfo>,
+  config?: Partial<Pick<KeeperConfig, 'priorityChannels' | 'prefer247InCategory' | 'categoryMatchKeywords'>>,
+  excludedSlugs?: ReadonlySet<string>,
+): ChannelLiveInfo[] {
+  const normalizedPriorities = (config?.priorityChannels ?? [])
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const eligibleSlugs = new Set(campaign.eligibleChannelSlugs.map((s) => s.trim().toLowerCase()));
+  const targetCategory = campaign.categorySlug || campaign.categoryName;
+
+  const matching: ChannelLiveInfo[] = [];
+  for (const [key, rawInfo] of Object.entries(liveMap)) {
+    if (!rawInfo) continue;
+    const slug = (rawInfo.slug || key).trim().toLowerCase();
+    if (!slug) continue;
+    if (!rawInfo.isLive || rawInfo.hasError === true) continue;
+    if (excludedSlugs && excludedSlugs.has(slug)) continue;
+
+    const info: ChannelLiveInfo = rawInfo.slug === slug ? rawInfo : { ...rawInfo, slug };
+    const isEligible =
+      eligibleSlugs.size > 0
+        ? eligibleSlugs.has(slug)
+        : Boolean(targetCategory && matchesCategoryNameOrSlug(info, targetCategory));
+
+    if (isEligible) {
+      matching.push(info);
+    }
+  }
+
+  const prefer247 = config?.prefer247InCategory === true;
+  const keywords = config?.categoryMatchKeywords;
+
+  return matching.sort((a, b) => {
+    const prioA = normalizedPriorities.indexOf(a.slug);
+    const prioB = normalizedPriorities.indexOf(b.slug);
+    if (prioA !== prioB) {
+      if (prioA === -1) return 1;
+      if (prioB === -1) return -1;
+      return prioA - prioB;
+    }
+    if (prefer247) {
+      const mA = matchesFarmingKeywords(a, keywords);
+      const mB = matchesFarmingKeywords(b, keywords);
+      if (mA !== mB) return mA ? -1 : 1;
+    }
+    const vA = typeof a.viewerCount === 'number' && Number.isFinite(a.viewerCount) ? a.viewerCount : 0;
+    const vB = typeof b.viewerCount === 'number' && Number.isFinite(b.viewerCount) ? b.viewerCount : 0;
+    if (vB !== vA) return vB - vA;
+    return a.slug.localeCompare(b.slug);
   });
+}
+
+function buildRewardCalculations(
+  campaign: DropCampaignProgress,
+  anchorMs: number,
+  endsAtMs: number | null,
+): DropRewardCalculation[] {
+  return campaign.rewards.map((reward) => {
+    const effectiveProgress = Math.max(campaign.progressMinutes, reward.progressMinutes);
+    const remainingMinutes = reward.claimed
+      ? 0
+      : Math.max(0, reward.requiredMinutes - effectiveProgress);
+    const percentComplete =
+      reward.requiredMinutes > 0
+        ? Math.min(100, Math.round((Math.min(reward.requiredMinutes, effectiveProgress) / reward.requiredMinutes) * 100))
+        : 100;
+
+    if (reward.claimed || remainingMinutes === 0) {
+      return {
+        reward,
+        remainingMinutes: 0,
+        percentComplete: 100,
+        etaFinishIso: null,
+        achievableBeforeEnd: true,
+        slackMinutes: endsAtMs !== null ? Math.round((endsAtMs - anchorMs) / MS_PER_MINUTE) : null,
+      };
+    }
+
+    const finishMs = anchorMs + remainingMinutes * MS_PER_MINUTE;
+    const achievableBeforeEnd = endsAtMs === null || finishMs <= endsAtMs;
+    const slackMinutes =
+      endsAtMs !== null ? Math.round((endsAtMs - finishMs) / MS_PER_MINUTE) : null;
+
+    return {
+      reward,
+      remainingMinutes,
+      percentComplete,
+      etaFinishIso: new Date(finishMs).toISOString(),
+      achievableBeforeEnd,
+      slackMinutes,
+    };
+  });
+}
+
+function resolveRewardRemaining(campaign: DropCampaignProgress, reward: DropRewardProgress): number {
+  if (reward.claimed) return 0;
+  const effectiveProgress = Math.max(campaign.progressMinutes, reward.progressMinutes);
+  return Math.max(0, reward.requiredMinutes - effectiveProgress);
+}
+
+/**
+ * Build a complete optimal EDF + Moore-Hodgson schedule across active & upcoming
+ * Kick Drop campaigns, including watch-time calculations, slack, live-channel
+ * availability, and badge/emote breakdowns.
+ */
+export function planDropSchedule(
+  campaigns: readonly DropCampaignProgress[],
+  config: Partial<
+    Pick<
+      KeeperConfig,
+      | 'dropsExcludedCampaignIds'
+      | 'dropsPinnedCampaignId'
+      | 'priorityChannels'
+      | 'prefer247InCategory'
+      | 'categoryMatchKeywords'
+    >
+  >,
+  nowMs = Date.now(),
+  liveMap?: Record<string, ChannelLiveInfo>,
+  excludedSlugs?: ReadonlySet<string>,
+): DropSchedulePlan {
+  const excludedIds = new Set(
+    (config.dropsExcludedCampaignIds ?? []).map((id) => id.trim()).filter(Boolean),
+  );
+  const pinnedId = config.dropsPinnedCampaignId?.trim() || null;
+  const hasLiveMap = liveMap !== undefined;
+  const hasLiveMapEntries = liveMap !== undefined && Object.keys(liveMap).length > 0;
+
+  const refreshed = refreshDropCampaignStatuses(campaigns, nowMs).campaigns;
+
+  const activeAchievableEntries: DropCampaignScheduleEntry[] = [];
+  const impossibleEntries: DropCampaignScheduleEntry[] = [];
+  const upcomingEntries: DropCampaignScheduleEntry[] = [];
+  const completedEntries: DropCampaignScheduleEntry[] = [];
+  const excludedEntries: DropCampaignScheduleEntry[] = [];
+
+  for (const camp of refreshed) {
+    const startsAtMs = parseFiniteMsOrNull(camp.startsAt);
+    const endsAtMs = parseFiniteMsOrNull(camp.endsAt);
+    const windowTotalMinutes =
+      startsAtMs !== null && endsAtMs !== null && endsAtMs > startsAtMs
+        ? Math.round((endsAtMs - startsAtMs) / MS_PER_MINUTE)
+        : null;
+    const windowRemainingMinutes =
+      endsAtMs !== null ? Math.max(0, Math.round((endsAtMs - nowMs) / MS_PER_MINUTE)) : null;
+
+    const liveChannels = hasLiveMap
+      ? findLiveEligibleChannelsForDrop(camp, liveMap, config, excludedSlugs)
+      : [];
+    const hasLive = hasLiveMap ? liveChannels.length > 0 : null;
+    const recommendedChannelSlug = liveChannels[0]?.slug ?? null;
+
+    const unclaimedRewards = camp.rewards.filter((r) => !r.claimed);
+    const unclaimedRewardsCount = unclaimedRewards.length;
+
+    if (excludedIds.has(camp.id)) {
+      excludedEntries.push({
+        campaign: camp,
+        state: 'excluded',
+        queueOrder: null,
+        startsInMinutes:
+          camp.status === 'upcoming' && startsAtMs !== null
+            ? Math.max(0, Math.round((startsAtMs - nowMs) / MS_PER_MINUTE))
+            : null,
+        windowRemainingMinutes,
+        windowTotalMinutes,
+        isShortWindow:
+          (windowTotalMinutes !== null && windowTotalMinutes <= SHORT_WINDOW_TOTAL_MINUTES) ||
+          (windowRemainingMinutes !== null && windowRemainingMinutes <= SHORT_WINDOW_REMAINING_MINUTES),
+        neededWatchMinutes: camp.remainingMinutes,
+        achievableWatchMinutes: 0,
+        achievableRewardsCount: 0,
+        unclaimedRewardsCount,
+        slackMinutes: null,
+        scheduledStartIso: null,
+        scheduledFinishIso: null,
+        willCompleteAllInQueue: false,
+        hasLiveEligibleChannel: hasLive,
+        liveEligibleChannels: liveChannels,
+        recommendedChannelSlug,
+        rewardCalculations: buildRewardCalculations(camp, nowMs, endsAtMs),
+      });
+      continue;
+    }
+
+    if (camp.status === 'completed' || (camp.status === 'active' && camp.remainingMinutes <= 0)) {
+      completedEntries.push({
+        campaign: camp,
+        state: 'completed',
+        queueOrder: null,
+        startsInMinutes: null,
+        windowRemainingMinutes,
+        windowTotalMinutes,
+        isShortWindow: false,
+        neededWatchMinutes: 0,
+        achievableWatchMinutes: 0,
+        achievableRewardsCount: 0,
+        unclaimedRewardsCount,
+        slackMinutes: windowRemainingMinutes,
+        scheduledStartIso: null,
+        scheduledFinishIso: null,
+        willCompleteAllInQueue: true,
+        hasLiveEligibleChannel: hasLive,
+        liveEligibleChannels: liveChannels,
+        recommendedChannelSlug,
+        rewardCalculations: buildRewardCalculations(camp, nowMs, endsAtMs),
+      });
+      continue;
+    }
+
+    if (camp.status === 'upcoming') {
+      const startsInMinutes =
+        startsAtMs !== null ? Math.max(0, Math.round((startsAtMs - nowMs) / MS_PER_MINUTE)) : null;
+      const anchorMs = startsAtMs !== null ? Math.max(nowMs, startsAtMs) : nowMs;
+      const isShortWindow =
+        windowTotalMinutes !== null && windowTotalMinutes <= SHORT_WINDOW_TOTAL_MINUTES;
+      const neededWatchMinutes = camp.remainingMinutes;
+      const achievableRewards = unclaimedRewards.filter((r) => {
+        const rem = resolveRewardRemaining(camp, r);
+        return windowTotalMinutes === null || rem <= windowTotalMinutes;
+      });
+      const achievableWatchMinutes =
+        unclaimedRewardsCount > 0
+          ? achievableRewards.reduce(
+              (max, r) => Math.max(max, resolveRewardRemaining(camp, r)),
+              0,
+            )
+          : windowTotalMinutes === null || neededWatchMinutes <= windowTotalMinutes
+            ? neededWatchMinutes
+            : 0;
+      const slackMinutes =
+        windowTotalMinutes !== null ? windowTotalMinutes - neededWatchMinutes : null;
+
+      upcomingEntries.push({
+        campaign: camp,
+        state: 'upcoming',
+        queueOrder: null,
+        startsInMinutes,
+        windowRemainingMinutes,
+        windowTotalMinutes,
+        isShortWindow,
+        neededWatchMinutes,
+        achievableWatchMinutes,
+        achievableRewardsCount: achievableRewards.length,
+        unclaimedRewardsCount,
+        slackMinutes,
+        scheduledStartIso: startsAtMs !== null ? new Date(anchorMs).toISOString() : null,
+        scheduledFinishIso:
+          startsAtMs !== null
+            ? new Date(anchorMs + neededWatchMinutes * MS_PER_MINUTE).toISOString()
+            : null,
+        willCompleteAllInQueue:
+          windowTotalMinutes === null || neededWatchMinutes <= windowTotalMinutes,
+        hasLiveEligibleChannel: hasLive,
+        liveEligibleChannels: liveChannels,
+        recommendedChannelSlug,
+        rewardCalculations: buildRewardCalculations(camp, anchorMs, endsAtMs),
+      });
+      continue;
+    }
+
+    // Active incomplete campaign
+    const isShortWindow =
+      (windowTotalMinutes !== null && windowTotalMinutes <= SHORT_WINDOW_TOTAL_MINUTES) ||
+      (windowRemainingMinutes !== null && windowRemainingMinutes <= SHORT_WINDOW_REMAINING_MINUTES);
+
+    const achievableRewards = unclaimedRewards.filter((r) => {
+      const rem = resolveRewardRemaining(camp, r);
+      return rem === 0 || windowRemainingMinutes === null || rem <= windowRemainingMinutes;
+    });
+    const achievableWatchMinutes =
+      unclaimedRewardsCount > 0
+        ? achievableRewards.reduce(
+            (max, r) => Math.max(max, resolveRewardRemaining(camp, r)),
+            0,
+          )
+        : windowRemainingMinutes === null || camp.remainingMinutes <= windowRemainingMinutes
+          ? camp.remainingMinutes
+          : 0;
+    const slackMinutes =
+      windowRemainingMinutes !== null ? windowRemainingMinutes - achievableWatchMinutes : null;
+
+    if (
+      (unclaimedRewardsCount > 0 && achievableRewards.length === 0) ||
+      achievableWatchMinutes <= 0
+    ) {
+      impossibleEntries.push({
+        campaign: camp,
+        state: 'impossible',
+        queueOrder: null,
+        startsInMinutes: null,
+        windowRemainingMinutes,
+        windowTotalMinutes,
+        isShortWindow,
+        neededWatchMinutes: camp.remainingMinutes,
+        achievableWatchMinutes: 0,
+        achievableRewardsCount: 0,
+        unclaimedRewardsCount,
+        slackMinutes:
+          windowRemainingMinutes !== null ? windowRemainingMinutes - camp.remainingMinutes : null,
+        scheduledStartIso: null,
+        scheduledFinishIso: null,
+        willCompleteAllInQueue: false,
+        hasLiveEligibleChannel: hasLive,
+        liveEligibleChannels: liveChannels,
+        recommendedChannelSlug,
+        rewardCalculations: buildRewardCalculations(camp, nowMs, endsAtMs),
+      });
+      continue;
+    }
+
+    activeAchievableEntries.push({
+      campaign: camp,
+      state: 'queued',
+      queueOrder: null,
+      startsInMinutes: null,
+      windowRemainingMinutes,
+      windowTotalMinutes,
+      isShortWindow,
+      neededWatchMinutes: camp.remainingMinutes,
+      achievableWatchMinutes,
+      achievableRewardsCount: achievableRewards.length,
+      unclaimedRewardsCount,
+      slackMinutes,
+      scheduledStartIso: null,
+      scheduledFinishIso: null,
+      willCompleteAllInQueue: false,
+      hasLiveEligibleChannel: hasLive,
+      liveEligibleChannels: liveChannels,
+      recommendedChannelSlug,
+      rewardCalculations: buildRewardCalculations(camp, nowMs, endsAtMs),
+    });
+  }
+
+  // EDF + Moore-Hodgson ordering for achievable active campaigns
+  const pinnedEntry = pinnedId
+    ? activeAchievableEntries.find((e) => e.campaign.id === pinnedId) ?? null
+    : null;
+  const unpinned = activeAchievableEntries.filter((e) => e !== pinnedEntry);
+
+  const tightOrMedium: DropCampaignScheduleEntry[] = [];
+  const farOrUnlimited: DropCampaignScheduleEntry[] = [];
+
+  for (const entry of unpinned) {
+    const endsAtMs = parseFiniteMsOrNull(entry.campaign.endsAt);
+    const isTight =
+      endsAtMs !== null &&
+      ((entry.windowRemainingMinutes !== null &&
+        entry.windowRemainingMinutes <= TIGHT_WINDOW_MINUTES) ||
+        (entry.slackMinutes !== null && entry.slackMinutes <= TIGHT_SLACK_MINUTES));
+    if (isTight) {
+      tightOrMedium.push(entry);
+    } else {
+      farOrUnlimited.push(entry);
+    }
+  }
+
+  tightOrMedium.sort((a, b) => {
+    const endA = parseFiniteMsOrNull(a.campaign.endsAt) ?? Infinity;
+    const endB = parseFiniteMsOrNull(b.campaign.endsAt) ?? Infinity;
+    if (endA !== endB) return endA - endB;
+    const slackA = a.slackMinutes ?? Infinity;
+    const slackB = b.slackMinutes ?? Infinity;
+    if (slackA !== slackB) return slackA - slackB;
+    if (a.achievableWatchMinutes !== b.achievableWatchMinutes) {
+      return a.achievableWatchMinutes - b.achievableWatchMinutes;
+    }
+    return a.campaign.id.localeCompare(b.campaign.id);
+  });
+
+  // Moore-Hodgson feasibility pass on tight/medium EDF tasks
+  const acceptedTight: DropCampaignScheduleEntry[] = [];
+  const deferredOverflow: DropCampaignScheduleEntry[] = [];
+  let mooreCursorMs =
+    nowMs + (pinnedEntry ? pinnedEntry.achievableWatchMinutes * MS_PER_MINUTE : 0);
+
+  for (const entry of tightOrMedium) {
+    acceptedTight.push(entry);
+    mooreCursorMs += entry.achievableWatchMinutes * MS_PER_MINUTE;
+    const deadlineMs = parseFiniteMsOrNull(entry.campaign.endsAt) ?? Infinity;
+    if (mooreCursorMs > deadlineMs) {
+      let dropIdx = acceptedTight.length - 1;
+      for (let i = acceptedTight.length - 2; i >= 0; i--) {
+        if (acceptedTight[i].achievableWatchMinutes > acceptedTight[dropIdx].achievableWatchMinutes) {
+          dropIdx = i;
+        }
+      }
+      const [removed] = acceptedTight.splice(dropIdx, 1);
+      mooreCursorMs -= removed.achievableWatchMinutes * MS_PER_MINUTE;
+      deferredOverflow.push(removed);
+    }
+  }
+
+  farOrUnlimited.sort((a, b) => {
+    if (a.achievableWatchMinutes !== b.achievableWatchMinutes) {
+      return a.achievableWatchMinutes - b.achievableWatchMinutes;
+    }
+    const endA = parseFiniteMsOrNull(a.campaign.endsAt) ?? Infinity;
+    const endB = parseFiniteMsOrNull(b.campaign.endsAt) ?? Infinity;
+    if (endA !== endB) return endA - endB;
+    return a.campaign.id.localeCompare(b.campaign.id);
+  });
+
+  const queue: DropCampaignScheduleEntry[] = [
+    ...(pinnedEntry ? [pinnedEntry] : []),
+    ...acceptedTight,
+    ...farOrUnlimited,
+    ...deferredOverflow,
+  ];
+
+  // Assign EDF queueOrder (1-based)
+  queue.forEach((entry, idx) => {
+    entry.queueOrder = idx + 1;
+  });
+
+  // Live-channel-aware activeTarget selection
+  let selectedEntry: DropCampaignScheduleEntry | null = null;
+  const waitingForLive: DropCampaignScheduleEntry[] = [];
+
+  if (queue.length > 0) {
+    if (hasLiveMap) {
+      if (pinnedEntry && pinnedEntry.liveEligibleChannels.length > 0) {
+        selectedEntry = pinnedEntry;
+      } else {
+        const firstLive = queue.find((e) => e.liveEligibleChannels.length > 0) ?? null;
+        if (firstLive) {
+          selectedEntry = firstLive;
+          for (const entry of queue) {
+            if (entry === firstLive) break;
+            if (entry.liveEligibleChannels.length === 0) {
+              entry.state = 'waiting_live';
+              waitingForLive.push(entry);
+            }
+          }
+        } else {
+          selectedEntry = queue[0];
+          if (hasLiveMapEntries) {
+            selectedEntry.state = 'waiting_live';
+            waitingForLive.push(selectedEntry);
+          } else {
+            selectedEntry.state = 'farming';
+          }
+        }
+      }
+    } else {
+      selectedEntry = queue[0];
+    }
+
+    if (selectedEntry && selectedEntry.state !== 'waiting_live') {
+      selectedEntry.state = 'farming';
+    }
+  }
+
+  // Simulate cumulative clock cursor starting from selectedEntry, then rest of queue
+  const simulationOrder: DropCampaignScheduleEntry[] = selectedEntry
+    ? [selectedEntry, ...queue.filter((e) => e !== selectedEntry)]
+    : [];
+
+  let cursorMs = nowMs;
+  for (const entry of simulationOrder) {
+    const startMs = cursorMs;
+    const finishMs = startMs + entry.achievableWatchMinutes * MS_PER_MINUTE;
+    const endsAtMs = parseFiniteMsOrNull(entry.campaign.endsAt);
+
+    entry.scheduledStartIso = new Date(startMs).toISOString();
+    entry.scheduledFinishIso = new Date(finishMs).toISOString();
+    entry.willCompleteAllInQueue =
+      entry.achievableRewardsCount === entry.unclaimedRewardsCount &&
+      (endsAtMs === null || finishMs <= endsAtMs);
+    entry.rewardCalculations = buildRewardCalculations(entry.campaign, startMs, endsAtMs);
+
+    if (entry.state === 'queued' && entry.achievableRewardsCount < entry.unclaimedRewardsCount) {
+      entry.state = 'partial';
+    }
+
+    cursorMs = finishMs;
+  }
+
+  const orderedEntries: DropCampaignScheduleEntry[] = [
+    ...simulationOrder,
+    ...impossibleEntries,
+    ...upcomingEntries,
+    ...completedEntries,
+    ...excludedEntries,
+  ];
+
+  const activeEntries = [...simulationOrder, ...impossibleEntries];
+  let totalWatchMinutesNeeded = 0;
+  let activeBadgesRemaining = 0;
+  let activeEmotesRemaining = 0;
+  let activeOtherRemaining = 0;
+  let allActiveCanFinishInTime = true;
+
+  for (const entry of activeEntries) {
+    totalWatchMinutesNeeded += entry.neededWatchMinutes;
+    if (!entry.willCompleteAllInQueue) {
+      allActiveCanFinishInTime = false;
+    }
+    for (const rew of entry.campaign.rewards) {
+      if (rew.claimed || resolveRewardRemaining(entry.campaign, rew) <= 0) continue;
+      if (rew.itemCategory === 'badge') {
+        activeBadgesRemaining += 1;
+      } else if (rew.itemCategory === 'emote') {
+        activeEmotesRemaining += 1;
+      } else {
+        activeOtherRemaining += 1;
+      }
+    }
+  }
+
+  const upcomingWatchMinutesNeeded = upcomingEntries.reduce(
+    (sum, e) => sum + e.neededWatchMinutes,
+    0,
+  );
+
+  const estimatedAllDoneIso =
+    simulationOrder.length > 0 ? simulationOrder[simulationOrder.length - 1].scheduledFinishIso : null;
+
+  return {
+    generatedAtIso: new Date(nowMs).toISOString(),
+    entries: orderedEntries,
+    activeTarget: selectedEntry ? selectedEntry.campaign : null,
+    nextUpcoming: upcomingEntries[0] ?? null,
+    waitingForLive,
+    totals: {
+      activeCount: activeEntries.length,
+      upcomingCount: upcomingEntries.length,
+      completedCount: completedEntries.length,
+      totalWatchMinutesNeeded,
+      upcomingWatchMinutesNeeded,
+      activeBadgesRemaining,
+      activeEmotesRemaining,
+      activeOtherRemaining,
+      allActiveCanFinishInTime,
+      estimatedAllDoneIso,
+    },
+  };
 }
 
 /**
  * Pick the highest-priority incomplete active Drop campaign to farm next.
- * Honors pinned/excluded campaign preferences, urgent campaigns ending within
- * 72h (when enough time remains to complete them), and shortest remaining time.
+ * Uses EDF + Moore-Hodgson scheduling and live-channel availability when provided.
  */
 export function selectNextDropCampaign(
   campaigns: readonly DropCampaignProgress[],
-  config: Pick<KeeperConfig, 'dropsExcludedCampaignIds' | 'dropsPinnedCampaignId'>,
+  config: Partial<
+    Pick<
+      KeeperConfig,
+      | 'dropsExcludedCampaignIds'
+      | 'dropsPinnedCampaignId'
+      | 'priorityChannels'
+      | 'prefer247InCategory'
+      | 'categoryMatchKeywords'
+    >
+  >,
   nowMs = Date.now(),
+  liveMap?: Record<string, ChannelLiveInfo>,
+  excludedSlugs?: ReadonlySet<string>,
 ): DropCampaignProgress | null {
-  const excluded = new Set(
-    (config.dropsExcludedCampaignIds ?? []).map((id) => id.trim()).filter(Boolean),
-  );
-  const candidates = campaigns.filter(
-    (c) => c.status === 'active' && c.remainingMinutes > 0 && !excluded.has(c.id),
-  );
-  if (candidates.length === 0) {
-    return null;
-  }
-
-  const pinnedId = config.dropsPinnedCampaignId?.trim() || null;
-  if (pinnedId) {
-    const pinned = candidates.find((c) => c.id === pinnedId);
-    if (pinned) return pinned;
-  }
-
-  const isUrgentAchievable = (c: DropCampaignProgress): boolean => {
-    if (!c.endsAt) return false;
-    const endMs = Date.parse(c.endsAt);
-    if (!Number.isFinite(endMs) || endMs <= nowMs) return false;
-    const timeLeftMs = endMs - nowMs;
-    const timeLeftMinutes = timeLeftMs / 60_000;
-    return timeLeftMs <= URGENCY_WINDOW_MS && timeLeftMinutes >= c.remainingMinutes;
-  };
-
-  const sorted = [...candidates].sort((a, b) => {
-    const aUrgent = isUrgentAchievable(a);
-    const bUrgent = isUrgentAchievable(b);
-    if (aUrgent !== bUrgent) {
-      return aUrgent ? -1 : 1;
-    }
-    if (aUrgent && bUrgent) {
-      const endA = Date.parse(a.endsAt!);
-      const endB = Date.parse(b.endsAt!);
-      if (endA !== endB) return endA - endB;
-    }
-    if (a.remainingMinutes !== b.remainingMinutes) {
-      return a.remainingMinutes - b.remainingMinutes;
-    }
-    if (b.progressMinutes !== a.progressMinutes) {
-      return b.progressMinutes - a.progressMinutes;
-    }
-    return a.id.localeCompare(b.id);
-  });
-
-  return sorted[0];
+  return planDropSchedule(campaigns, config, nowMs, liveMap, excludedSlugs).activeTarget;
 }

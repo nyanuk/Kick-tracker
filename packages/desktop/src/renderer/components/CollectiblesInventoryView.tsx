@@ -669,6 +669,7 @@ export function CollectiblesInventoryView({
                               src={imgSrc}
                               alt={item.name}
                               loading="lazy"
+                              decoding="async"
                               className="kd-drop-collectible-art"
                             />
                           ) : (
@@ -753,6 +754,7 @@ export function CollectiblesInventoryView({
                           src={imgSrc}
                           alt={item.name}
                           loading="lazy"
+                          decoding="async"
                           className="kd-collectible-card-art"
                         />
                       ) : (
@@ -842,6 +844,7 @@ export function CollectiblesInventoryView({
                 <img
                   src={inspectItem.imageUrl}
                   alt={inspectItem.item.name}
+                  decoding="async"
                   className="kd-collectible-card-art"
                 />
               ) : (

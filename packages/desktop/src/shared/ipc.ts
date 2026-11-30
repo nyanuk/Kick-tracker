@@ -16,10 +16,39 @@ export interface SavedCookieSummary {
   savedCookieNames: string[];
 }
 
+export interface DefaultBrowserInfo {
+  id:
+    | 'chrome'
+    | 'edge'
+    | 'opera'
+    | 'opera-gx'
+    | 'brave'
+    | 'vivaldi'
+    | 'chromium'
+    | 'firefox'
+    | 'unknown';
+  /** Human-readable name, e.g. "Google Chrome" or "your browser". */
+  name: string;
+  /** Address of the browser's extensions page, e.g. `edge://extensions`. */
+  extensionsUrl: string | null;
+  /** Whether this browser can run the (Chromium) companion extension. */
+  supportsExtension: boolean;
+}
+
+export type BrowserLoginTarget = 'default' | 'edge';
+
 export interface BrowserAuthBridgeStatus {
   phase: 'idle' | 'waiting' | 'connected' | 'error' | 'expired';
   message?: string;
   expiresAt?: string;
+  /** The user's default browser (detected at startup). */
+  browser?: DefaultBrowserInfo;
+  /** Which browser the current/last sign-in was opened in. */
+  launchedVia?: BrowserLoginTarget;
+  /** The companion extension checked in for the current sign-in attempt. */
+  extensionDetected?: boolean;
+  /** No extension checked in shortly after opening the browser: show setup help. */
+  needsExtensionSetup?: boolean;
 }
 
 export interface DesktopRuntimeStatus {
@@ -74,7 +103,8 @@ export type DesktopRendererAction =
   | { type: 'CLEAR_KICK_SESSION' }
   | { type: 'IMPORT_KICK_COOKIE'; cookieValue: string }
   | { type: 'OPEN_IN_APP_LOGIN' }
-  | { type: 'START_BROWSER_LOGIN' }
+  | { type: 'START_BROWSER_LOGIN'; browser?: BrowserLoginTarget }
+  | { type: 'COPY_SIGN_IN_HELP'; what: 'extensions_url' | 'extension_folder' }
   | { type: 'CANCEL_BROWSER_LOGIN' }
   | { type: 'OPEN_EXTENSION_FOLDER' }
   | { type: 'LOOKUP_KICK_CHANNEL'; slug: string }

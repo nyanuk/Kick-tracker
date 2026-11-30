@@ -6,6 +6,7 @@ import {
   buildRewardDedupeKey,
   computeStreakTimers,
   extractClaimedDropRewards,
+  formatWatchMinutes,
   formatWatchMinutesText,
   isAutoClaimCutoffReached,
   importStateFromJson,
@@ -17,6 +18,7 @@ import {
   parseKickApiPayload,
   parseUserRewardsInventoryPayload,
   recordWatchHeartbeat,
+  refreshDropCampaignStatuses,
   resolveTargetChannel,
   sanitizeDebugPayload,
   selectNextDropCampaign,
@@ -42,6 +44,7 @@ import {
 import {
   createDefaultRuntimeStatus,
   type BrowserAuthBridgeStatus,
+  type BrowserLoginTarget,
   type DesktopRendererAction,
   type DesktopRuntimeStatus,
   type DesktopStateSnapshot,
@@ -88,7 +91,11 @@ export interface DesktopKeeperActions {
     cookies: readonly PersistedKickCookie[],
     options?: { waitForReload?: boolean },
   ): Promise<CookieImportOutcome | void>;
-  startBrowserLogin?(): Promise<BrowserAuthBridgeStatus>;
+  startBrowserLogin?(opts?: { browser?: BrowserLoginTarget }): Promise<BrowserAuthBridgeStatus>;
+  /** Copy a sign-in setup helper (extensions page address or extension folder path) to the clipboard. */
+  copySignInHelp?(
+    what: 'extensions_url' | 'extension_folder',
+  ): Promise<{ ok: boolean; error?: string; copied?: string }>;
   cancelBrowserLogin?(): void;
   openExtensionFolder?(): Promise<{ ok: boolean; error?: string }>;
   restoreSavedCookies?(): Promise<SavedCookieSummary>;
@@ -96,6 +103,10 @@ export interface DesktopKeeperActions {
   lookupChannel?(slug: string): Promise<ChannelLiveInfo | null>;
   scanCategoryChannels?(category: string): Promise<ChannelLiveInfo[]>;
   fetchDropsCampaigns?(): Promise<DropCampaignProgress[]>;
+  fetchLiveChannelsForDrops?(
+    campaigns: readonly DropCampaignProgress[],
+    cachedLiveChannels?: Record<string, ChannelLiveInfo>,
+  ): Promise<Record<string, ChannelLiveInfo>>;
   syncAccountAndInventory?(
     currentCycleKey: string,
     existingDropsCampaigns?: readonly DropCampaignProgress[],
@@ -560,6 +571,8 @@ export function createDesktopKeeperEngine(
   const stalledCooldownUntilMs = new Map<string, number>();
   const attemptedChallengeIdsByCycle = new Map<string, Set<string>>();
   const attemptedDropRewardKeys = new Set<string>();
+  const knownDropCampaignIds = new Set<string>();
+  let hasBaselineDropScan = false;
   const stagnation: XpStagnationTracker = {
     playingSinceMs: null,
     lastXpMarker: null,
@@ -811,9 +824,12 @@ export function createDesktopKeeperEngine(
       };
     }
 
-    runtimeStatus.dropsCampaigns = [...syncPayload.dropsCampaigns];
-    runtimeStatus.dropsLastScannedAt = nowIso;
-    resolveActiveDropCampaign(nextState, nowMs);
+    const dropIngest = ingestDropsCampaignsSync(nextState, syncPayload.dropsCampaigns, nowMs);
+    nextState = dropIngest.nextState;
+    for (const n of dropIngest.notifications) {
+      void actions.notify(n.key, n.title, n.message).catch(() => {});
+    }
+    resolveActiveDropCampaign(nextState, nowMs, runtimeStatus.liveChannels);
     runtimeStatus.kickChallenges = syncPayload.challenges.map((c) => ({ ...c }));
     runtimeStatus.boxedRewardIds = [...syncPayload.boxedRewardIds];
     const summary: AccountSyncSummary = {
@@ -1096,9 +1112,98 @@ export function createDesktopKeeperEngine(
     return active;
   }
 
+  function ingestDropsCampaignsSync(
+    state: AppState,
+    campaigns: readonly DropCampaignProgress[],
+    nowMs: number,
+    options?: { updateScannedAt?: boolean },
+  ): {
+    nextState: AppState;
+    notifications: Array<{ key: string; title: string; message: string }>;
+  } {
+    const prevStatusById = new Map<string, DropCampaignProgress['status']>();
+    for (const prev of runtimeStatus.dropsCampaigns) {
+      prevStatusById.set(prev.id, prev.status);
+    }
+
+    const refreshed = refreshDropCampaignStatuses(campaigns, nowMs);
+    const newlyActivatedIds = new Set(refreshed.newlyActivated.map((c) => c.id));
+    const notifications: Array<{ key: string; title: string; message: string }> = [];
+    let nextState = state;
+
+    for (const camp of refreshed.campaigns) {
+      const isNew = hasBaselineDropScan && !knownDropCampaignIds.has(camp.id);
+      const prevStatus = prevStatusById.get(camp.id);
+      const justActivated =
+        camp.status === 'active' &&
+        (prevStatus === 'upcoming' || newlyActivatedIds.has(camp.id));
+
+      if (isNew && (camp.status === 'active' || camp.status === 'upcoming')) {
+        const stateText = camp.status === 'upcoming' ? 'upcoming' : 'now live';
+        nextState = addHealthEntry(
+          nextState,
+          'drop_detected',
+          nextState.keeperRuntime.activeChannelSlug,
+          `New Kick Drop detected: "${camp.name}" (${camp.categoryName}, ${stateText}).`,
+          nowMs,
+        );
+        notifications.push({
+          key: `drop-new:${camp.id}`,
+          title: 'New Kick Drop Detected',
+          message: `"${camp.name}" (${camp.categoryName}) is ${stateText}.`,
+        });
+      } else if (justActivated) {
+        nextState = addHealthEntry(
+          nextState,
+          'drop_detected',
+          nextState.keeperRuntime.activeChannelSlug,
+          `Upcoming Drop "${camp.name}" is now active (${camp.categoryName}).`,
+          nowMs,
+        );
+        notifications.push({
+          key: `drop-started:${camp.id}`,
+          title: 'Kick Drop Started',
+          message: `"${camp.name}" (${camp.categoryName}) is now active!`,
+        });
+      }
+      knownDropCampaignIds.add(camp.id);
+    }
+
+    hasBaselineDropScan = true;
+    runtimeStatus.dropsCampaigns = [...refreshed.campaigns];
+    if (options?.updateScannedAt !== false) {
+      runtimeStatus.dropsLastScannedAt = new Date(nowMs).toISOString();
+    }
+
+    return { nextState, notifications };
+  }
+
+  async function refreshLiveChannelsForDropsIfNeeded(
+    campaigns: readonly DropCampaignProgress[],
+  ): Promise<void> {
+    if (!actions.fetchLiveChannelsForDrops || campaigns.length === 0) return;
+    const hasRelevant = campaigns.some(
+      (c) => (c.status === 'active' && c.remainingMinutes > 0) || c.status === 'upcoming',
+    );
+    if (!hasRelevant) return;
+    try {
+      const livePatch = await actions.fetchLiveChannelsForDrops(
+        campaigns,
+        runtimeStatus.liveChannels,
+      );
+      runtimeStatus.liveChannels = {
+        ...runtimeStatus.liveChannels,
+        ...livePatch,
+      };
+    } catch {
+      // Non-fatal: continue with existing live channel map.
+    }
+  }
+
   function resolveActiveDropCampaign(
     state: AppState,
     nowMs: number,
+    liveMap: Record<string, ChannelLiveInfo> = runtimeStatus.liveChannels,
   ): DropCampaignProgress | null {
     if (!state.keeperConfig.autoDropsEnabled) {
       runtimeStatus.activeDropCampaignId = null;
@@ -1108,6 +1213,8 @@ export function createDesktopKeeperEngine(
       runtimeStatus.dropsCampaigns,
       state.keeperConfig,
       nowMs,
+      liveMap,
+      getActiveCooldownSlugs(nowMs),
     );
     runtimeStatus.activeDropCampaignId = chosen?.id ?? null;
     return chosen;
@@ -1124,7 +1231,16 @@ export function createDesktopKeeperEngine(
       : [];
   }
 
+  // Detected default browser survives every browserAuth overwrite (in-app login,
+  // cancel, errors) so the UI can always name the right browser.
+  let knownDefaultBrowser: BrowserAuthBridgeStatus['browser'];
+
   function buildSnapshot(appState: AppState, desktopConfig: DesktopConfig): DesktopStateSnapshot {
+    if (runtimeStatus.browserAuth?.browser) {
+      knownDefaultBrowser = runtimeStatus.browserAuth.browser;
+    } else if (knownDefaultBrowser && runtimeStatus.browserAuth) {
+      runtimeStatus.browserAuth = { ...runtimeStatus.browserAuth, browser: knownDefaultBrowser };
+    }
     return {
       appState,
       desktopConfig,
@@ -1713,7 +1829,21 @@ export function createDesktopKeeperEngine(
     const nowIso = new Date(nowMs).toISOString();
     let nextState = state;
 
-    const activeDrop = resolveActiveDropCampaign(nextState, nowMs);
+    if (runtimeStatus.dropsCampaigns.length > 0) {
+      const dropRefresh = ingestDropsCampaignsSync(nextState, runtimeStatus.dropsCampaigns, nowMs, {
+        updateScannedAt: false,
+      });
+      nextState = dropRefresh.nextState;
+      for (const n of dropRefresh.notifications) {
+        await actions.notify(n.key, n.title, n.message);
+      }
+    }
+
+    const effectiveDropLiveMap =
+      Object.keys(normalizedLiveChannels).length > 0
+        ? normalizedLiveChannels
+        : runtimeStatus.liveChannels;
+    const activeDrop = resolveActiveDropCampaign(nextState, nowMs, effectiveDropLiveMap);
     const cooldownSet = getActiveCooldownSlugs(nowMs);
     const resolution = resolveTargetChannel(
       nextState.keeperConfig,
@@ -1738,7 +1868,6 @@ export function createDesktopKeeperEngine(
       resetWatchdogTrackers();
       watchdog.channelSlug = resolution.targetSlug;
       activeLivestreamId = normalizedLiveChannels[resolution.targetSlug]?.livestreamId ?? null;
-      activeLivestreamId = normalizedLiveChannels[resolution.targetSlug]?.livestreamId ?? null;
 
       nextState = {
         ...nextState,
@@ -1761,11 +1890,20 @@ export function createDesktopKeeperEngine(
             : resolution.source === 'priority'
               ? 'switched_priority'
               : 'switched_fallback';
+      const dropEndsMs = activeDrop?.endsAt ? Date.parse(activeDrop.endsAt) : NaN;
+      const dropEndsLeftMins = Number.isFinite(dropEndsMs)
+        ? Math.max(0, Math.round((dropEndsMs - nowMs) / 60_000))
+        : null;
+      const dropTimingSuffix = activeDrop
+        ? `${activeDrop.categoryName || 'Drop'} • ${formatWatchMinutes(activeDrop.remainingMinutes)} left${
+            dropEndsLeftMins !== null ? `, ends in ${formatWatchMinutes(dropEndsLeftMins)}` : ''
+          }`
+        : 'Drop';
       const detail =
         resolution.reason === 'category_mismatch_hop'
           ? `Category switched away from target; hopped to ${resolution.targetSlug}.`
           : resolution.reason === 'drop_campaign_selected'
-            ? `Farming Drop "${activeDrop?.name ?? 'Drops'}" on ${resolution.targetSlug} (${activeDrop?.categoryName ?? 'Drop'}).`
+            ? `Farming Drop "${activeDrop?.name ?? 'Drops'}" on ${resolution.targetSlug} (${dropTimingSuffix}).`
             : resolution.reason === 'priority_snapback'
               ? `Snapped back to priority channel ${resolution.targetSlug}.`
               : resolution.source === 'priority'
@@ -2512,7 +2650,9 @@ export function createDesktopKeeperEngine(
                 snapshot: buildSnapshot(state, desktopConfig),
               };
             }
-            const nextStatus = await actions.startBrowserLogin();
+            const nextStatus = await actions.startBrowserLogin(
+              action.browser ? { browser: action.browser } : undefined,
+            );
             runtimeStatus.browserAuth = { ...nextStatus };
             if (nextStatus.phase === 'error') {
               return {
@@ -2527,6 +2667,25 @@ export function createDesktopKeeperEngine(
           case 'CANCEL_BROWSER_LOGIN': {
             actions.cancelBrowserLogin?.();
             runtimeStatus.browserAuth = { phase: 'idle' };
+            return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
+          }
+
+          case 'COPY_SIGN_IN_HELP': {
+            if (!actions.copySignInHelp) {
+              return {
+                ok: false,
+                error: 'Clipboard is unavailable.',
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            const copyRes = await actions.copySignInHelp(action.what);
+            if (!copyRes.ok) {
+              return {
+                ok: false,
+                error: copyRes.error ?? 'Could not copy to the clipboard.',
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
             return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
           }
 
@@ -2614,10 +2773,14 @@ export function createDesktopKeeperEngine(
               };
             }
             const campaigns = await actions.fetchDropsCampaigns();
-            runtimeStatus.dropsCampaigns = [...campaigns];
-            runtimeStatus.dropsLastScannedAt = nowIso;
-            resolveActiveDropCampaign(state, nowMs);
-            return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
+            const dropIngest = ingestDropsCampaignsSync(state, campaigns, nowMs);
+            for (const n of dropIngest.notifications) {
+              await actions.notify(n.key, n.title, n.message);
+            }
+            await refreshLiveChannelsForDropsIfNeeded(runtimeStatus.dropsCampaigns);
+            resolveActiveDropCampaign(dropIngest.nextState, nowMs, runtimeStatus.liveChannels);
+            const saved = await persistIfChanged(state, dropIngest.nextState);
+            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
           }
 
           case 'SYNC_ACCOUNT_NOW': {
@@ -2653,6 +2816,8 @@ export function createDesktopKeeperEngine(
             }
 
             const applied = applyAccountSyncResult(state, syncPayload, nowMs);
+            await refreshLiveChannelsForDropsIfNeeded(runtimeStatus.dropsCampaigns);
+            resolveActiveDropCampaign(applied.nextState, nowMs, runtimeStatus.liveChannels);
             let nextState = addHealthEntry(
               applied.nextState,
               'account_synced',
@@ -3514,10 +3679,14 @@ export function createDesktopKeeperEngine(
           store.loadAppState(),
           store.loadDesktopConfig(),
         ]);
-        runtimeStatus.dropsCampaigns = [...campaigns];
-        runtimeStatus.dropsLastScannedAt = new Date(nowMs).toISOString();
-        resolveActiveDropCampaign(state, nowMs);
-        return buildSnapshot(state, desktopConfig);
+        const dropIngest = ingestDropsCampaignsSync(state, campaigns, nowMs);
+        for (const n of dropIngest.notifications) {
+          await actions.notify(n.key, n.title, n.message);
+        }
+        await refreshLiveChannelsForDropsIfNeeded(runtimeStatus.dropsCampaigns);
+        resolveActiveDropCampaign(dropIngest.nextState, nowMs, runtimeStatus.liveChannels);
+        const saved = await persistIfChanged(state, dropIngest.nextState);
+        return buildSnapshot(saved, desktopConfig);
       });
     },
 
@@ -3550,6 +3719,8 @@ export function createDesktopKeeperEngine(
         }
 
         const applied = applyAccountSyncResult(state, syncPayload, nowMs);
+        await refreshLiveChannelsForDropsIfNeeded(runtimeStatus.dropsCampaigns);
+        resolveActiveDropCampaign(applied.nextState, nowMs, runtimeStatus.liveChannels);
         const claimRes = await runAutoClaimPass(applied.nextState, nowMs);
         const saved = await persistIfChanged(state, claimRes.nextState);
         await notifier?.dispatchCycleNotifications(saved, nowMs);

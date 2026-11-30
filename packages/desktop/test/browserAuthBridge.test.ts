@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBrowserAuthBridge, type BrowserAuthBridge } from '../src/main/browserAuthBridge.js';
 import type { PersistedKickCookie } from '../src/main/cookieVault.js';
+import { classifyBrowserProgId, parseRegQueryProgId } from '../src/main/defaultBrowser.js';
 
 describe('createBrowserAuthBridge', () => {
   const bridges: BrowserAuthBridge[] = [];
@@ -203,5 +204,111 @@ describe('createBrowserAuthBridge', () => {
     await expect(retryRes.json()).resolves.toEqual({ ok: true, username: 'nanuk007' });
     expect(bridge.getStatus().phase).toBe('connected');
     expect(attempt).toBe(2);
+  });
+
+  it('marks the extension as detected when it checks in via /health, naming the browser', async () => {
+    let openedUrl = '';
+    const bridge = createBrowserAuthBridge({
+      openExternalUrl: (url) => {
+        openedUrl = url;
+      },
+      onCookiesReceived: async () => ({ ok: true }),
+      getBrowserInfo: () => classifyBrowserProgId('ChromeHTML'),
+    });
+    bridges.push(bridge);
+
+    const start = await bridge.startLoginFlow();
+    expect(start.message).toContain('Google Chrome');
+    expect(start.browser?.id).toBe('chrome');
+    expect(start.extensionDetected).toBeUndefined();
+
+    const parsed = new URL(openedUrl);
+    const port = parsed.searchParams.get('kt_desktop_port')!;
+    const state = parsed.searchParams.get('kt_desktop_state')!;
+
+    const wrong = await fetch(`http://127.0.0.1:${port}/health?state=${'f'.repeat(48)}`);
+    expect(wrong.status).toBe(403);
+    expect(bridge.getStatus().extensionDetected).toBeUndefined();
+
+    const ok = await fetch(`http://127.0.0.1:${port}/health?state=${state}`);
+    expect(ok.status).toBe(200);
+    const status = bridge.getStatus();
+    expect(status.phase).toBe('waiting');
+    expect(status.extensionDetected).toBe(true);
+    expect(status.needsExtensionSetup).toBeUndefined();
+    expect(status.message).toContain('Connected to Google Chrome');
+  });
+
+  it('offers extension setup help when nothing checks in before the detect timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      const bridge = createBrowserAuthBridge({
+        openExternalUrl: vi.fn(),
+        onCookiesReceived: async () => ({ ok: true }),
+        getBrowserInfo: () => classifyBrowserProgId('MSEdgeHTM'),
+        extensionDetectTimeoutMs: 500,
+      });
+      bridges.push(bridge);
+
+      await bridge.startLoginFlow();
+      expect(bridge.getStatus().needsExtensionSetup).toBeUndefined();
+
+      vi.advanceTimersByTime(501);
+      const status = bridge.getStatus();
+      expect(status.phase).toBe('waiting');
+      expect(status.needsExtensionSetup).toBe(true);
+      expect(status.message).toContain("Microsoft Edge hasn't connected yet");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('flags browsers that cannot run the extension immediately and can relaunch in Edge', async () => {
+    const opened: string[] = [];
+    const edgeOpened: string[] = [];
+    const bridge = createBrowserAuthBridge({
+      openExternalUrl: (url) => {
+        opened.push(url);
+      },
+      openInEdge: (url) => {
+        edgeOpened.push(url);
+      },
+      onCookiesReceived: async () => ({ ok: true }),
+      getBrowserInfo: () => classifyBrowserProgId('FirefoxURL-308046B0AF4A39CB'),
+    });
+    bridges.push(bridge);
+
+    const viaDefault = await bridge.startLoginFlow();
+    expect(opened).toHaveLength(1);
+    expect(viaDefault.needsExtensionSetup).toBe(true);
+    expect(viaDefault.message).toContain("Firefox can't run");
+
+    const viaEdge = await bridge.startLoginFlow({ browser: 'edge' });
+    expect(edgeOpened).toHaveLength(1);
+    expect(edgeOpened[0]).toMatch(/^https:\/\/kick\.com\/\?kt_desktop_port=\d+/);
+    expect(viaEdge.launchedVia).toBe('edge');
+    expect(viaEdge.needsExtensionSetup).toBeUndefined();
+    expect(viaEdge.message).toContain('Microsoft Edge');
+  });
+});
+
+describe('default browser detection', () => {
+  it('classifies Windows https ProgIds and parses reg query output', () => {
+    expect(classifyBrowserProgId('ChromeHTML')).toMatchObject({ id: 'chrome', extensionsUrl: 'chrome://extensions' });
+    expect(classifyBrowserProgId('MSEdgeHTM')).toMatchObject({ id: 'edge', extensionsUrl: 'edge://extensions' });
+    expect(classifyBrowserProgId('OperaGXStable')).toMatchObject({ id: 'opera-gx', name: 'Opera GX' });
+    expect(classifyBrowserProgId('OperaStable')).toMatchObject({ id: 'opera' });
+    expect(classifyBrowserProgId('BraveHTML')).toMatchObject({ id: 'brave', extensionsUrl: 'brave://extensions' });
+    expect(classifyBrowserProgId('FirefoxURL-308046B0AF4A39CB')).toMatchObject({ id: 'firefox', supportsExtension: false, extensionsUrl: null });
+    expect(classifyBrowserProgId(null)).toMatchObject({ id: 'unknown', supportsExtension: true });
+
+    const stdout = [
+      '',
+      'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice',
+      '    ProgId    REG_SZ    OperaGXStable',
+      '',
+    ].join('\r\n');
+    expect(parseRegQueryProgId(stdout)).toBe('OperaGXStable');
+    expect(parseRegQueryProgId('ERROR: The system was unable to find the specified registry key')).toBeNull();
   });
 });

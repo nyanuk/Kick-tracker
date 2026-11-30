@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   Notification,
@@ -17,7 +18,8 @@ import {
   exportChannelsToCsv,
   exportRewardsToCsv,
   exportStateToJson,
-  selectNextDropCampaign,
+  findLiveEligibleChannelsForDrop,
+  refreshDropCampaignStatuses,
   type CollectibleCatalogItem,
 } from '@kick-tracker/core';
 import {
@@ -35,6 +37,7 @@ import {
   type WorkerDomRewardsPayload,
 } from '../shared/workerIpc.js';
 import { createBrowserAuthBridge } from './browserAuthBridge.js';
+import { detectDefaultBrowser, type DefaultBrowserInfo } from './defaultBrowser.js';
 import {
   createCollectiblesCache,
   getMimeTypeForFilename,
@@ -196,10 +199,45 @@ if (!gotSingleInstanceLock) {
     let lastKnownHasSessionCookie = false;
     let autoSyncFromLoginInFlight = false;
 
-    const publishSnapshot = (snapshot: DesktopStateSnapshot): void => {
-      trayRef?.update(snapshot);
+    // Snapshot fan-out is coalesced: bursts of engine updates within one window
+    // (poll tick + watchdog + cookie events) collapse into a single tray refresh
+    // and a single IPC push. While the dashboard is hidden/minimized we hold the
+    // latest snapshot and deliver it the moment the window becomes visible, so a
+    // backgrounded renderer never re-renders for frames nobody can see.
+    const SNAPSHOT_COALESCE_MS = 60;
+    let pendingSnapshot: DesktopStateSnapshot | null = null;
+    let pendingDashboardSnapshot: DesktopStateSnapshot | null = null;
+    let snapshotFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const isDashboardVisible = (): boolean =>
+      dashboardWindow !== null &&
+      !dashboardWindow.isDestroyed() &&
+      dashboardWindow.isVisible() &&
+      !dashboardWindow.isMinimized();
+
+    const flushDashboardSnapshot = (): void => {
+      if (!pendingDashboardSnapshot || !isDashboardVisible() || !dashboardWindow) return;
+      const snap = pendingDashboardSnapshot;
+      pendingDashboardSnapshot = null;
+      dashboardWindow.webContents.send(IPC_CHANNELS.SNAPSHOT_UPDATED, snap);
+    };
+
+    const flushSnapshot = (): void => {
+      snapshotFlushTimer = null;
+      const snap = pendingSnapshot;
+      pendingSnapshot = null;
+      if (!snap) return;
+      trayRef?.update(snap);
       if (dashboardWindow && !dashboardWindow.isDestroyed()) {
-        dashboardWindow.webContents.send(IPC_CHANNELS.SNAPSHOT_UPDATED, snapshot);
+        pendingDashboardSnapshot = snap;
+        flushDashboardSnapshot();
+      }
+    };
+
+    const publishSnapshot = (snapshot: DesktopStateSnapshot): void => {
+      pendingSnapshot = snapshot;
+      if (snapshotFlushTimer === null) {
+        snapshotFlushTimer = setTimeout(flushSnapshot, SNAPSHOT_COALESCE_MS);
       }
     };
 
@@ -247,8 +285,13 @@ if (!gotSingleInstanceLock) {
       isAppQuitting: () => isQuitting,
     });
 
+    let defaultBrowserInfo: DefaultBrowserInfo | undefined;
     const browserAuthBridge = createBrowserAuthBridge({
       openExternalUrl: (targetUrl) => shell.openExternal(targetUrl),
+      // Edge ships with every Windows 10/11 install and registers this protocol,
+      // so it is a reliable fallback when the default browser can't run the extension.
+      openInEdge: (targetUrl) => shell.openExternal(`microsoft-edge:${targetUrl}`),
+      getBrowserInfo: () => defaultBrowserInfo,
       onCookiesReceived: async (cookies) => {
         if (!engineRef) {
           return { ok: false, error: 'Engine not initialized yet.' };
@@ -282,7 +325,24 @@ if (!gotSingleInstanceLock) {
       store,
       actions: {
         ...kickWorker.actions,
-        startBrowserLogin: () => browserAuthBridge.startLoginFlow(),
+        startBrowserLogin: (opts) => browserAuthBridge.startLoginFlow(opts),
+        copySignInHelp: async (what) => {
+          if (what === 'extension_folder') {
+            const extPath = resolveExtensionDistPath();
+            if (!existsSync(extPath)) {
+              return { ok: false, error: `Extension folder not found at ${extPath}.` };
+            }
+            clipboard.writeText(extPath);
+            return { ok: true, copied: extPath };
+          }
+          // Browsers that can't run the extension (Firefox) are set up in Edge instead.
+          const url =
+            defaultBrowserInfo?.supportsExtension === false
+              ? 'edge://extensions'
+              : (defaultBrowserInfo?.extensionsUrl ?? 'chrome://extensions');
+          clipboard.writeText(url);
+          return { ok: true, copied: url };
+        },
         cancelBrowserLogin: () => browserAuthBridge.cancelLoginFlow(),
         openExtensionFolder: async () => {
           const extPath = resolveExtensionDistPath();
@@ -309,6 +369,16 @@ if (!gotSingleInstanceLock) {
     });
     engineRef = engine;
 
+    // Detect the default browser once at startup so sign-in UI can name it
+    // ("Sign in with Google Chrome") and show the right extensions page.
+    void detectDefaultBrowser()
+      .then(async (info) => {
+        defaultBrowserInfo = info;
+        const current = engine.getRuntimeStatus().browserAuth;
+        publishSnapshot(await engine.updateBrowserAuthStatus({ ...current, browser: info }));
+      })
+      .catch(() => {});
+
     const openOrFocusDashboard = (): void => {
       if (dashboardWindow && !dashboardWindow.isDestroyed()) {
         if (dashboardWindow.isMinimized()) {
@@ -316,6 +386,7 @@ if (!gotSingleInstanceLock) {
         }
         dashboardWindow.show();
         dashboardWindow.focus();
+        flushDashboardSnapshot();
         return;
       }
 
@@ -328,11 +399,19 @@ if (!gotSingleInstanceLock) {
         backgroundColor: '#0B0E0F',
         icon: appIconPath,
         autoHideMenuBar: true,
+        // Paint off-screen first, then reveal once React's first frame is ready:
+        // avoids the blank flash and layout jump on open.
+        show: false,
         webPreferences: {
           contextIsolation: true,
           nodeIntegration: false,
           sandbox: true,
           preload: dashboardPreloadPath,
+          // Startup: reuse V8's compiled-code cache for the renderer bundle on every
+          // launch (not only after it gets "hot"), and skip loading spell-check
+          // dictionaries the dashboard never uses.
+          v8CacheOptions: 'bypassHeatCheck',
+          spellcheck: false,
         },
       });
       dashboardWindow = win;
@@ -344,9 +423,25 @@ if (!gotSingleInstanceLock) {
         }
       });
 
+      let revealed = false;
+      const reveal = (): void => {
+        if (revealed || win.isDestroyed()) return;
+        revealed = true;
+        win.show();
+        win.focus();
+      };
+      win.once('ready-to-show', reveal);
+      // Safety net: never leave the window invisible if ready-to-show is delayed.
+      setTimeout(reveal, 2_500);
+
+      // Deliver any snapshot held back while the window was hidden/minimized.
+      win.on('show', flushDashboardSnapshot);
+      win.on('restore', flushDashboardSnapshot);
+
       win.on('closed', () => {
         if (dashboardWindow === win) {
           dashboardWindow = null;
+          pendingDashboardSnapshot = null;
         }
       });
 
@@ -424,11 +519,36 @@ if (!gotSingleInstanceLock) {
     });
     trayRef = tray;
 
+    const maybeSwitchForNewDrop = (snapshot: DesktopStateSnapshot): void => {
+      if (
+        !snapshot.appState.keeperConfig.enabled ||
+        !snapshot.appState.keeperConfig.autoDropsEnabled ||
+        snapshot.appState.keeperRuntime.playbackState === 'auth_blocked'
+      ) {
+        return;
+      }
+      const activeId = snapshot.status.activeDropCampaignId;
+      const activeCamp = activeId
+        ? snapshot.status.dropsCampaigns.find((c) => c.id === activeId && c.status === 'active' && c.remainingMinutes > 0)
+        : undefined;
+      if (!activeCamp) return;
+      const currentSlug = snapshot.appState.keeperRuntime.activeChannelSlug?.trim().toLowerCase() ?? null;
+      const eligibleNow = findLiveEligibleChannelsForDrop(
+        activeCamp,
+        snapshot.status.liveChannels,
+        snapshot.appState.keeperConfig,
+      );
+      if (!currentSlug || !eligibleNow.some((ch) => ch.slug === currentSlug)) {
+        void runPollTick().catch(() => {});
+      }
+    };
+
     const runDropsScanTick = async (): Promise<void> => {
       if (!kickWorker.actions.fetchDropsCampaigns) return;
       const campaigns = await kickWorker.actions.fetchDropsCampaigns();
       const snapshot = await engine.updateDropsCampaigns(campaigns);
       publishSnapshot(snapshot);
+      maybeSwitchForNewDrop(snapshot);
     };
 
     let collectiblesCacheSyncInFlight = false;
@@ -455,11 +575,14 @@ if (!gotSingleInstanceLock) {
       }
     };
 
-    const runAccountSyncTick = async (): Promise<void> => {
+    const runAccountSyncTick = async (options?: { skipAutoPoll?: boolean }): Promise<void> => {
       if (kickWorker.actions.syncAccountAndInventory) {
         const snapshot = await engine.syncAccountAndInventory();
         publishSnapshot(snapshot);
         void syncCollectiblesCacheInBackground(snapshot.appState.collectiblesCatalog);
+        if (!options?.skipAutoPoll) {
+          maybeSwitchForNewDrop(snapshot);
+        }
         if (snapshot.status.accountSync?.authenticated) {
           return;
         }
@@ -469,16 +592,29 @@ if (!gotSingleInstanceLock) {
     runAccountSyncTickRef = runAccountSyncTick;
 
     const runPollTick = async (): Promise<void> => {
+      const nowMs = Date.now();
       const state = await store.loadAppState();
       const runtime = engine.getRuntimeStatus();
-      const activeDrop = state.keeperConfig.autoDropsEnabled
-        ? selectNextDropCampaign(runtime.dropsCampaigns, state.keeperConfig)
-        : null;
+      const refreshedDrops = refreshDropCampaignStatuses(runtime.dropsCampaigns, nowMs).campaigns;
+      const excluded = new Set(
+        (state.keeperConfig.dropsExcludedCampaignIds ?? []).map((id) => id.trim()).filter(Boolean),
+      );
+      const targetDrops = state.keeperConfig.autoDropsEnabled
+        ? refreshedDrops.filter((c) => {
+            if (excluded.has(c.id)) return false;
+            if (c.status === 'active') return c.remainingMinutes > 0;
+            if (c.status === 'upcoming' && c.startsAt) {
+              const startMs = Date.parse(c.startsAt);
+              return Number.isFinite(startMs) && startMs - nowMs <= 120 * 60_000;
+            }
+            return false;
+          })
+        : [];
       const liveMap =
         state.keeperConfig.enabled && state.keeperRuntime.playbackState !== 'auth_blocked'
-          ? await kickWorker.fetchChannelLiveMapForState(state, runtime.liveChannels, activeDrop)
+          ? await kickWorker.fetchChannelLiveMapForState(state, runtime.liveChannels, targetDrops)
           : {};
-      const snapshot = await engine.runPollCycle(liveMap);
+      const snapshot = await engine.runPollCycle(liveMap, nowMs);
       publishSnapshot(snapshot);
     };
     runPollTickRef = runPollTick;
@@ -717,11 +853,11 @@ if (!gotSingleInstanceLock) {
       startupSnapshot.appState.keeperConfig.enabled &&
       startupSnapshot.appState.keeperRuntime.playbackState !== 'auth_blocked'
     ) {
-      void runAccountSyncTick()
+      void runAccountSyncTick({ skipAutoPoll: true })
         .then(() => runPollTick())
         .catch(() => {});
     } else {
-      void runAccountSyncTick().catch(() => {});
+      void runAccountSyncTick({ skipAutoPoll: true }).catch(() => {});
     }
 
     pollTimer = setInterval(() => {

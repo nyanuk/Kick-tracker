@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { handleDesktopAuthSync } from '../src/background/serviceWorker.js';
+import { announceDesktopPresence, handleDesktopAuthSync } from '../src/background/serviceWorker.js';
 import {
   DESKTOP_HANDOFF_STORAGE_KEY,
   resolveAndPersistDesktopHandoff,
@@ -153,6 +153,51 @@ describe('handleDesktopAuthSync', () => {
 
     expect(res.ok).toBe(false);
     expect(res.desktopAuthStatus).toBe('expired');
+  });
+});
+
+describe('announceDesktopPresence', () => {
+  it('pings the desktop /health endpoint once per state without sending cookies', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200 }));
+    const announced = new Set<string>();
+    const state = 'd'.repeat(48);
+
+    expect(
+      await announceDesktopPresence(45678, state, {
+        fetchImpl: fetchMock as unknown as typeof fetch,
+        announced,
+      }),
+    ).toBe(true);
+    expect(
+      await announceDesktopPresence(45678, state, {
+        fetchImpl: fetchMock as unknown as typeof fetch,
+        announced,
+      }),
+    ).toBe(false);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`http://127.0.0.1:45678/health?state=${state}`);
+    expect(init.method).toBe('GET');
+    expect(init.body).toBeUndefined();
+  });
+
+  it('rejects invalid port/state and allows a retry after a network failure', async () => {
+    const fetchMock = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    const announced = new Set<string>();
+    expect(await announceDesktopPresence(80, 'e'.repeat(48), { announced })).toBe(false);
+    expect(await announceDesktopPresence(45678, 'nope', { announced })).toBe(false);
+
+    const state = 'e'.repeat(48);
+    expect(
+      await announceDesktopPresence(45678, state, {
+        fetchImpl: fetchMock as unknown as typeof fetch,
+        announced,
+      }),
+    ).toBe(false);
+    expect(announced.has(state)).toBe(false);
   });
 });
 

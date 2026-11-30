@@ -52,6 +52,7 @@ const HEALTH_EVENTS = [
   'auto_claim_attempted',
   'auto_claim_aborted',
   'drop_claimed',
+  'drop_detected',
   'account_synced',
   'offline_waiting',
 ] as const;

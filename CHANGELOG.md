@@ -1,0 +1,54 @@
+# Changelog
+
+All notable changes to Kick Tracker are documented here.
+
+## [0.2.0] - 2026-11-30
+
+### Added
+- **Drops planner tab** — earliest-deadline-first schedule across all active and
+  upcoming Kick Drops, with live-channel checks, slack/buffer per drop, flash-window
+  warnings, per-reward watch-time ETAs, an upcoming-drops watchlist with countdowns,
+  and Pin / Skip controls.
+- **Watch-time calculations** for the 3h Watch Case, Kick challenges and
+  badge/emote progress on Overview and Rewards.
+- **Command palette** (`Ctrl+K`) — jump to any tab or run any action (start/stop
+  player, scan drops, claim, sync, worker mode, resource saver, backup export).
+- **Keyboard shortcuts** — `Alt+1`…`Alt+6` switch tabs, `Esc` closes menus.
+- **Toast notifications** for action results (success and errors).
+- Compact top bar with a `Menu` popover for worker telemetry and quick actions.
+- Collapsible sections across Overview, Rewards, Channels and Settings.
+- **About & Keyboard Shortcuts** section in Settings with the app version.
+- **Simpler Kick sign-in** — one card with two clear choices: *Email & password*
+  (signs in inside the app, no extension) or *Google, Apple or other* (opens your
+  default browser — named on the button, e.g. "Sign in with Chrome").
+- Live sign-in tracker (*Browser opened → Extension connected → Signed in*) and a
+  "Signed in as @you" notification when it completes.
+- Default-browser detection (Chrome, Edge, Opera GX, Opera, Brave, Vivaldi,
+  Firefox). Browsers that can't run the extension (Firefox) sign in via Edge.
+- Guided one-time extension setup with *Copy address* / *Copy folder path*
+  buttons, shown automatically if the extension doesn't check in within ~20s
+  (previously the app waited silently for 5 minutes).
+- Companion extension 0.2.0 checks in with the app as soon as the Kick tab opens.
+
+### Changed
+- Sign-in messages no longer assume Opera GX.
+- Smooth motion throughout: tab transitions, animated accordions, menu pop-in,
+  button press feedback, gliding progress bars and a live-status pulse. All
+  animation is disabled when Windows "reduce motion" is on.
+- Consistent chevrons for every expandable section; dark scrollbars.
+
+### Performance
+- Dashboard updates are batched and paused while the window is hidden or
+  minimized, then delivered instantly when it is shown again.
+- Tray menu is only rebuilt when its contents actually change.
+- Dashboard window appears only after its first paint (no blank flash), reuses
+  V8's code cache on every launch, and skips spell-check dictionaries.
+- Heavy calculations are cached and shared across the header and tabs; the
+  countdown clock pauses while minimized.
+- Long tables and collectible grids skip rendering off-screen rows; card art is
+  decoded off the main thread.
+
+## [0.1.0]
+
+- Initial release: background watch-time keeper, level ETA, streak and watch-case
+  tracking, rewards and collectibles inventory, priority channels, Windows installer.

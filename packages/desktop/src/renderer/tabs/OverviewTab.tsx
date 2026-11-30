@@ -7,12 +7,16 @@ import {
 } from '@kick-tracker/core';
 import type { DesktopRuntimeStatus } from '../../shared/ipc.js';
 import { KICK_THEME } from '../theme.js';
+import { CollapsibleSection } from '../components/CollapsibleSection.js';
 import {
   deriveDashboardMetrics,
+  deriveWatchTimeRewardCalculations,
   formatClockTime,
   formatDateTimeCompact,
   formatDurationHm,
+  formatMinutesCompact,
   formatMsCountdown,
+  formatSlackLabel,
   formatWatchSeconds,
   type DesktopActionOutcome,
 } from '../desktopView.js';
@@ -23,6 +27,9 @@ export interface OverviewTabProps {
   status?: DesktopRuntimeStatus;
   onSyncAccountNow?: () => Promise<DesktopActionOutcome>;
   onUpdateUiPrefs: (patch: Partial<UiPrefs>) => Promise<DesktopActionOutcome>;
+  onNavigateTab?: (
+    tab: 'overview' | 'drops' | 'rewards' | 'collectibles' | 'channels' | 'settings',
+  ) => void;
 }
 
 export interface DailyWatchBucket {
@@ -127,8 +134,10 @@ export function OverviewTab({
   status,
   onSyncAccountNow,
   onUpdateUiPrefs,
+  onNavigateTab,
 }: OverviewTabProps) {
   const metrics = deriveDashboardMetrics(state, nowMs);
+  const rewardCalcs = deriveWatchTimeRewardCalculations(state, status, nowMs);
   const currentLevel = state.profileProgress?.level ?? 0;
 
   const [syncBusy, setSyncBusy] = useState<boolean>(false);
@@ -278,7 +287,7 @@ export function OverviewTab({
             </span>
           </div>
 
-          <div className="kd-grid-3">
+          <div className="kd-grid-tiles">
             <div className="kd-subcard">
               <div className="kd-muted kd-label">Next Level ETA</div>
               <div className="kd-mono kd-kpi-sm">{etaHoursText}</div>
@@ -355,8 +364,48 @@ export function OverviewTab({
               />
             </div>
             <div className="kd-row kd-muted kd-mono" style={{ fontSize: '11px', marginTop: '6px' }}>
-              <span>Cycle {metrics.streak.cycleKey}</span>
-              <span>Valid XP intervals: {metrics.calibration.validIntervalCount}</span>
+              <span>
+                {rewardCalcs.watchCase.claimed
+                  ? 'Claimed this cycle'
+                  : rewardCalcs.watchCase.ready
+                    ? 'Ready to open!'
+                    : `${formatMinutesCompact(rewardCalcs.watchCase.remainingMinutes)} left • Ready ${formatClockTime(rewardCalcs.watchCase.etaFinishIso)}`}
+              </span>
+              <span
+                style={{
+                  color: rewardCalcs.watchCase.achievableBeforeReset
+                    ? KICK_THEME.accent
+                    : KICK_THEME.colors.danger,
+                }}
+              >
+                {rewardCalcs.watchCase.claimed || rewardCalcs.watchCase.ready
+                  ? `Cycle ${metrics.streak.cycleKey}`
+                  : formatSlackLabel(rewardCalcs.watchCase.slackMinutes)}
+              </span>
+            </div>
+          </div>
+
+          <div className="kd-subcard" style={{ marginTop: '10px' }}>
+            <div className="kd-row" style={{ marginBottom: '4px', flexWrap: 'wrap', gap: '6px' }}>
+              <span className="kd-muted kd-label">Badges &amp; Emotes Watch-Time</span>
+              <span className="kd-mono" style={{ fontSize: '11px', color: KICK_THEME.accent }}>
+                {rewardCalcs.badgeEmoteCounts.activeDropBadgesRemaining} badges •{' '}
+                {rewardCalcs.badgeEmoteCounts.activeDropEmotesRemaining} emotes active
+              </span>
+            </div>
+            <div className="kd-row kd-mono" style={{ fontSize: '11px', flexWrap: 'wrap', gap: '8px' }}>
+              <span className="kd-muted">
+                Daily: {rewardCalcs.badgeEmoteCounts.dailyBadgesOwned}/
+                {rewardCalcs.badgeEmoteCounts.dailyBadgesTotal} badges •{' '}
+                {rewardCalcs.badgeEmoteCounts.dailyEmotesOwned}/
+                {rewardCalcs.badgeEmoteCounts.dailyEmotesTotal} emotes
+              </span>
+              <span>
+                Drops Needed:{' '}
+                <strong>
+                  {formatMinutesCompact(rewardCalcs.dropPlan.totals.totalWatchMinutesNeeded)}
+                </strong>
+              </span>
             </div>
           </div>
         </section>
@@ -366,13 +415,83 @@ export function OverviewTab({
         className="kd-card"
         style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
       >
+        {(() => {
+          const activeDropEntry = rewardCalcs.dropPlan.activeTarget
+            ? rewardCalcs.dropPlan.entries.find(
+                (e) => e.campaign.id === rewardCalcs.dropPlan.activeTarget!.id,
+              ) ?? null
+            : null;
+          const nextUpcoming = rewardCalcs.dropPlan.nextUpcoming;
+          return (
+            <div className="kd-row" style={{ flexWrap: 'wrap', gap: '12px' }}>
+              <div style={{ flex: '1 1 320px' }}>
+                <div className="kd-row" style={{ justifyContent: 'flex-start', gap: '8px', flexWrap: 'wrap' }}>
+                  <h2 className="kd-section-title">Event Drops Radar</h2>
+                  {activeDropEntry ? (
+                    <span className="kd-badge kd-pill-live kd-mono">
+                      {activeDropEntry.state === 'waiting_live' ? 'Waiting for Live' : 'Farming Now'}
+                    </span>
+                  ) : nextUpcoming ? (
+                    <span className="kd-badge kd-pill-upcoming kd-mono">
+                      Next in {formatMinutesCompact(nextUpcoming.startsInMinutes)}
+                    </span>
+                  ) : (
+                    <span className="kd-badge kd-pill-muted kd-mono">No Active Drops</span>
+                  )}
+                </div>
+
+                {activeDropEntry ? (
+                  <div className="kd-muted kd-mono" style={{ fontSize: '12px', marginTop: '6px' }}>
+                    <strong>{activeDropEntry.campaign.name}</strong> ({activeDropEntry.campaign.categoryName}) •{' '}
+                    {formatMinutesCompact(activeDropEntry.neededWatchMinutes)} left •{' '}
+                    {activeDropEntry.windowRemainingMinutes !== null
+                      ? `Ends in ${formatMinutesCompact(activeDropEntry.windowRemainingMinutes)}`
+                      : 'No deadline'}{' '}
+                    • {formatSlackLabel(activeDropEntry.slackMinutes)}
+                    {activeDropEntry.recommendedChannelSlug &&
+                      ` • Live: #${activeDropEntry.recommendedChannelSlug}`}
+                  </div>
+                ) : nextUpcoming ? (
+                  <div className="kd-muted kd-mono" style={{ fontSize: '12px', marginTop: '6px' }}>
+                    Upcoming: <strong>{nextUpcoming.campaign.name}</strong> ({nextUpcoming.campaign.categoryName}) •{' '}
+                    {formatMinutesCompact(nextUpcoming.neededWatchMinutes)} watch in{' '}
+                    {formatMinutesCompact(nextUpcoming.windowTotalMinutes)} window
+                  </div>
+                ) : (
+                  <div className="kd-muted" style={{ fontSize: '12px', marginTop: '6px' }}>
+                    Scan Drops or enable Autonomous Drop Farming to schedule active &amp; upcoming
+                    badge/emote drops automatically.
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                className="kd-btn kd-btn-primary"
+                onClick={() => onNavigateTab?.('drops')}
+              >
+                Open Drops Planner &rarr;
+              </button>
+            </div>
+          );
+        })()}
+      </section>
+
+      <CollapsibleSection
+        title="Account Sync & Data Backtrack"
+        subtitle="Pulls your Kick profile, XP curve, daily streak, collectibles, reward history, boxed cases, drops, and followed channels automatically."
+        defaultOpen={false}
+        summaryRight={
+          <span className="kd-badge kd-mono kd-muted">
+            {status?.accountSync
+              ? `Synced ${formatDateTimeCompact(status.accountSync.syncedAt)} • ${state.rewardUnpacks.length} tracked`
+              : `${state.rewardUnpacks.length} tracked`}
+          </span>
+        }
+      >
         <div className="kd-row" style={{ marginBottom: '10px', flexWrap: 'wrap', gap: '10px' }}>
-          <div>
-            <h2 className="kd-section-title">Account Sync &amp; Data Backtrack</h2>
-            <p className="kd-muted kd-subtext">
-              Pulls your Kick profile, XP curve, daily streak, collectibles, reward history, boxed
-              cases, drops, and followed channels automatically.
-            </p>
+          <div className="kd-muted" style={{ fontSize: '12px' }}>
+            Sync your Kick account &amp; historical rewards inventory.
           </div>
           {onSyncAccountNow && (
             <button
@@ -489,18 +608,23 @@ export function OverviewTab({
               automatically.
             </div>
           )}
-      </section>
+      </CollapsibleSection>
 
-      <section
-        className="kd-card"
-        style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+      <CollapsibleSection
+        title="Multi-Level Target Calculator"
+        subtitle="Compare pure watch pacing against historical duplicate watch-time bonus savings."
+        defaultOpen={false}
+        summaryRight={
+          projection ? (
+            <span className="kd-badge kd-mono">
+              Target Lvl {projection.targetLevel} • {projection.effectiveCalendarDays.toFixed(1)}d effective
+            </span>
+          ) : undefined
+        }
       >
         <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap' }}>
-          <div>
-            <h2 className="kd-section-title">Multi-Level Target Calculator</h2>
-            <p className="kd-muted kd-subtext">
-              Compare pure watch pacing against historical duplicate watch-time bonus savings.
-            </p>
+          <div className="kd-muted" style={{ fontSize: '12px' }}>
+            Adjust target level and daily watch goal:
           </div>
           {projection?.isEstimate && (
             <span className="kd-badge kd-mono">
@@ -596,28 +720,18 @@ export function OverviewTab({
             </div>
           </div>
         )}
-      </section>
+      </CollapsibleSection>
 
-      <section
-        className="kd-card"
-        style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+      <CollapsibleSection
+        title="Daily Watch-Time History (Last 14 Days)"
+        subtitle="Active watch minutes grouped by UTC date across manual and Keeper-managed sessions."
+        defaultOpen={false}
+        summaryRight={
+          <span className="kd-badge kd-mono">
+            14d Total: {formatWatchSeconds(total14DaySeconds)}
+          </span>
+        }
       >
-        <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap' }}>
-          <div>
-            <h2 className="kd-section-title">Daily Watch-Time History (Last 14 Days)</h2>
-            <p className="kd-muted kd-subtext">
-              Active watch minutes grouped by UTC date across manual and Keeper-managed sessions.
-            </p>
-          </div>
-          <div className="kd-row" style={{ gap: '12px' }}>
-            <span className="kd-mono" style={{ fontSize: '12px' }}>
-              14d Total:{' '}
-              <strong style={{ color: KICK_THEME.accent }}>
-                {formatWatchSeconds(total14DaySeconds)}
-              </strong>
-            </span>
-          </div>
-        </div>
 
         <div style={{ width: '100%', overflowX: 'auto' }}>
           <svg
@@ -742,7 +856,7 @@ export function OverviewTab({
             Manual Watch Time
           </span>
         </div>
-      </section>
+      </CollapsibleSection>
     </div>
   );
 }

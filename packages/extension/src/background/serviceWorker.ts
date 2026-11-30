@@ -371,6 +371,51 @@ export interface DesktopAuthCookieRecord {
   expirationDate?: number;
 }
 
+const DESKTOP_PRESENCE_TIMEOUT_MS = 3_000;
+const announcedDesktopStates = new Set<string>();
+
+/**
+ * Tell Kick Tracker Desktop "the companion extension is installed and the Kick
+ * tab is open" as soon as a sign-in handoff starts, before the user has finished
+ * logging in. The desktop app uses this to show "Connected to <browser> — sign in
+ * in the tab" instead of waiting silently, and to offer setup help quickly when
+ * no extension ever checks in. Fire-and-forget, once per state token; never
+ * sends cookies.
+ */
+export async function announceDesktopPresence(
+  port: number,
+  state: string,
+  deps: { fetchImpl?: typeof fetch; announced?: Set<string> } = {},
+): Promise<boolean> {
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) return false;
+  const cleanState = typeof state === 'string' ? state.trim() : '';
+  if (!DESKTOP_AUTH_STATE_RE.test(cleanState)) return false;
+
+  const announced = deps.announced ?? announcedDesktopStates;
+  if (announced.has(cleanState)) return false;
+  announced.add(cleanState);
+
+  const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
+  if (typeof fetchImpl !== 'function') return false;
+
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer =
+    controller !== null ? setTimeout(() => controller.abort(), DESKTOP_PRESENCE_TIMEOUT_MS) : null;
+  try {
+    const res = await fetchImpl(
+      `http://127.0.0.1:${port}/health?state=${encodeURIComponent(cleanState)}`,
+      { method: 'GET', ...(controller ? { signal: controller.signal } : {}) },
+    );
+    return res.ok;
+  } catch {
+    // Allow a retry on the next poll if the desktop app was briefly unreachable.
+    announced.delete(cleanState);
+    return false;
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
 export interface DesktopAuthSyncDeps {
   getAllCookies?: (filter: { domain: string }) => Promise<DesktopAuthCookieRecord[]>;
   fetchImpl?: typeof fetch;
@@ -759,6 +804,7 @@ export function initServiceWorker(): void {
         return false;
       }
       const syncMsg = message as { type: 'DESKTOP_AUTH_SYNC'; port: number; state: string };
+      void announceDesktopPresence(syncMsg.port, syncMsg.state);
       void handleDesktopAuthSync(syncMsg.port, syncMsg.state)
         .then((res) => sendResponse(res))
         .catch((err) => {

@@ -86,9 +86,30 @@ export function createTrayController(options: TrayControllerOptions): TrayContro
     options.onOpenDashboard();
   });
 
+  // Skip native tooltip/menu rebuilds when nothing user-visible changed; snapshots
+  // arrive every poll tick but the menu only depends on a handful of fields.
+  let lastTooltip: string | null = null;
+  let lastMenuKey: string | null = null;
+
   function update(snapshot: DesktopStateSnapshot): void {
     const { appState, desktopConfig, status } = snapshot;
-    tray.setToolTip(buildTrayTooltip(appState));
+    const tooltip = buildTrayTooltip(appState);
+    if (tooltip !== lastTooltip) {
+      lastTooltip = tooltip;
+      tray.setToolTip(tooltip);
+    }
+
+    const menuKey = [
+      appState.keeperConfig.enabled,
+      status.isKickWindowVisible,
+      status.isPreviewUnmuted,
+      desktopConfig.resourceSaverEnabled,
+      desktopConfig.workerMode,
+    ].join('|');
+    if (menuKey === lastMenuKey) {
+      return;
+    }
+    lastMenuKey = menuKey;
 
     const audioMenuItem: MenuItemConstructorOptions = status.isKickWindowVisible
       ? {
