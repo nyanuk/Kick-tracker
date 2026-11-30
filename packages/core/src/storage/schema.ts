@@ -77,6 +77,8 @@ export interface RewardUnpackRecord {
   notes?: string;
 }
 
+export type CollectibleCatalogSource = 'collectibles' | 'drops';
+
 export interface CollectibleCatalogItem {
   id: string;
   name: string;
@@ -85,6 +87,8 @@ export interface CollectibleCatalogItem {
   unlocked: boolean;
   unlockedAt: string | null;
   imageUrl: string | null;
+  catalogSource?: CollectibleCatalogSource;
+  sourceLabel?: string | null;
   description?: string | null;
 }
 

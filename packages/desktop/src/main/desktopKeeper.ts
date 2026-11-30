@@ -606,14 +606,21 @@ export function createDesktopKeeperEngine(
     if (!matched) return reward;
     const nextImageUrl = reward.imageUrl || matched.imageUrl || undefined;
     const nextCollectibleId = reward.collectibleId || matched.id;
+    const shouldUpgradeName =
+      /\s#[a-z0-9]{4}$/i.test(reward.itemName.trim()) &&
+      matched.name &&
+      !/\s#[a-z0-9]{4}$/i.test(matched.name.trim());
+    const nextItemName = shouldUpgradeName ? matched.name : reward.itemName;
     if (
       nextImageUrl === reward.imageUrl &&
-      nextCollectibleId === reward.collectibleId
+      nextCollectibleId === reward.collectibleId &&
+      nextItemName === reward.itemName
     ) {
       return reward;
     }
     return {
       ...reward,
+      itemName: nextItemName,
       ...(nextImageUrl ? { imageUrl: nextImageUrl } : {}),
       ...(nextCollectibleId ? { collectibleId: nextCollectibleId } : {}),
     };
@@ -736,6 +743,12 @@ export function createDesktopKeeperEngine(
     }
 
     if ((nextState.collectiblesCatalog ?? []).length > 0) {
+      const hasRealCatalogItems = (nextState.collectiblesCatalog ?? []).some(
+        (c) => !c.id.startsWith('dom-'),
+      );
+      if (hasRealCatalogItems) {
+        rewardUnpacks = rewardUnpacks.filter((rec) => !rec.id.startsWith('kick-collectible:dom-'));
+      }
       const backlogRewards = buildBacklogRewardsFromCatalog(
         nextState.collectiblesCatalog ?? [],
         rewardUnpacks,
@@ -2892,7 +2905,13 @@ export function createDesktopKeeperEngine(
           });
         }
 
-        if (/collectibles/i.test(endpointPath)) {
+        const realApiCatalogCount = (nextState.collectiblesCatalog ?? []).filter(
+          (c) => !c.id.startsWith('dom-'),
+        ).length;
+        if (
+          /collectibles/i.test(endpointPath) &&
+          !(endpointPath === '/dom/collectibles' && realApiCatalogCount >= 20)
+        ) {
           const collectiblesParsed = parseCollectiblesInventoryPayload(payload, capturedAtIso);
           if (collectiblesParsed.catalog.length > 0) {
             const mergedCatalog = mergeCollectiblesCatalog(

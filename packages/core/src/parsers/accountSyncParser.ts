@@ -1,5 +1,6 @@
 import type {
   CollectibleCatalogItem,
+  CollectibleCatalogSource,
   DropCampaignProgress,
   ItemCategory,
   KickChallengeStatus,
@@ -1224,8 +1225,26 @@ function normalizeFallbackId(raw: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+const STREAK_RECHARGE_IMAGE_FRAGMENT = 'a3bbee0f-0181-47c3-982d-1dbeb88a51fd';
+
+export function inferCollectibleCatalogSource(
+  item: Pick<CollectibleCatalogItem, 'catalogSource' | 'imageUrl'>,
+): CollectibleCatalogSource {
+  if (item.catalogSource === 'collectibles' || item.catalogSource === 'drops') {
+    return item.catalogSource;
+  }
+  const url = (item.imageUrl ?? '').toLowerCase();
+  if (url.includes('/cards/') || url.includes(STREAK_RECHARGE_IMAGE_FRAGMENT)) {
+    return 'collectibles';
+  }
+  if (url.includes('content.kick.com/public/rewards/thumbnails/') || url.includes('files.kick.com/emotes/')) {
+    return 'drops';
+  }
+  return 'collectibles';
+}
+
 function isFallbackCollectibleName(name: string): boolean {
-  return /\s#[a-z0-9]{4}$/i.test(name.trim());
+  return /\s#[a-z0-9_-]{3,8}$/i.test(name.trim());
 }
 
 function deriveFallbackCollectibleName(
@@ -1233,11 +1252,25 @@ function deriveFallbackCollectibleName(
   imageUrl: string | null,
   rarity: RarityTier,
   itemCategory: ItemCategory,
+  rawCat?: string | null,
 ): string {
+  if (
+    (rawCat && /streak|recharge/i.test(rawCat)) ||
+    (imageUrl && imageUrl.toLowerCase().includes(STREAK_RECHARGE_IMAGE_FRAGMENT))
+  ) {
+    return 'Streak Recharge';
+  }
   if (imageUrl) {
     const pathname = imageUrl.replace(/^https?:\/\/[^/?#]+/i, '').split(/[?#]/)[0] ?? '';
     const lastSeg = pathname.split('/').pop() ?? '';
-    const stem = lastSeg.replace(/\.[a-z0-9]+$/i, '').trim();
+    const rawStem = lastSeg.replace(/\.[a-z0-9]+$/i, '').trim();
+    const cleanedCardStem = rawStem
+      .replace(
+        /_(?:mythic|myth|legendary|leg|epic|rare|uncommon|common)?_?card(?:_[0-9a-f]+)?$/i,
+        '',
+      )
+      .trim();
+    const stem = cleanedCardStem || rawStem;
     const lower = stem.toLowerCase();
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(stem);
     const isHexHash = /^[0-9a-f]{16,}$/i.test(stem);
@@ -1346,7 +1379,7 @@ export function parseCollectiblesInventoryPayload(
 
     seenIds.add(id);
     const name =
-      explicitName ?? deriveFallbackCollectibleName(id, imageUrl, rarity, itemCategory);
+      explicitName ?? deriveFallbackCollectibleName(id, imageUrl, rarity, itemCategory, rawCat);
     const description = readFirstStringFromCandidates(candidates, [
       'description',
       'subtitle',
@@ -1361,6 +1394,7 @@ export function parseCollectiblesInventoryPayload(
       unlocked,
       unlockedAt: unlocked ? unlockedAt : null,
       imageUrl,
+      catalogSource: 'collectibles',
       ...(description ? { description } : {}),
     });
 
@@ -1400,18 +1434,41 @@ export function mergeCollectiblesCatalog(
   existing: readonly CollectibleCatalogItem[],
   incoming: readonly CollectibleCatalogItem[],
 ): CollectibleCatalogItem[] {
+  const hasRealItems =
+    existing.some((c) => c?.id && !c.id.startsWith('dom-')) ||
+    incoming.some((c) => c?.id && !c.id.startsWith('dom-'));
+
   const byId = new Map<string, CollectibleCatalogItem>();
   for (const item of existing) {
     if (!item || !item.id) continue;
-    byId.set(item.id, { ...item });
+    if (hasRealItems && item.id.startsWith('dom-')) continue;
+    const upgradedName = isFallbackCollectibleName(item.name)
+      ? deriveFallbackCollectibleName(item.id, item.imageUrl, item.rarity, item.itemCategory)
+      : item.name;
+    const inferredSource = inferCollectibleCatalogSource(item);
+    byId.set(item.id, {
+      ...item,
+      name: upgradedName,
+      catalogSource: inferredSource,
+    });
   }
   for (const inc of incoming) {
     if (!inc || !inc.id) continue;
+    if (hasRealItems && inc.id.startsWith('dom-')) continue;
     const prev = byId.get(inc.id);
+    const incSource = inferCollectibleCatalogSource(inc);
     if (!prev) {
-      byId.set(inc.id, { ...inc });
+      const incUpgradedName = isFallbackCollectibleName(inc.name)
+        ? deriveFallbackCollectibleName(inc.id, inc.imageUrl, inc.rarity, inc.itemCategory)
+        : inc.name;
+      byId.set(inc.id, {
+        ...inc,
+        name: incUpgradedName,
+        catalogSource: incSource,
+      });
       continue;
     }
+    const prevSource = inferCollectibleCatalogSource(prev);
     const unlocked = Boolean(prev.unlocked || inc.unlocked);
     const unlockedAt = !unlocked
       ? null
@@ -1426,6 +1483,15 @@ export function mergeCollectiblesCatalog(
         : prev.name && !isFallbackCollectibleName(prev.name)
           ? prev.name
           : inc.name || prev.name;
+    // Prefer official Daily Collectibles portrait artwork over Drops square thumbnails when both exist
+    const resolvedSource: CollectibleCatalogSource =
+      prevSource === 'collectibles' || incSource === 'collectibles' ? 'collectibles' : 'drops';
+    const resolvedImageUrl =
+      prevSource === 'collectibles' && incSource === 'drops' && prev.imageUrl
+        ? prev.imageUrl
+        : inc.imageUrl ?? prev.imageUrl ?? null;
+    const sourceLabel = inc.sourceLabel ?? prev.sourceLabel ?? null;
+
     byId.set(inc.id, {
       id: inc.id,
       name: mergedName,
@@ -1433,7 +1499,9 @@ export function mergeCollectiblesCatalog(
       rarity: inc.rarity || prev.rarity,
       unlocked,
       unlockedAt: unlockedAt ?? null,
-      imageUrl: inc.imageUrl ?? prev.imageUrl ?? null,
+      imageUrl: resolvedImageUrl,
+      catalogSource: resolvedSource,
+      ...(sourceLabel ? { sourceLabel } : {}),
       ...(inc.description ?? prev.description
         ? { description: inc.description ?? prev.description }
         : {}),
@@ -1699,6 +1767,8 @@ export function parseUserRewardsInventoryPayload(
           unlocked: true,
           unlockedAt: openedAt,
           imageUrl,
+          catalogSource: 'drops',
+          ...(caseName ? { sourceLabel: caseName } : {}),
         });
       }
     }

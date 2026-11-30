@@ -201,6 +201,7 @@ describe('accountSyncParser', () => {
         unlocked: true,
         unlockedAt: '2026-11-20T10:00:00.000Z',
         imageUrl: 'https://files.kick.com/collectibles/c1.png',
+        catalogSource: 'collectibles',
       },
       {
         id: 'c2',
@@ -210,6 +211,7 @@ describe('accountSyncParser', () => {
         unlocked: false,
         unlockedAt: null,
         imageUrl: 'https://files.kick.com/collectibles/c2.webp',
+        catalogSource: 'collectibles',
       },
     ]);
     expect(collectibles.rewards[0]).toMatchObject({
@@ -536,10 +538,11 @@ describe('accountSyncParser', () => {
     expect(colParsed.ownedCount).toBe(1);
     expect(colParsed.catalog[0]).toMatchObject({
       id: '019f1226-fd7e-7b25-89f6-09817fe9eb86',
-      name: 'golden clap card',
+      name: 'golden clap',
       itemCategory: 'emote',
       rarity: 'epic',
       unlocked: true,
+      catalogSource: 'collectibles',
       imageUrl: 'https://ext.cdn.kick.com/chat/emotes/shields/golden_clap_card.png',
     });
     expect(colParsed.catalog[1]).toMatchObject({
@@ -588,6 +591,68 @@ describe('accountSyncParser', () => {
     expect(merged.find((c) => c.id === '019f9999-0000-7000-8000-abcdef12a4b9')).toMatchObject({
       name: 'KICKCROWN',
       unlocked: true,
+      catalogSource: 'collectibles',
     });
+
+    // Real 32-char hashed Kick card_url filenames + dom-* duplicate stripping
+    const realCardUrls = parseCollectiblesInventoryPayload(
+      {
+        data: [
+          {
+            id: 'gk-1',
+            owned: true,
+            rarity: 'legendary',
+            type: 'badge',
+            card_url: 'https://ext.cdn.kick.com/chat/badges/cards/GoldenK_Legendary_card_6b2f352ab65d44a18e060e521d0191fb.png',
+          },
+          {
+            id: 'uni-1',
+            owned: false,
+            rarity: 'mythic',
+            type: 'badge',
+            card_url: 'https://ext.cdn.kick.com/chat/badges/cards/Unikorn_Myth_card_24a6d34c2c384575af890cf88dd162c7.png',
+          },
+          {
+            id: 'sr-1',
+            owned: false,
+            rarity: 'rare',
+            type: 'streak_recharge',
+            card_url: 'https://ext.cdn.kick.com/drops/reward-image/a3bbee0f-0181-47c3-982d-1dbeb88a51fd.png',
+          },
+        ],
+      },
+      NOW_ISO,
+    );
+    expect(realCardUrls.catalog.map((c) => c.name)).toEqual([
+      'GoldenK',
+      'Unikorn',
+      'Streak Recharge',
+    ]);
+
+    const cleaned = mergeCollectiblesCatalog(
+      [
+        {
+          id: 'dom-collectible-badge',
+          name: 'badge',
+          itemCategory: 'collectible',
+          rarity: 'legendary',
+          unlocked: true,
+          unlockedAt: null,
+          imageUrl: 'https://ext.cdn.kick.com/chat/badges/cards/GoldenK_Legendary_card_6b2f352ab65d44a18e060e521d0191fb.png',
+        },
+        {
+          id: 'gk-1',
+          name: 'Legendary Badge #gk-1',
+          itemCategory: 'badge',
+          rarity: 'legendary',
+          unlocked: true,
+          unlockedAt: null,
+          imageUrl: 'https://ext.cdn.kick.com/chat/badges/cards/GoldenK_Legendary_card_6b2f352ab65d44a18e060e521d0191fb.png',
+        },
+      ],
+      [],
+    );
+    expect(cleaned.some((c) => c.id.startsWith('dom-'))).toBe(false);
+    expect(cleaned[0]?.name).toBe('GoldenK');
   });
 });

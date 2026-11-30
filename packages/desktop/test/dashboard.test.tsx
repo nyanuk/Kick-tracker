@@ -1181,6 +1181,17 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
             unlockedAt: null,
             imageUrl: 'https://files.kick.com/collectibles/col-epic.png',
           },
+          {
+            id: 'drop-fn-1',
+            name: 'Fortnite Boogie',
+            itemCategory: 'emote',
+            rarity: 'rare',
+            unlocked: true,
+            unlockedAt: '2026-11-27T12:00:00.000Z',
+            imageUrl: 'https://content.kick.com/public/rewards/thumbnails/fn-boogie.png',
+            catalogSource: 'drops',
+            sourceLabel: 'Fortnite',
+          },
         ],
       },
       status: {
@@ -1227,6 +1238,11 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(collectiblesTabHtml).toContain('1 of 3 Unlocked');
     expect(collectiblesTabHtml).toContain('2 Missing');
     expect(collectiblesTabHtml).toContain('Missing (2)');
+    expect(collectiblesTabHtml).toContain('Daily Collectibles (1/3)');
+    expect(collectiblesTabHtml).toContain('Drops &amp; Event Rewards (1)');
+    expect(collectiblesTabHtml).toContain('aria-label="Include Drops in Daily View"');
+    // Drops are excluded from Daily Collectibles default view
+    expect(collectiblesTabHtml).not.toContain('Fortnite Boogie');
     expect(collectiblesTabHtml).toContain('Badges (1/2');
     expect(collectiblesTabHtml).toContain('Emotes (0/1');
     expect(collectiblesTabHtml).toContain('Sort by:');

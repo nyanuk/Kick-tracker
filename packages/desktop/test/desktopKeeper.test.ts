@@ -2306,12 +2306,33 @@ describe('desktopKeeperEngine', () => {
     });
   });
 
-  it('ingests collectibles & rewards via handleApiTap (/api/v1/gamification/collectibles, /dom/collectibles, /api/v1/rewards) and backlogs unlocked items', async () => {
+  it('ingests collectibles via handleApiTap (/dom/collectibles fallback, /api/v1/gamification/collectibles replacement, and backlog deduplication)', async () => {
     const dir = await makeTempDir();
     const store = createFileStore(dir);
     const mock = createMockActions();
     mock.actions.openCollectiblesPage = vi.fn(async () => ({}));
     const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+
+    const domTapSnap = await engine.handleApiTap(
+      '/dom/collectibles',
+      {
+        data: [
+          {
+            id: 'dom-emote-alien',
+            name: 'ALIEN',
+            rarity: 'epic',
+            type: 'emote',
+            unlocked: true,
+            image_url: 'https://ext.cdn.kick.com/emotes/alien.png',
+          },
+        ],
+      },
+      '2026-11-29T18:00:00.000Z',
+    );
+    expect(domTapSnap.appState.collectiblesCatalog).toHaveLength(1);
+    expect(
+      domTapSnap.appState.rewardUnpacks.some((r) => r.collectibleId === 'dom-emote-alien'),
+    ).toBe(true);
 
     const tapSnap = await engine.handleApiTap(
       '/api/v1/gamification/collectibles',
@@ -2338,10 +2359,14 @@ describe('desktopKeeperEngine', () => {
           ],
         },
       },
-      '2026-11-29T18:00:00.000Z',
+      '2026-11-29T18:05:00.000Z',
     );
 
+    // Real API catalog strips prior dom-* fallback items cleanly
     expect(tapSnap.appState.collectiblesCatalog).toHaveLength(2);
+    expect(
+      tapSnap.appState.collectiblesCatalog?.some((c) => c.id.startsWith('dom-')),
+    ).toBe(false);
     expect(
       tapSnap.appState.rewardUnpacks.some(
         (r) =>
@@ -2353,27 +2378,6 @@ describe('desktopKeeperEngine', () => {
     expect(
       tapSnap.appState.rewardUnpacks.some((r) => r.collectibleId === 'col-crown'),
     ).toBe(false);
-
-    const domTapSnap = await engine.handleApiTap(
-      '/dom/collectibles',
-      {
-        data: [
-          {
-            id: 'dom-emote-alien',
-            name: 'ALIEN',
-            rarity: 'epic',
-            type: 'emote',
-            unlocked: true,
-            image_url: 'https://ext.cdn.kick.com/emotes/alien.png',
-          },
-        ],
-      },
-      '2026-11-29T18:05:00.000Z',
-    );
-    expect(domTapSnap.appState.collectiblesCatalog).toHaveLength(3);
-    expect(
-      domTapSnap.appState.rewardUnpacks.some((r) => r.collectibleId === 'dom-emote-alien'),
-    ).toBe(true);
 
     const openPageRes = await engine.dispatchAction({ type: 'OPEN_COLLECTIBLES_PAGE' });
     expect(openPageRes.ok).toBe(true);
