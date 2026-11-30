@@ -1766,5 +1766,86 @@ describe('createKickWorkerManager', () => {
       expect(diagnostics.join('\n')).not.toContain('SUPER_SECRET_TOKEN_XYZ');
       expect(diagnostics.join('\n')).not.toContain('999|');
     });
+
+    it('cross-enriches unnamed Kick collectibles { card_url, id, owned, rarity, type } with rewardsV2 display_label without duplicating backlog records', async () => {
+      const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        const jsonRes = (body: unknown, status = 200) =>
+          new Response(JSON.stringify(body), {
+            status,
+            headers: { 'content-type': 'application/json' },
+          });
+
+        if (url === 'https://kick.com/api/v1/user') return jsonRes({ id: 77, username: 'nanuk007' });
+        if (url.includes('user/level')) return jsonRes({ data: { level: 64, progress_xp: 100, xp_to_next_level: 900 } });
+        if (url.includes('/streak')) return jsonRes({ data: { current_streak: 12 } });
+        if (url.includes('/challenges')) return jsonRes({ data: [] });
+        if (url === 'https://web.kick.com/api/v1/gamification/collectibles') {
+          return jsonRes({
+            data: [
+              {
+                id: 'col-uuid-1',
+                owned: true,
+                rarity: 'legendary',
+                type: 'badge',
+                card_url: 'https://ext.cdn.kick.com/cards/c1f2.png',
+              },
+              {
+                id: 'col-uuid-2',
+                owned: true,
+                rarity: 'rare',
+                type: 'emote',
+                card_url: 'https://ext.cdn.kick.com/cards/old_owned.png',
+              },
+              {
+                id: 'col-uuid-3',
+                owned: false,
+                rarity: 'mythic',
+                type: 'badge',
+                card_url: 'https://ext.cdn.kick.com/cards/9f8e7d6c5b4a32109876.png',
+              },
+            ],
+          });
+        }
+        if (url === 'https://web.kick.com/api/v2/rewards') {
+          return jsonRes({
+            data: {
+              rewards: [
+                {
+                  id: 'rw-1',
+                  reward_id: 'col-uuid-1',
+                  display_label: 'GOLDENK',
+                  rarity: 'legendary',
+                  source: 'daily',
+                  source_label: 'Daily Reward',
+                  thumbnail_url: 'https://ext.cdn.kick.com/thumbs/goldenk.png',
+                  type: 'badge',
+                },
+              ],
+            },
+          });
+        }
+        if (url.includes('/v1/rewards') || url.includes('followed') || url.includes('drops')) {
+          return jsonRes({ data: [] });
+        }
+        return jsonRes({}, 404);
+      }) as unknown as typeof fetch;
+
+      const payload = await fetchKickAccountAndInventory({
+        fetchImpl: mockFetch,
+        sessionToken: '999%7Ctest-token',
+        currentCycleKey: '2026-11-29',
+        existingDropsCampaigns: [],
+      });
+
+      expect(payload.summary.collectiblesTotalCount).toBe(3);
+      expect(payload.summary.collectiblesOwnedCount).toBe(2);
+      expect(payload.summary.rewardsInventoryCount).toBe(1);
+      expect(payload.collectiblesCatalog?.find((c) => c.id === 'col-uuid-1')?.name).toBe('GOLDENK');
+      expect(payload.collectiblesCatalog?.find((c) => c.id === 'col-uuid-3')?.name).toBe('Mythic Badge #uid3');
+      // col-uuid-1 appears once via rw-1 (no duplicate kick-collectible:col-uuid-1), while col-uuid-2 is backlogged via collectible record
+      expect(payload.inventoryRewards.filter((r) => r.collectibleId === 'col-uuid-1')).toHaveLength(1);
+      expect(payload.inventoryRewards.some((r) => r.collectibleId === 'col-uuid-2')).toBe(true);
+    });
   });
 });

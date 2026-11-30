@@ -400,11 +400,15 @@ function isInventoryLeafCandidate(obj: Record<string, unknown>): boolean {
     'key',
   ];
   const nameSignals = [
+    'display_label',
+    'displayLabel',
     'name',
     'title',
     'label',
     'display_name',
     'displayName',
+    'source_label',
+    'sourceLabel',
     'code',
     'emote_name',
     'emote_code',
@@ -1220,6 +1224,36 @@ function normalizeFallbackId(raw: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+function isFallbackCollectibleName(name: string): boolean {
+  return /\s#[a-z0-9]{4}$/i.test(name.trim());
+}
+
+function deriveFallbackCollectibleName(
+  id: string,
+  imageUrl: string | null,
+  rarity: RarityTier,
+  itemCategory: ItemCategory,
+): string {
+  if (imageUrl) {
+    const pathname = imageUrl.replace(/^https?:\/\/[^/?#]+/i, '').split(/[?#]/)[0] ?? '';
+    const lastSeg = pathname.split('/').pop() ?? '';
+    const stem = lastSeg.replace(/\.[a-z0-9]+$/i, '').trim();
+    const lower = stem.toLowerCase();
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(stem);
+    const isHexHash = /^[0-9a-f]{16,}$/i.test(stem);
+    const isGeneric = /^(?:card|image|icon|thumbnail|emote|badge|placeholder|placeholderxp|default|asset)$/i.test(
+      lower,
+    );
+    if (stem.length >= 2 && stem.length <= 48 && !isUuid && !isHexHash && !isGeneric) {
+      return stem.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+  }
+  const rarityLabel = rarity.charAt(0).toUpperCase() + rarity.slice(1);
+  const catLabel = itemCategory.charAt(0).toUpperCase() + itemCategory.slice(1);
+  const suffix = id.replace(/[^a-z0-9]/gi, '').slice(-4).toLowerCase() || 'item';
+  return `${rarityLabel} ${catLabel} #${suffix.padStart(4, '0')}`;
+}
+
 /**
  * Parse `GET https://web.kick.com/api/v1/gamification/collectibles` into the full catalog
  * (both unlocked and locked collectibles with artwork URLs) plus owned inventory records.
@@ -1242,7 +1276,9 @@ export function parseCollectiblesInventoryPayload(
     const { item, inheritedRarity, inheritedUnlocked, inheritedCategory, inheritedId } = entry;
     const candidates = collectCandidateMetadata(item);
 
-    const name = readFirstStringFromCandidates(candidates, [
+    const explicitName = readFirstStringFromCandidates(candidates, [
+      'display_label',
+      'displayLabel',
       'name',
       'title',
       'label',
@@ -1280,11 +1316,11 @@ export function parseCollectiblesInventoryPayload(
         'name',
       ]) ??
       inheritedId ??
-      (name ? normalizeFallbackId(name) : null);
+      (explicitName ? normalizeFallbackId(explicitName) : null);
 
-    if (!id || !name || seenIds.has(id)) continue;
-    seenIds.add(id);
+    if (!id || seenIds.has(id)) continue;
 
+    const imageUrl = extractImageUrl(item);
     const { unlocked, unlockedAt } = resolveCollectibleUnlockState(candidates, inheritedUnlocked);
     const rarity = readRarityValue(candidates, inheritedRarity);
     const rawCat = readFirstStringFromCandidates(candidates, [
@@ -1295,7 +1331,22 @@ export function parseCollectiblesInventoryPayload(
       'reward_type',
     ]);
     const itemCategory = normalizeCollectibleCategory(rawCat, candidates, inheritedCategory);
-    const imageUrl = extractImageUrl(item);
+
+    // Require either an explicit name or real collectible signals (artwork / unlock / rarity / category)
+    if (
+      !explicitName &&
+      !imageUrl &&
+      !('owned' in item) &&
+      !('unlocked' in item) &&
+      !('rarity' in item) &&
+      !rawCat
+    ) {
+      continue;
+    }
+
+    seenIds.add(id);
+    const name =
+      explicitName ?? deriveFallbackCollectibleName(id, imageUrl, rarity, itemCategory);
     const description = readFirstStringFromCandidates(candidates, [
       'description',
       'subtitle',
@@ -1369,9 +1420,15 @@ export function mergeCollectiblesCatalog(
           ? inc.unlockedAt
           : prev.unlockedAt
         : prev.unlockedAt ?? inc.unlockedAt;
+    const mergedName =
+      inc.name && !isFallbackCollectibleName(inc.name)
+        ? inc.name
+        : prev.name && !isFallbackCollectibleName(prev.name)
+          ? prev.name
+          : inc.name || prev.name;
     byId.set(inc.id, {
       id: inc.id,
-      name: inc.name || prev.name,
+      name: mergedName,
       itemCategory: inc.itemCategory !== 'other' ? inc.itemCategory : prev.itemCategory,
       rarity: inc.rarity || prev.rarity,
       unlocked,
@@ -1488,6 +1545,8 @@ export function parseUserRewardsInventoryPayload(
         false);
 
     const explicitItemName = readFirstStringFromCandidates(candidates, [
+      'display_label',
+      'displayLabel',
       'name',
       'title',
       'label',
@@ -1547,6 +1606,8 @@ export function parseUserRewardsInventoryPayload(
       ]) ?? '';
     const caseName =
       readFirstStringFromCandidates(candidates, [
+        'source_label',
+        'sourceLabel',
         'case_name',
         'caseName',
         'challenge_name',
@@ -1583,6 +1644,9 @@ export function parseUserRewardsInventoryPayload(
           'unlocked_at',
           'collected_at',
           'acquired_at',
+          'won_at',
+          'earned_at',
+          'received_at',
           'created_at',
           'updated_at',
         ]),
@@ -1591,6 +1655,8 @@ export function parseUserRewardsInventoryPayload(
     const collectibleId = readFirstIdFromCandidates(candidates, [
       'collectible_id',
       'collectibleId',
+      'reward_id',
+      'rewardId',
       'emote_id',
       'emoteId',
       'badge_id',

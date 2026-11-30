@@ -718,7 +718,7 @@ function summarizeSanitizedJsonShape(data: unknown, depth = 0): string {
   if (Array.isArray(data)) {
     const firstObj = data.find((el) => asPlainObj(el) !== null);
     const sampleKeys = firstObj
-      ? Object.keys(firstObj as Record<string, unknown>).slice(0, 8).join(',')
+      ? Object.keys(firstObj as Record<string, unknown>).slice(0, 20).join(',')
       : '';
     return `arr(${data.length})${sampleKeys ? `[${sampleKeys}]` : ''}`;
   }
@@ -726,10 +726,10 @@ function summarizeSanitizedJsonShape(data: unknown, depth = 0): string {
   if (!obj) return typeof data;
   const keys = Object.keys(obj);
   if (depth >= 2) {
-    return `obj(${keys.slice(0, 8).join(',')})`;
+    return `obj(${keys.slice(0, 20).join(',')})`;
   }
   const summaryParts: string[] = [];
-  for (const k of keys.slice(0, 8)) {
+  for (const k of keys.slice(0, 20)) {
     const v = obj[k];
     if (Array.isArray(v) || asPlainObj(v)) {
       summaryParts.push(`${k}:${summarizeSanitizedJsonShape(v, depth + 1)}`);
@@ -937,8 +937,29 @@ export async function fetchKickAccountAndInventory(options: {
 
   const collectiblesOwnedCount = collectiblesCatalog.filter((c) => c.unlocked).length;
   const collectiblesTotalCount = collectiblesCatalog.length;
-  const collectibleRewardsList = Array.from(collectibleRewardsByKey.values());
   const userRewardsList = Array.from(userRewardsByKey.values());
+  const rewardLabelByCollectibleId = new Map<string, string>();
+  for (const rw of userRewardsList) {
+    if (rw.collectibleId && rw.itemName && !rewardLabelByCollectibleId.has(rw.collectibleId)) {
+      rewardLabelByCollectibleId.set(rw.collectibleId, rw.itemName);
+    }
+  }
+
+  // Upgrade catalog labels with matching rewards display_label if any didn't merge via catalog
+  if (rewardLabelByCollectibleId.size > 0 && collectiblesCatalog.length > 0) {
+    collectiblesCatalog = collectiblesCatalog.map((item) => {
+      const label = rewardLabelByCollectibleId.get(item.id);
+      if (label && label !== item.name && /\s#[a-z0-9]{4}$/i.test(item.name)) {
+        return { ...item, name: label };
+      }
+      return item;
+    });
+  }
+
+  // Only emit collectible backlog records for owned items not already represented in userRewardsList
+  const collectibleRewardsList = Array.from(collectibleRewardsByKey.values()).filter(
+    (rw) => !(rw.collectibleId && rewardLabelByCollectibleId.has(rw.collectibleId)),
+  );
 
   options.logDiagnostic?.(
     `account-sync userStatus=${userRes.status} challengesStatus=${challengesRes.status} ` +
@@ -949,8 +970,8 @@ export async function fetchKickAccountAndInventory(options: {
   );
 
   const inventoryRewards: RewardUnpackRecord[] = [
-    ...collectibleRewardsList,
     ...userRewardsList,
+    ...collectibleRewardsList,
     ...boxedRewards.rewards,
     ...challengesParsed.claimedRewards,
     ...claimedDropRewards,

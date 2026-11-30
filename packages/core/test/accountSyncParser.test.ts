@@ -471,7 +471,12 @@ describe('accountSyncParser', () => {
       itemCategory: 'xp',
       bonusWatchMinutes: 360,
     });
-    expect(v1Rewards.catalog).toHaveLength(0);
+    expect(v1Rewards.catalog).toHaveLength(1);
+    expect(v1Rewards.catalog[0]).toMatchObject({
+      id: 'rw-hist-1',
+      name: 'KEKWait',
+      itemCategory: 'emote',
+    });
 
     // 4) buildBacklogRewardsFromCatalog skips existing collectibleId / dedupeKey and creates missing unlocked entries
     const backlog = buildBacklogRewardsFromCatalog(
@@ -500,6 +505,89 @@ describe('accountSyncParser', () => {
       collectibleId: 'e-1',
       itemName: 'GOLDENCLAP',
       rarity: 'epic',
+    });
+  });
+
+  it('parses exact live Kick collectibles { card_url, id, owned, rarity, type } without name and rewardsV2 { display_label, source_label, reward_id, thumbnail_url }', () => {
+    const colParsed = parseCollectiblesInventoryPayload(
+      {
+        data: [
+          {
+            id: '019f1226-fd7e-7b25-89f6-09817fe9eb86',
+            type: 'emote',
+            rarity: 'epic',
+            owned: true,
+            card_url: 'https://ext.cdn.kick.com/chat/emotes/shields/golden_clap_card.png',
+          },
+          {
+            id: '019f9999-0000-7000-8000-abcdef12a4b9',
+            type: 'badge',
+            rarity: 'mythic',
+            owned: false,
+            card_url: 'https://ext.cdn.kick.com/badges/1fc8c577-5663-48f8-adc9-c62dc02c169d.png',
+          },
+        ],
+        message: 'OK',
+      },
+      NOW_ISO,
+    );
+
+    expect(colParsed.totalCount).toBe(2);
+    expect(colParsed.ownedCount).toBe(1);
+    expect(colParsed.catalog[0]).toMatchObject({
+      id: '019f1226-fd7e-7b25-89f6-09817fe9eb86',
+      name: 'golden clap card',
+      itemCategory: 'emote',
+      rarity: 'epic',
+      unlocked: true,
+      imageUrl: 'https://ext.cdn.kick.com/chat/emotes/shields/golden_clap_card.png',
+    });
+    expect(colParsed.catalog[1]).toMatchObject({
+      id: '019f9999-0000-7000-8000-abcdef12a4b9',
+      name: 'Mythic Badge #a4b9',
+      itemCategory: 'badge',
+      rarity: 'mythic',
+      unlocked: false,
+      imageUrl: 'https://ext.cdn.kick.com/badges/1fc8c577-5663-48f8-adc9-c62dc02c169d.png',
+    });
+
+    const rwParsed = parseUserRewardsInventoryPayload(
+      {
+        data: {
+          rewards: [
+            {
+              id: 'hist-1',
+              reward_id: '019f9999-0000-7000-8000-abcdef12a4b9',
+              display_label: 'KICKCROWN',
+              rarity: 'mythic',
+              source: 'watch_event',
+              source_label: 'Sunset Reward Case',
+              thumbnail_url: 'https://ext.cdn.kick.com/badges/1fc8c577-5663-48f8-adc9-c62dc02c169d.png',
+              type: 'badge',
+            },
+          ],
+        },
+        message: 'OK',
+      },
+      NOW_ISO,
+    );
+
+    expect(rwParsed.totalCount).toBe(1);
+    expect(rwParsed.rewards[0]).toMatchObject({
+      id: 'kick-reward:hist-1',
+      itemName: 'KICKCROWN',
+      caseName: 'Sunset Reward Case',
+      caseType: 'watch_event',
+      rarity: 'mythic',
+      itemCategory: 'badge',
+      collectibleId: '019f9999-0000-7000-8000-abcdef12a4b9',
+      imageUrl: 'https://ext.cdn.kick.com/badges/1fc8c577-5663-48f8-adc9-c62dc02c169d.png',
+    });
+
+    const merged = mergeCollectiblesCatalog(colParsed.catalog, rwParsed.catalog);
+    expect(merged.find((c) => c.id === '019f9999-0000-7000-8000-abcdef12a4b9')).toMatchObject({
+      name: 'KICKCROWN',
+      unlocked: true,
     });
   });
 });

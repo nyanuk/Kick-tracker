@@ -375,6 +375,8 @@ if (!gotSingleInstanceLock) {
         void runAccountSyncTick()
           .then(() => (result.snapshot.appState.keeperConfig.enabled ? runPollTick() : undefined))
           .catch(() => {});
+      } else if (action.type === 'SYNC_ACCOUNT_NOW' && result.ok) {
+        void syncCollectiblesCacheInBackground(result.snapshot.appState.collectiblesCatalog);
       } else if (action.type === 'CLAIM_READY_NOW' && result.ok) {
         const t = setTimeout(() => {
           void runAccountSyncTick().catch(() => {});
