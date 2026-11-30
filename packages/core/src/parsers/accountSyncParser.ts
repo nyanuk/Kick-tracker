@@ -1237,7 +1237,12 @@ export function inferCollectibleCatalogSource(
   if (url.includes('/cards/') || url.includes(STREAK_RECHARGE_IMAGE_FRAGMENT)) {
     return 'collectibles';
   }
-  if (url.includes('content.kick.com/public/rewards/thumbnails/') || url.includes('files.kick.com/emotes/')) {
+  if (
+    url.includes('content.kick.com/public/rewards/thumbnails/') ||
+    url.includes('files.kick.com/emotes/') ||
+    url.includes('/chat/badges/') ||
+    url.includes('/chat/emotes/')
+  ) {
     return 'drops';
   }
   return 'collectibles';
@@ -1439,9 +1444,13 @@ export function mergeCollectiblesCatalog(
     incoming.some((c) => c?.id && !c.id.startsWith('dom-'));
 
   const byId = new Map<string, CollectibleCatalogItem>();
+  const explicitCollectibleIds = new Set<string>();
   for (const item of existing) {
     if (!item || !item.id) continue;
     if (hasRealItems && item.id.startsWith('dom-')) continue;
+    if (item.catalogSource === 'collectibles') {
+      explicitCollectibleIds.add(item.id);
+    }
     const upgradedName = isFallbackCollectibleName(item.name)
       ? deriveFallbackCollectibleName(item.id, item.imageUrl, item.rarity, item.itemCategory)
       : item.name;
@@ -1455,6 +1464,9 @@ export function mergeCollectiblesCatalog(
   for (const inc of incoming) {
     if (!inc || !inc.id) continue;
     if (hasRealItems && inc.id.startsWith('dom-')) continue;
+    if (inc.catalogSource === 'collectibles') {
+      explicitCollectibleIds.add(inc.id);
+    }
     const prev = byId.get(inc.id);
     const incSource = inferCollectibleCatalogSource(inc);
     if (!prev) {
@@ -1483,9 +1495,14 @@ export function mergeCollectiblesCatalog(
         : prev.name && !isFallbackCollectibleName(prev.name)
           ? prev.name
           : inc.name || prev.name;
-    // Prefer official Daily Collectibles portrait artwork over Drops square thumbnails when both exist
+    // Prefer official Daily Collectibles portrait artwork over Drops square thumbnails when both exist,
+    // while allowing explicit incoming 'drops' to correct legacy items without an explicit 'collectibles' tag.
     const resolvedSource: CollectibleCatalogSource =
-      prevSource === 'collectibles' || incSource === 'collectibles' ? 'collectibles' : 'drops';
+      inc.catalogSource === 'drops' && !explicitCollectibleIds.has(inc.id)
+        ? 'drops'
+        : prevSource === 'collectibles' || incSource === 'collectibles'
+          ? 'collectibles'
+          : 'drops';
     const resolvedImageUrl =
       prevSource === 'collectibles' && incSource === 'drops' && prev.imageUrl
         ? prev.imageUrl

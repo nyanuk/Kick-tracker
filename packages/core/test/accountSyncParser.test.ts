@@ -4,6 +4,7 @@ import {
   extractClaimedDropRewards,
   formatWatchMinutes,
   formatWatchMinutesText,
+  inferCollectibleCatalogSource,
   mergeCollectiblesCatalog,
   parseChallengeClaimResponse,
   parseCollectiblesInventoryPayload,
@@ -654,5 +655,25 @@ describe('accountSyncParser', () => {
     );
     expect(cleaned.some((c) => c.id.startsWith('dom-'))).toBe(false);
     expect(cleaned[0]?.name).toBe('GoldenK');
+
+    // Non-card Drop badge on ext.cdn.kick.com/chat/badges/ is inferred as 'drops' and upgrades legacy items
+    const legacyDropBadge = {
+      id: '01a0c7c4-9368-7f16-a914-ee9a060a136e',
+      name: 'DEDsafio Nutria',
+      itemCategory: 'badge' as const,
+      rarity: 'legendary' as const,
+      unlocked: true,
+      unlockedAt: NOW_ISO,
+      imageUrl: 'https://ext.cdn.kick.com/chat/badges/DEDsafioNutria_01a0cbff-5134-75df-9dd4-8b073e36da21.png',
+    };
+    expect(inferCollectibleCatalogSource(legacyDropBadge)).toBe('drops');
+    const upgradedDrop = mergeCollectiblesCatalog(
+      [legacyDropBadge],
+      [{ ...legacyDropBadge, catalogSource: 'drops', sourceLabel: 'DEDsafio 4 Minecraft' }],
+    );
+    expect(upgradedDrop[0]).toMatchObject({
+      catalogSource: 'drops',
+      sourceLabel: 'DEDsafio 4 Minecraft',
+    });
   });
 });
