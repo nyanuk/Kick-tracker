@@ -141,6 +141,45 @@ describe('desktop fileStore', () => {
     expect(files).toContain('state.json');
   });
 
+  it('serves cached reads and skips writing state.json when nothing changed', async () => {
+    const dir = await makeTempDir();
+    const statePath = path.join(dir, 'state.json');
+    // Pretty-printed state on disk must still load on startup.
+    await fs.writeFile(
+      statePath,
+      JSON.stringify(createDefaultAppState('2026-11-28T10:00:00.000Z'), null, 2),
+      'utf8',
+    );
+
+    const store = createFileStore(dir);
+    const first = await store.loadAppState();
+    expect(first.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+
+    // Returned objects are clones: mutating them must not leak into the cache.
+    first.keeperConfig.priorityChannels.push('leaked');
+
+    // Overwrite the file externally; cached store must not re-read it.
+    await fs.writeFile(statePath, '{ garbage', 'utf8');
+    const second = await store.loadAppState();
+    expect(second.keeperConfig.priorityChannels).not.toContain('leaked');
+    expect(second).not.toBe(first);
+
+    // First real change writes compact JSON.
+    await store.updateAppState((prev) => ({
+      ...prev,
+      keeperConfig: { ...prev.keeperConfig, priorityChannels: ['xqc'] },
+    }));
+    const written = await fs.readFile(statePath, 'utf8');
+    expect(written).not.toContain('\n');
+    expect(JSON.parse(written).keeperConfig.priorityChannels).toEqual(['xqc']);
+
+    // A no-op update must not touch the file.
+    await fs.writeFile(statePath, 'sentinel', 'utf8');
+    const unchanged = await store.updateAppState((prev) => prev);
+    expect(unchanged.keeperConfig.priorityChannels).toEqual(['xqc']);
+    expect(await fs.readFile(statePath, 'utf8')).toBe('sentinel');
+  });
+
   it('continues processing subsequent updates if a mutator throws', async () => {
     const dir = await makeTempDir();
     const store = createFileStore(dir);

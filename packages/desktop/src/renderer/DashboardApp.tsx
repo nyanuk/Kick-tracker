@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useRef, useState } from 'react';
+import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { formatWatchMinutes } from '@kick-tracker/core';
 import type {
   DesktopConfig,
@@ -263,7 +263,20 @@ export function DashboardApp({
 
   selectTabRef.current = handleSelectTab;
 
-  if (!snapshot) {
+  // Memoized so UI-only state changes (toasts, menus, palette) don't recompute metrics.
+  // Declared before the early return below to keep hook order stable.
+  const effectiveNowMs = nowMsOverride ?? nowMs;
+  const memoAppState = snapshot?.appState ?? null;
+  const memoMetrics = useMemo(
+    () => (memoAppState ? deriveDashboardMetrics(memoAppState, effectiveNowMs) : null),
+    [memoAppState, effectiveNowMs],
+  );
+  const memoStatusPill = useMemo(
+    () => (snapshot ? deriveWorkerStatusPill(snapshot) : null),
+    [snapshot],
+  );
+
+  if (!snapshot || !memoMetrics || !memoStatusPill) {
     return (
       <div className="kd-shell" style={{ background: KICK_THEME.bg, color: KICK_THEME.colors.text }}>
         <div
@@ -283,9 +296,8 @@ export function DashboardApp({
   }
 
   const { appState, desktopConfig, status } = snapshot;
-  const effectiveNowMs = nowMsOverride ?? nowMs;
-  const metrics = deriveDashboardMetrics(appState, effectiveNowMs);
-  const statusPill = deriveWorkerStatusPill(snapshot);
+  const metrics = memoMetrics;
+  const statusPill = memoStatusPill;
   const pillStyle = getToneStyle(statusPill.tone);
   const memoryBadgeText =
     status.workerMemoryMb !== null && Number.isFinite(status.workerMemoryMb)

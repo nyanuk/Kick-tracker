@@ -40,11 +40,10 @@ function isEnoent(err: unknown): boolean {
   );
 }
 
-async function atomicWriteJson(targetPath: string, data: unknown): Promise<void> {
+async function atomicWriteText(targetPath: string, payload: string): Promise<void> {
   const dir = path.dirname(targetPath);
   await fs.mkdir(dir, { recursive: true });
   const tmpPath = `${targetPath}.tmp`;
-  const payload = JSON.stringify(data, null, 2);
   try {
     await fs.writeFile(tmpPath, payload, 'utf8');
     await fs.rename(tmpPath, targetPath);
@@ -68,7 +67,13 @@ export function createFileStore(dataDir: string): DesktopFileStore {
   const enqueueState = createSerialQueue();
   const enqueueConfig = createSerialQueue();
 
-  async function readAppState(): Promise<AppState> {
+  // In-memory caches so poll ticks don't re-read and re-parse JSON from disk.
+  // The cache owns its objects; callers always receive clones.
+  let cachedAppState: AppState | null = null;
+  let lastWrittenStateJson: string | null = null;
+  let cachedDesktopConfig: DesktopConfig | null = null;
+
+  async function readAppStateFromDisk(): Promise<AppState> {
     let raw: string;
     try {
       raw = await fs.readFile(statePath, 'utf8');
@@ -84,10 +89,19 @@ export function createFileStore(dataDir: string): DesktopFileStore {
       await backupCorruptFile(statePath);
       return createDefaultAppState();
     }
+    // Raw on-disk text (possibly pretty-printed) — the first real update rewrites it compactly.
+    lastWrittenStateJson = raw;
     return imported.state;
   }
 
-  async function readDesktopConfig(): Promise<DesktopConfig> {
+  async function getCachedAppState(): Promise<AppState> {
+    if (cachedAppState === null) {
+      cachedAppState = await readAppStateFromDisk();
+    }
+    return cachedAppState;
+  }
+
+  async function readDesktopConfigFromDisk(): Promise<DesktopConfig> {
     let raw: string;
     try {
       raw = await fs.readFile(configPath, 'utf8');
@@ -107,33 +121,46 @@ export function createFileStore(dataDir: string): DesktopFileStore {
     }
   }
 
+  async function getCachedDesktopConfig(): Promise<DesktopConfig> {
+    if (cachedDesktopConfig === null) {
+      cachedDesktopConfig = await readDesktopConfigFromDisk();
+    }
+    return cachedDesktopConfig;
+  }
+
   return {
     getDataDir(): string {
       return dataDir;
     },
 
     loadAppState(): Promise<AppState> {
-      return enqueueState(() => readAppState());
+      return enqueueState(async () => structuredClone(await getCachedAppState()));
     },
 
     updateAppState(mutator: (prev: AppState) => AppState): Promise<AppState> {
       return enqueueState(async () => {
-        const current = await readAppState();
+        const current = structuredClone(await getCachedAppState());
         const next = mutator(current);
-        await atomicWriteJson(statePath, next);
-        return next;
+        const payload = JSON.stringify(next);
+        if (payload !== lastWrittenStateJson) {
+          await atomicWriteText(statePath, payload);
+          lastWrittenStateJson = payload;
+        }
+        cachedAppState = next;
+        return structuredClone(next);
       });
     },
 
     loadDesktopConfig(): Promise<DesktopConfig> {
-      return enqueueConfig(() => readDesktopConfig());
+      return enqueueConfig(async () => structuredClone(await getCachedDesktopConfig()));
     },
 
     saveDesktopConfig(config: DesktopConfig): Promise<DesktopConfig> {
       return enqueueConfig(async () => {
         const normalized = normalizeDesktopConfig(config);
-        await atomicWriteJson(configPath, normalized);
-        return normalized;
+        await atomicWriteText(configPath, JSON.stringify(normalized, null, 2));
+        cachedDesktopConfig = normalized;
+        return structuredClone(normalized);
       });
     },
   };

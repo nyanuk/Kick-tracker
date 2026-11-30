@@ -338,6 +338,7 @@ export function buildKickWorkerWindowOptions(
     contextIsolation: true,
     nodeIntegration: false,
     sandbox: false,
+    spellcheck: false,
     preload: preloadPath,
   };
 

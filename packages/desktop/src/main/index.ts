@@ -141,9 +141,34 @@ if (!gotSingleInstanceLock) {
   void app.whenReady().then(async () => {
     const dataDir = app.getPath('userData');
     const workerLogPath = path.join(dataDir, 'worker-net.log');
+    // Keep worker-net.log bounded: above 512 KB, keep only the last ~64 KB.
+    const WORKER_LOG_MAX_BYTES = 512 * 1024;
+    const WORKER_LOG_KEEP_BYTES = 64 * 1024;
+    const workerLogReady = (async () => {
+      try {
+        const { size } = await fs.stat(workerLogPath);
+        if (size <= WORKER_LOG_MAX_BYTES) return;
+        const handle = await fs.open(workerLogPath, 'r');
+        let tail: string;
+        try {
+          const buf = Buffer.alloc(WORKER_LOG_KEEP_BYTES);
+          const { bytesRead } = await handle.read(buf, 0, WORKER_LOG_KEEP_BYTES, size - WORKER_LOG_KEEP_BYTES);
+          tail = buf.subarray(0, bytesRead).toString('utf8');
+        } finally {
+          await handle.close();
+        }
+        const firstNewline = tail.indexOf('\n');
+        if (firstNewline >= 0) tail = tail.slice(firstNewline + 1);
+        await fs.writeFile(workerLogPath, tail, 'utf8');
+      } catch {
+        // Missing or unreadable log: nothing to trim.
+      }
+    })();
     const appendWorkerLog = (line: string): void => {
       const entry = `[${new Date().toISOString()}] ${line}\n`;
-      void fs.appendFile(workerLogPath, entry, 'utf8').catch(() => {});
+      void workerLogReady
+        .then(() => fs.appendFile(workerLogPath, entry, 'utf8'))
+        .catch(() => {});
     };
     app.on('child-process-gone', (_e, details) => {
       appendWorkerLog(

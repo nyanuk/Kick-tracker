@@ -18,7 +18,7 @@ const AUTO_CLAIM_MIN_DELAY_MS = 15_000;
 const AUTO_CLAIM_MAX_DELAY_MS = 45_000;
 const ECO_QUALITY_RETRY_DELAY_MS = 1_500;
 const ECO_QUALITY_MAX_RETRIES = 2;
-const DOM_THROTTLE_MS = 300;
+const DOM_THROTTLE_MS = 1_500;
 const MAX_WALK_NODES = 3_000;
 const CHAT_STYLE_ELEMENT_ID = 'kick-tracker-chat-suppression';
 
@@ -1833,7 +1833,6 @@ function startKickPreload(): void {
         childList: true,
         subtree: true,
         characterData: true,
-        attributes: true,
       });
     }
   };
