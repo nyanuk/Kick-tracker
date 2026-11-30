@@ -605,83 +605,109 @@ export function DropsTab({
                   : 0;
               const isActive = entry.state === 'farming';
               return (
-                <div
+                <details
                   key={camp.id}
-                  className="kd-subcard"
-                  style={{
-                    borderColor: isActive ? 'rgba(83, 252, 24, 0.5)' : KICK_THEME.border,
-                    opacity: entry.state === 'excluded' ? 0.6 : 1,
-                  }}
+                  className={`kd-subcard kd-disclosure kd-queue-card${isActive ? ' is-active' : ''}`}
+                  open={isActive}
+                  style={{ opacity: entry.state === 'excluded' ? 0.6 : 1 }}
                 >
-                  <div className="kd-row" style={{ flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
-                    <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
-                      <span style={stepBadgeStyle(isActive)}>
-                        #{position}
+                  <summary className="kd-disclosure-summary kd-queue-summary">
+                    <div className="kd-queue-head">
+                      <div className="kd-queue-title">
+                        <span style={stepBadgeStyle(isActive)}>#{position}</span>
+                        <strong className="kd-queue-name">{camp.name}</strong>
+                        <span className={`kd-badge kd-mono ${stateLabel.pillClass}`}>{stateLabel.label}</span>
+                      </div>
+                      <div
+                        className="kd-queue-actions"
+                        onClick={(e) => {
+                          // Keep Pin/Skip clicks from toggling the <details>.
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }}
+                      >
+                        {renderActions(entry)}
+                      </div>
+                      <span className="kd-disclosure-chevron" aria-hidden="true">
+                        ▾
                       </span>
-                      <strong>{camp.name}</strong>
+                    </div>
+
+                    <div className="kd-queue-meta">
                       <span className="kd-badge">{camp.categoryName}</span>
-                      <span className={`kd-badge kd-mono ${stateLabel.pillClass}`}>{stateLabel.label}</span>
                       {entry.isShortWindow && (
                         <span className="kd-badge kd-mono kd-pill-urgent">Flash Window</span>
                       )}
                       <span className={`kd-badge kd-mono ${live.pillClass}`}>{live.label}</span>
                     </div>
-                    {renderActions(entry)}
-                  </div>
 
-                  <div className="kd-calc-grid" style={{ marginBottom: '8px' }}>
-                    <CalcCell
-                      label="Watch Needed"
-                      value={formatWatchMinutes(entry.neededWatchMinutes)}
-                      sub={
-                        entry.state === 'partial'
-                          ? `${formatWatchMinutes(entry.achievableWatchMinutes)} achievable • ${entry.achievableRewardsCount}/${entry.unclaimedRewardsCount} tiers`
-                          : `${entry.unclaimedRewardsCount} tier${entry.unclaimedRewardsCount === 1 ? '' : 's'} unclaimed`
-                      }
-                    />
-                    <CalcCell
-                      label="Window Left"
-                      value={
-                        entry.windowRemainingMinutes !== null
-                          ? `Ends in ${formatMinutesCompact(entry.windowRemainingMinutes)}`
-                          : 'No end date'
-                      }
-                      sub={
-                        entry.windowTotalMinutes !== null
-                          ? `${formatMinutesCompact(entry.windowTotalMinutes)} total window`
-                          : undefined
-                      }
-                    />
-                    <div style={CALC_CELL_STYLE}>
-                      <div className="kd-muted kd-label">Slack / Buffer</div>
-                      <div style={{ marginTop: '3px' }}>
-                        <span className={`kd-badge kd-mono ${slackPillClass(buffer)}`}>
-                          {formatSlackLabel(buffer)}
-                        </span>
-                      </div>
+                    <div className="kd-queue-stats kd-mono">
+                      <span>{`${formatWatchMinutes(entry.neededWatchMinutes)} needed`}</span>
+                      <span className="kd-queue-dot">·</span>
+                      <span>
+                        {entry.windowRemainingMinutes !== null
+                          ? `ends in ${formatMinutesCompact(entry.windowRemainingMinutes)}`
+                          : 'no end date'}
+                      </span>
+                      <span className="kd-queue-dot">·</span>
+                      <span className={`kd-badge kd-mono ${slackPillClass(buffer)}`}>
+                        {formatSlackLabel(buffer)}
+                      </span>
+                      <span className="kd-queue-progress-text">
+                        {formatWatchMinutes(camp.progressMinutes)} / {formatWatchMinutes(camp.maxRequiredMinutes)} ({pct}%)
+                      </span>
                     </div>
-                    <CalcCell
-                      label="Planned Window"
-                      value={
-                        entry.scheduledStartIso
-                          ? `${formatDateTimeCompact(entry.scheduledStartIso)} → ${formatDateTimeCompact(entry.scheduledFinishIso)}`
-                          : 'Not scheduled'
-                      }
-                      sub={entry.willCompleteAllInQueue ? 'Completes all tiers' : undefined}
-                    />
-                  </div>
+                    <div className="kd-bar-track">
+                      <div className="kd-bar-fill" style={{ width: `${pct}%`, background: KICK_THEME.accent }} />
+                    </div>
+                  </summary>
 
-                  <div className="kd-row kd-mono" style={{ fontSize: '11px', marginBottom: '4px' }}>
-                    <span>
-                      {formatWatchMinutes(camp.progressMinutes)} / {formatWatchMinutes(camp.maxRequiredMinutes)} ({pct}%)
-                    </span>
-                  </div>
-                  <div className="kd-bar-track" style={{ marginBottom: '8px' }}>
-                    <div className="kd-bar-fill" style={{ width: `${pct}%`, background: KICK_THEME.accent }} />
-                  </div>
+                  <div className="kd-disclosure-body kd-queue-body">
+                    <div className="kd-calc-grid" style={{ marginBottom: '8px' }}>
+                      <CalcCell
+                        label="Watch Needed"
+                        value={formatWatchMinutes(entry.neededWatchMinutes)}
+                        sub={
+                          entry.state === 'partial'
+                            ? `${formatWatchMinutes(entry.achievableWatchMinutes)} achievable • ${entry.achievableRewardsCount}/${entry.unclaimedRewardsCount} tiers`
+                            : `${entry.unclaimedRewardsCount} tier${entry.unclaimedRewardsCount === 1 ? '' : 's'} unclaimed`
+                        }
+                      />
+                      <CalcCell
+                        label="Window Left"
+                        value={
+                          entry.windowRemainingMinutes !== null
+                            ? `Ends in ${formatMinutesCompact(entry.windowRemainingMinutes)}`
+                            : 'No end date'
+                        }
+                        sub={
+                          entry.windowTotalMinutes !== null
+                            ? `${formatMinutesCompact(entry.windowTotalMinutes)} total window`
+                            : undefined
+                        }
+                      />
+                      <div style={CALC_CELL_STYLE}>
+                        <div className="kd-muted kd-label">Slack / Buffer</div>
+                        <div style={{ marginTop: '3px' }}>
+                          <span className={`kd-badge kd-mono ${slackPillClass(buffer)}`}>
+                            {formatSlackLabel(buffer)}
+                          </span>
+                        </div>
+                      </div>
+                      <CalcCell
+                        label="Planned Window"
+                        value={
+                          entry.scheduledStartIso
+                            ? `${formatDateTimeCompact(entry.scheduledStartIso)} → ${formatDateTimeCompact(entry.scheduledFinishIso)}`
+                            : 'Not scheduled'
+                        }
+                        sub={entry.willCompleteAllInQueue ? 'Completes all tiers' : undefined}
+                      />
+                    </div>
 
-                  <RewardTierPills calculations={entry.rewardCalculations} />
-                </div>
+                    <RewardTierPills calculations={entry.rewardCalculations} />
+                  </div>
+                </details>
               );
             })}
           </div>

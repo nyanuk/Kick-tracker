@@ -1503,6 +1503,113 @@
         color: #F9FAFB;
       }
 
+      /* Drops queue cards: collapsible, only the farming campaign open by default */
+      .kd-queue-card {
+        transition:
+          transform 180ms var(--kd-ease),
+          border-color 180ms ease,
+          box-shadow 180ms ease,
+          background-color 180ms ease;
+      }
+
+      .kd-queue-card.is-active {
+        border-color: rgba(83, 252, 24, 0.5);
+      }
+
+      .kd-queue-card:hover {
+        transform: translateY(-1px);
+        border-color: rgba(83, 252, 24, 0.32);
+        box-shadow:
+          inset 0 1px 0 rgba(255, 255, 255, 0.03),
+          0 0 0 1px rgba(83, 252, 24, 0.1),
+          0 8px 22px rgba(0, 0, 0, 0.35);
+      }
+
+      .kd-queue-card.is-active:hover {
+        border-color: rgba(83, 252, 24, 0.7);
+        box-shadow:
+          inset 0 1px 0 rgba(255, 255, 255, 0.03),
+          0 0 0 1px rgba(83, 252, 24, 0.18),
+          0 0 18px rgba(83, 252, 24, 0.12),
+          0 8px 22px rgba(0, 0, 0, 0.35);
+      }
+
+      .kd-queue-summary {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+        padding: 12px;
+      }
+
+      .kd-queue-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .kd-queue-title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+
+      .kd-queue-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+      }
+
+      .kd-queue-actions {
+        flex-shrink: 0;
+        cursor: default;
+      }
+
+      .kd-queue-meta,
+      .kd-queue-stats {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .kd-queue-stats {
+        font-size: 11px;
+        color: #9CA3AF;
+      }
+
+      .kd-queue-dot {
+        opacity: 0.5;
+      }
+
+      .kd-queue-progress-text {
+        margin-left: auto;
+        color: #F9FAFB;
+      }
+
+      .kd-queue-body {
+        padding: 12px;
+      }
+
+      .kd-queue-card .kd-badge {
+        transition:
+          transform 180ms var(--kd-ease),
+          border-color 180ms ease,
+          background-color 180ms ease,
+          filter 180ms ease;
+      }
+
+      .kd-queue-card .kd-badge:hover {
+        transform: translateY(-1px);
+        filter: brightness(1.18);
+        border-color: rgba(255, 255, 255, 0.22);
+      }
+
       /* Respect OS "reduce motion" */
       @media (prefers-reduced-motion: reduce) {
         *,
@@ -1521,7 +1628,9 @@
         }
 
         .kd-btn-primary:not(:disabled):hover,
-        .kd-collectible-card:hover {
+        .kd-collectible-card:hover,
+        .kd-queue-card:hover,
+        .kd-queue-card .kd-badge:hover {
           transform: none;
         }
       }
