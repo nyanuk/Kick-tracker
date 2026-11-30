@@ -350,3 +350,128 @@ describe('parseDropCampaignsAndProgress & selectNextDropCampaign', () => {
     expect(planLiveTop.waitingForLive).toHaveLength(0);
   });
 });
+
+describe('planDropSchedule multi-drop priority & category exclusions', () => {
+  const buildCampaigns = () =>
+    parseDropCampaignsAndProgress(
+      {
+        data: [
+          {
+            id: 'camp-flash',
+            name: 'Flash Drop',
+            starts_at: '2026-11-29T14:00:00Z',
+            ends_at: '2026-11-29T18:00:00Z',
+            category: { name: 'Counter-Strike 2', slug: 'counter-strike-2' },
+            rewards: [{ id: 'f1', name: 'Flash Badge', required_units: 120 }],
+          },
+          {
+            id: 'camp-long',
+            name: 'Long Event',
+            starts_at: '2026-11-20T00:00:00Z',
+            ends_at: '2026-12-25T00:00:00Z',
+            category: { name: 'GTA V', slug: 'grand-theft-auto-v' },
+            rewards: [{ id: 'l1', name: 'Long Badge', required_units: 600 }],
+          },
+          {
+            id: 'camp-mid',
+            name: 'Mid Event',
+            starts_at: '2026-11-20T00:00:00Z',
+            ends_at: '2026-12-20T00:00:00Z',
+            category: { name: 'Valorant', slug: 'valorant' },
+            rewards: [{ id: 'm1', name: 'Valo Card', required_units: 300 }],
+          },
+          {
+            id: 'camp-rust',
+            name: 'Rust Event',
+            starts_at: '2026-11-20T00:00:00Z',
+            ends_at: '2026-12-22T00:00:00Z',
+            category: { name: 'Rust', slug: 'rust' },
+            rewards: [{ id: 'r1', name: 'Rust Box', required_units: 60 }],
+          },
+        ],
+      },
+      null,
+      NOW_MS,
+    );
+
+  const queueIds = (plan: ReturnType<typeof planDropSchedule>) =>
+    plan.entries
+      .filter((e) => e.queueOrder !== null)
+      .sort((a, b) => (a.queueOrder ?? 0) - (b.queueOrder ?? 0))
+      .map((e) => e.campaign.id);
+
+  it('places priority campaigns after the pinned one, in the exact priority-list order', () => {
+    const campaigns = buildCampaigns();
+
+    const baseline = planDropSchedule(campaigns, {}, NOW_MS);
+    expect(queueIds(baseline)).toEqual(['camp-flash', 'camp-rust', 'camp-mid', 'camp-long']);
+
+    const prioritized = planDropSchedule(
+      campaigns,
+      { dropsPriorityCampaignIds: ['camp-long', 'unknown-id', 'camp-mid'] },
+      NOW_MS,
+    );
+    expect(queueIds(prioritized)).toEqual(['camp-long', 'camp-mid', 'camp-rust', 'camp-flash']);
+    expect(prioritized.activeTarget?.id).toBe('camp-long');
+
+    const pinnedAndPrioritized = planDropSchedule(
+      campaigns,
+      {
+        dropsPinnedCampaignId: 'camp-rust',
+        dropsPriorityCampaignIds: ['camp-mid', 'camp-rust', 'camp-long'],
+      },
+      NOW_MS,
+    );
+    expect(queueIds(pinnedAndPrioritized)).toEqual([
+      'camp-rust',
+      'camp-mid',
+      'camp-long',
+      'camp-flash',
+    ]);
+  });
+
+  it('ignores excluded campaigns in the priority list', () => {
+    const plan = planDropSchedule(
+      buildCampaigns(),
+      {
+        dropsPriorityCampaignIds: ['camp-long', 'camp-mid'],
+        dropsExcludedCampaignIds: ['camp-long'],
+      },
+      NOW_MS,
+    );
+    expect(queueIds(plan)).toEqual(['camp-mid', 'camp-rust', 'camp-flash']);
+    expect(plan.entries.find((e) => e.campaign.id === 'camp-long')?.state).toBe('excluded');
+  });
+
+  it('excludes campaigns whose game matches dropsExcludedCategories (slug or name, case-insensitive)', () => {
+    const campaigns = buildCampaigns();
+
+    const bySlug = planDropSchedule(
+      campaigns,
+      { dropsExcludedCategories: ['COUNTER-STRIKE-2'] },
+      NOW_MS,
+    );
+    const flash = bySlug.entries.find((e) => e.campaign.id === 'camp-flash')!;
+    expect(flash.state).toBe('excluded');
+    expect(flash.queueOrder).toBeNull();
+    expect(bySlug.activeTarget?.id).toBe('camp-rust');
+    expect(queueIds(bySlug)).toEqual(['camp-rust', 'camp-mid', 'camp-long']);
+
+    const byName = planDropSchedule(
+      campaigns,
+      {
+        dropsExcludedCategories: ['  valorant ', 'Grand Theft Auto V'],
+        dropsPriorityCampaignIds: ['camp-mid'],
+      },
+      NOW_MS,
+    );
+    expect(byName.entries.find((e) => e.campaign.id === 'camp-mid')?.state).toBe('excluded');
+    expect(byName.entries.find((e) => e.campaign.id === 'camp-long')?.state).toBe('excluded');
+    expect(queueIds(byName)).toEqual(['camp-flash', 'camp-rust']);
+
+    expect(
+      selectNextDropCampaign(campaigns, { dropsExcludedCategories: ['Counter-Strike 2', 'rust'] }, NOW_MS)
+        ?.id,
+    ).toBe('camp-mid');
+  });
+});

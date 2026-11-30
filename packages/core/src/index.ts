@@ -113,6 +113,8 @@ export {
   findLiveEligibleChannelsForDrop,
   planDropSchedule,
   selectNextDropCampaign,
+  dropCategoryKey,
+  isDropCampaignCategoryExcluded,
   type DropRewardCalculation,
   type DropScheduleEntryState,
   type DropCampaignScheduleEntry,

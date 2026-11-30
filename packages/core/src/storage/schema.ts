@@ -187,6 +187,8 @@ export interface KeeperConfig {
   autoDropsEnabled: boolean;
   dropsPinnedCampaignId: string | null;
   dropsExcludedCampaignIds: string[];
+  dropsPriorityCampaignIds: string[];
+  dropsExcludedCategories: string[];
   hopOnCategoryMismatch: boolean;
   hopOnStreamRefresh: boolean;
   ecoMode160p: boolean;
@@ -310,6 +312,8 @@ export function createDefaultAppState(nowIso?: string): AppState {
       autoDropsEnabled: false,
       dropsPinnedCampaignId: null,
       dropsExcludedCampaignIds: [],
+      dropsPriorityCampaignIds: [],
+      dropsExcludedCategories: [],
       hopOnCategoryMismatch: true,
       hopOnStreamRefresh: true,
       ecoMode160p: true,

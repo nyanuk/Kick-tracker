@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import {
+  dropCategoryKey,
   formatWatchMinutes,
+  isDropCampaignCategoryExcluded,
   type AppState,
   type DropCampaignScheduleEntry,
   type DropRewardCalculation,
@@ -65,6 +67,10 @@ function stepBadgeStyle(active: boolean) {
 }
 const FLASH_WINDOW_MINUTES = 24 * 60;
 const TIGHT_BUFFER_MINUTES = 12 * 60;
+const COMPACT_BTN_STYLE = { padding: '4px 8px', fontSize: '11px' } as const;
+const ARROW_BTN_STYLE = { padding: '4px 7px', fontSize: '11px', lineHeight: 1 } as const;
+
+type QueueFilter = 'all' | 'active' | 'skipped';
 
 export interface DropQueueStateLabel {
   label: string;
@@ -224,6 +230,7 @@ export function DropsTab({
 }: DropsTabProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [queueFilter, setQueueFilter] = useState<QueueFilter>('all');
 
   const calcs = deriveWatchTimeRewardCalculations(state, status, nowMs);
   const plan = calcs.dropPlan;
@@ -244,6 +251,20 @@ export function DropsTab({
   );
   const completedEntries = plan.entries.filter((e) => e.state === 'completed');
   const scheduledEntries = queueEntries.filter((e) => e.queueOrder !== null);
+  const skippedQueueCount = queueEntries.filter((e) => e.state === 'excluded').length;
+  const visibleQueueEntries =
+    queueFilter === 'active'
+      ? queueEntries.filter((e) => e.state !== 'excluded')
+      : queueFilter === 'skipped'
+        ? queueEntries.filter((e) => e.state === 'excluded')
+        : queueEntries;
+
+  // Priority list, pruned to campaigns we still know about so badge numbers stay contiguous.
+  const knownCampaignIds = new Set(plan.entries.map((e) => e.campaign.id));
+  const priorityIds = Array.from(new Set(config.dropsPriorityCampaignIds ?? [])).filter((id) =>
+    knownCampaignIds.has(id),
+  );
+  const excludedCategories = config.dropsExcludedCategories ?? [];
 
   const targetEntry =
     plan.activeTarget !== null
@@ -338,17 +359,124 @@ export function DropsTab({
     });
   };
 
+  // ↑: add to the end of the priority list, or move one step up.
+  const movePriorityUp = (campaignId: string): void => {
+    const idx = priorityIds.indexOf(campaignId);
+    if (idx === 0) return;
+    const next = [...priorityIds];
+    if (idx < 0) {
+      next.push(campaignId);
+    } else {
+      [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+    }
+    void persist({ dropsPriorityCampaignIds: next });
+  };
+
+  // ↓: move one step down, or drop off the list when already last.
+  const movePriorityDown = (campaignId: string): void => {
+    const idx = priorityIds.indexOf(campaignId);
+    if (idx < 0) return;
+    const next = [...priorityIds];
+    if (idx === next.length - 1) {
+      next.splice(idx, 1);
+    } else {
+      [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+    }
+    void persist({ dropsPriorityCampaignIds: next });
+  };
+
+  const toggleSkipGame = (entry: DropCampaignScheduleEntry): void => {
+    const camp = entry.campaign;
+    const campKeys = new Set(
+      [dropCategoryKey(camp.categorySlug), dropCategoryKey(camp.categoryName)].filter(Boolean),
+    );
+    if (campKeys.size === 0) return;
+    if (isDropCampaignCategoryExcluded(camp, excludedCategories)) {
+      void persist({
+        dropsExcludedCategories: excludedCategories.filter((c) => !campKeys.has(dropCategoryKey(c))),
+      });
+      return;
+    }
+    const pinnedEntry = config.dropsPinnedCampaignId
+      ? plan.entries.find((e) => e.campaign.id === config.dropsPinnedCampaignId)
+      : undefined;
+    const pinnedInGame =
+      pinnedEntry !== undefined &&
+      [dropCategoryKey(pinnedEntry.campaign.categorySlug), dropCategoryKey(pinnedEntry.campaign.categoryName)]
+        .some((k) => k !== '' && campKeys.has(k));
+    void persist({
+      dropsExcludedCategories: [...excludedCategories, camp.categorySlug || camp.categoryName],
+      ...(pinnedInGame ? { dropsPinnedCampaignId: null } : {}),
+    });
+  };
+
+  const removeExcludedCategory = (category: string): void => {
+    const key = dropCategoryKey(category);
+    void persist({
+      dropsExcludedCategories: excludedCategories.filter((c) => dropCategoryKey(c) !== key),
+    });
+  };
+
+  // Friendly label for an excluded category: the matching campaign's display name when known.
+  const describeExcludedCategory = (category: string): string => {
+    const key = dropCategoryKey(category);
+    const match = plan.entries.find(
+      (e) =>
+        dropCategoryKey(e.campaign.categorySlug) === key ||
+        dropCategoryKey(e.campaign.categoryName) === key,
+    );
+    return match?.campaign.categoryName || category;
+  };
+
   const renderActions = (entry: DropCampaignScheduleEntry) => {
     const id = entry.campaign.id;
     const isPinned = config.dropsPinnedCampaignId === id;
     const isExcluded = (config.dropsExcludedCampaignIds ?? []).includes(id);
+    const isGameExcluded = isDropCampaignCategoryExcluded(entry.campaign, excludedCategories);
+    const hasGame = Boolean(entry.campaign.categorySlug || entry.campaign.categoryName);
+    const gameLabel = entry.campaign.categoryName || entry.campaign.categorySlug;
+    const priorityIdx = priorityIds.indexOf(id);
+    const inPriority = priorityIdx >= 0;
+    const isLastPriority = inPriority && priorityIdx === priorityIds.length - 1;
     return (
-      <div className="kd-row" style={{ gap: '6px' }}>
+      <div className="kd-row kd-drop-actions">
+        {inPriority && (
+          <span
+            className="kd-badge kd-mono kd-prio-badge"
+            title="Farmed in this order right after the pinned drop"
+          >
+            {`Priority #${priorityIdx + 1}`}
+          </span>
+        )}
+        <div className="kd-prio-arrows" role="group" aria-label="Priority order">
+          <button
+            type="button"
+            className="kd-btn"
+            style={ARROW_BTN_STYLE}
+            disabled={busy || priorityIdx === 0}
+            title={inPriority ? 'Move up in priority' : 'Add to priority list'}
+            aria-label={inPriority ? 'Move up in priority' : 'Add to priority list'}
+            onClick={() => movePriorityUp(id)}
+          >
+            ↑
+          </button>
+          <button
+            type="button"
+            className="kd-btn"
+            style={ARROW_BTN_STYLE}
+            disabled={busy || !inPriority}
+            title={isLastPriority ? 'Remove from priority list' : 'Move down in priority'}
+            aria-label={isLastPriority ? 'Remove from priority list' : 'Move down in priority'}
+            onClick={() => movePriorityDown(id)}
+          >
+            ↓
+          </button>
+        </div>
         <button
           type="button"
           className={isPinned ? 'kd-btn kd-btn-primary' : 'kd-btn'}
-          style={{ padding: '4px 8px', fontSize: '11px' }}
-          disabled={busy || isExcluded || entry.campaign.status === 'upcoming'}
+          style={COMPACT_BTN_STYLE}
+          disabled={busy || isExcluded || isGameExcluded || entry.campaign.status === 'upcoming'}
           onClick={() => togglePin(id)}
         >
           {isPinned ? 'Pinned' : 'Pin'}
@@ -356,11 +484,25 @@ export function DropsTab({
         <button
           type="button"
           className="kd-btn"
-          style={{ padding: '4px 8px', fontSize: '11px' }}
+          style={COMPACT_BTN_STYLE}
           disabled={busy}
           onClick={() => toggleSkip(id)}
         >
           {isExcluded ? 'Include' : 'Skip'}
+        </button>
+        <button
+          type="button"
+          className={isGameExcluded ? 'kd-btn kd-game-btn is-excluded' : 'kd-btn kd-game-btn'}
+          style={COMPACT_BTN_STYLE}
+          disabled={busy || !hasGame}
+          title={
+            isGameExcluded
+              ? `Include every ${gameLabel} drop again`
+              : `Skip every ${gameLabel} drop`
+          }
+          onClick={() => toggleSkipGame(entry)}
+        >
+          {isGameExcluded ? 'Include Game' : 'Skip Game'}
         </button>
       </div>
     );
@@ -586,14 +728,75 @@ export function DropsTab({
           <span className="kd-badge kd-mono">{queueEntries.length} in queue</span>
         </div>
 
+        {queueEntries.length > 0 && (
+          <div className="kd-queue-toolbar">
+            <div className="kd-filter-bar" role="tablist" aria-label="Queue filter">
+              {(
+                [
+                  ['all', 'All'],
+                  ['active', 'Active'],
+                  ['skipped', `Skipped (${skippedQueueCount})`],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={queueFilter === value}
+                  className={`kd-filter-btn${queueFilter === value ? ' is-active' : ''}`}
+                  onClick={() => setQueueFilter(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {priorityIds.length > 0 && (
+              <span className="kd-muted kd-mono" style={{ fontSize: '11px' }}>
+                {`${priorityIds.length} prioritized`}
+              </span>
+            )}
+          </div>
+        )}
+
+        {excludedCategories.length > 0 && (
+          <div className="kd-excluded-games">
+            <span className="kd-muted kd-label">Excluded Games</span>
+            {excludedCategories.map((category) => {
+              const label = describeExcludedCategory(category);
+              return (
+                <button
+                  key={category}
+                  type="button"
+                  className="kd-game-pill"
+                  disabled={busy}
+                  title={`Include ${label} drops again`}
+                  aria-label={`Include ${label} drops again`}
+                  onClick={() => removeExcludedCategory(category)}
+                >
+                  <span>{label}</span>
+                  <span className="kd-game-pill-x" aria-hidden="true">
+                    ×
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {queueEntries.length === 0 ? (
           <div className="kd-empty">
             No active Drop campaigns right now. Click <strong>Scan Drops Now</strong> (sign in to
             include your personal progress).
           </div>
+        ) : visibleQueueEntries.length === 0 ? (
+          <div className="kd-empty">
+            {queueFilter === 'skipped'
+              ? 'No skipped campaigns.'
+              : 'Every active campaign is skipped.'}
+          </div>
         ) : (
           <div className="kd-stack" style={{ gap: '8px' }}>
-            {queueEntries.map((entry, idx) => {
+            {visibleQueueEntries.map((entry, idx) => {
               const position = entry.queueOrder ?? idx + 1;
               const camp = entry.campaign;
               const stateLabel = describeDropQueueState(entry, position);

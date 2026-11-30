@@ -1570,6 +1570,126 @@
         cursor: default;
       }
 
+      /* Drops: per-campaign action bar (priority arrows, pin, skip, skip game) */
+      .kd-drop-actions {
+        gap: 6px;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+      }
+
+      .kd-prio-arrows {
+        display: inline-flex;
+        gap: 2px;
+      }
+
+      .kd-prio-badge {
+        color: #C4B5FD;
+        border-color: rgba(167, 139, 250, 0.4);
+        background: rgba(167, 139, 250, 0.12);
+        font-size: 10px;
+        padding: 2px 7px;
+      }
+
+      .kd-game-btn.is-excluded {
+        color: #FB923C;
+        border-color: rgba(249, 115, 22, 0.45);
+      }
+
+      /* Drops: queue filter bar + excluded games strip */
+      .kd-queue-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-bottom: 10px;
+      }
+
+      .kd-filter-bar {
+        display: inline-flex;
+        gap: 2px;
+        padding: 3px;
+        border-radius: 10px;
+        border: 1px solid #24292E;
+        background: #0B0E0F;
+      }
+
+      .kd-filter-btn {
+        appearance: none;
+        border: 1px solid transparent;
+        background: transparent;
+        color: #9CA3AF;
+        border-radius: 7px;
+        padding: 4px 11px;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+        transition:
+          color 150ms ease,
+          background-color 150ms ease,
+          border-color 150ms ease;
+      }
+
+      .kd-filter-btn:hover {
+        color: #F9FAFB;
+      }
+
+      .kd-filter-btn.is-active {
+        color: #53FC18;
+        background: rgba(83, 252, 24, 0.12);
+        border-color: rgba(83, 252, 24, 0.4);
+      }
+
+      .kd-excluded-games {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-bottom: 10px;
+      }
+
+      .kd-game-pill {
+        appearance: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 6px 3px 10px;
+        border-radius: 999px;
+        border: 1px solid rgba(249, 115, 22, 0.45);
+        background: rgba(249, 115, 22, 0.12);
+        color: #FB923C;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+        transition:
+          border-color 150ms ease,
+          background-color 150ms ease;
+      }
+
+      .kd-game-pill:hover:not(:disabled) {
+        border-color: rgba(249, 115, 22, 0.75);
+        background: rgba(249, 115, 22, 0.2);
+      }
+
+      .kd-game-pill:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+
+      .kd-game-pill-x {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 16px;
+        height: 16px;
+        border-radius: 999px;
+        background: rgba(249, 115, 22, 0.2);
+        font-size: 12px;
+        line-height: 1;
+      }
+
       .kd-queue-meta,
       .kd-queue-stats {
         display: flex;

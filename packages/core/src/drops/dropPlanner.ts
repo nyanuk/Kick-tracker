@@ -546,6 +546,30 @@ function resolveRewardRemaining(campaign: DropCampaignProgress, reward: DropRewa
 }
 
 /**
+ * Normalized key used to match a campaign's game/category against
+ * `dropsExcludedCategories` (e.g. `'Counter-Strike 2'` -> `'counter-strike-2'`).
+ */
+export function dropCategoryKey(raw: string | null | undefined): string {
+  return raw ? normalizeCategorySlug(raw) : '';
+}
+
+/**
+ * Whether a campaign's game/category is in `dropsExcludedCategories`
+ * (case-insensitive, matched against both `categorySlug` and `categoryName`).
+ */
+export function isDropCampaignCategoryExcluded(
+  campaign: Pick<DropCampaignProgress, 'categorySlug' | 'categoryName'>,
+  excludedCategories: readonly string[] | null | undefined,
+): boolean {
+  if (!excludedCategories || excludedCategories.length === 0) return false;
+  const keys = new Set(excludedCategories.map(dropCategoryKey).filter(Boolean));
+  if (keys.size === 0) return false;
+  const slugKey = dropCategoryKey(campaign.categorySlug);
+  const nameKey = dropCategoryKey(campaign.categoryName);
+  return (slugKey !== '' && keys.has(slugKey)) || (nameKey !== '' && keys.has(nameKey));
+}
+
+/**
  * Build a complete optimal EDF + Moore-Hodgson schedule across active & upcoming
  * Kick Drop campaigns, including watch-time calculations, slack, live-channel
  * availability, and badge/emote breakdowns.
@@ -557,6 +581,8 @@ export function planDropSchedule(
       KeeperConfig,
       | 'dropsExcludedCampaignIds'
       | 'dropsPinnedCampaignId'
+      | 'dropsPriorityCampaignIds'
+      | 'dropsExcludedCategories'
       | 'priorityChannels'
       | 'prefer247InCategory'
       | 'categoryMatchKeywords'
@@ -569,6 +595,12 @@ export function planDropSchedule(
   const excludedIds = new Set(
     (config.dropsExcludedCampaignIds ?? []).map((id) => id.trim()).filter(Boolean),
   );
+  const excludedCategories = config.dropsExcludedCategories ?? [];
+  const priorityIds: string[] = [];
+  for (const raw of config.dropsPriorityCampaignIds ?? []) {
+    const id = typeof raw === 'string' ? raw.trim() : '';
+    if (id && !priorityIds.includes(id)) priorityIds.push(id);
+  }
   const pinnedId = config.dropsPinnedCampaignId?.trim() || null;
   const hasLiveMap = liveMap !== undefined;
   const hasLiveMapEntries = liveMap !== undefined && Object.keys(liveMap).length > 0;
@@ -600,7 +632,7 @@ export function planDropSchedule(
     const unclaimedRewards = camp.rewards.filter((r) => !r.claimed);
     const unclaimedRewardsCount = unclaimedRewards.length;
 
-    if (excludedIds.has(camp.id)) {
+    if (excludedIds.has(camp.id) || isDropCampaignCategoryExcluded(camp, excludedCategories)) {
       excludedEntries.push({
         campaign: camp,
         state: 'excluded',
@@ -785,10 +817,19 @@ export function planDropSchedule(
     : null;
   const unpinned = activeAchievableEntries.filter((e) => e !== pinnedEntry);
 
+  // User priority list: placed right after the pinned entry, in list order.
+  const priorityEntries: DropCampaignScheduleEntry[] = [];
+  for (const id of priorityIds) {
+    const entry = unpinned.find((e) => e.campaign.id === id);
+    if (entry) priorityEntries.push(entry);
+  }
+  const prioritySet = new Set(priorityEntries);
+
   const tightOrMedium: DropCampaignScheduleEntry[] = [];
   const farOrUnlimited: DropCampaignScheduleEntry[] = [];
 
   for (const entry of unpinned) {
+    if (prioritySet.has(entry)) continue;
     const endsAtMs = parseFiniteMsOrNull(entry.campaign.endsAt);
     const isTight =
       endsAtMs !== null &&
@@ -819,7 +860,9 @@ export function planDropSchedule(
   const acceptedTight: DropCampaignScheduleEntry[] = [];
   const deferredOverflow: DropCampaignScheduleEntry[] = [];
   let mooreCursorMs =
-    nowMs + (pinnedEntry ? pinnedEntry.achievableWatchMinutes * MS_PER_MINUTE : 0);
+    nowMs +
+    (pinnedEntry ? pinnedEntry.achievableWatchMinutes * MS_PER_MINUTE : 0) +
+    priorityEntries.reduce((sum, e) => sum + e.achievableWatchMinutes * MS_PER_MINUTE, 0);
 
   for (const entry of tightOrMedium) {
     acceptedTight.push(entry);
@@ -850,6 +893,7 @@ export function planDropSchedule(
 
   const queue: DropCampaignScheduleEntry[] = [
     ...(pinnedEntry ? [pinnedEntry] : []),
+    ...priorityEntries,
     ...acceptedTight,
     ...farOrUnlimited,
     ...deferredOverflow,
@@ -995,6 +1039,8 @@ export function selectNextDropCampaign(
       KeeperConfig,
       | 'dropsExcludedCampaignIds'
       | 'dropsPinnedCampaignId'
+      | 'dropsPriorityCampaignIds'
+      | 'dropsExcludedCategories'
       | 'priorityChannels'
       | 'prefer247InCategory'
       | 'categoryMatchKeywords'

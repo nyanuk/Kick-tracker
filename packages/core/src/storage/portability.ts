@@ -208,6 +208,8 @@ function isKeeperConfig(value: unknown): value is KeeperConfig {
     (value.autoDropsEnabled === undefined || isBoolean(value.autoDropsEnabled)) &&
     (value.dropsPinnedCampaignId === undefined || isNullableString(value.dropsPinnedCampaignId)) &&
     (value.dropsExcludedCampaignIds === undefined || isStringArray(value.dropsExcludedCampaignIds)) &&
+    (value.dropsPriorityCampaignIds === undefined || isStringArray(value.dropsPriorityCampaignIds)) &&
+    (value.dropsExcludedCategories === undefined || isStringArray(value.dropsExcludedCategories)) &&
     (value.hopOnCategoryMismatch === undefined || isBoolean(value.hopOnCategoryMismatch)) &&
     (value.hopOnStreamRefresh === undefined || isBoolean(value.hopOnStreamRefresh)) &&
     isBoolean(value.ecoMode160p) &&
@@ -314,6 +316,12 @@ function sanitizeForExport(state: AppState): AppState {
       dropsPinnedCampaignId: kc.dropsPinnedCampaignId ?? null,
       dropsExcludedCampaignIds: Array.isArray(kc.dropsExcludedCampaignIds)
         ? [...kc.dropsExcludedCampaignIds]
+        : [],
+      dropsPriorityCampaignIds: Array.isArray(kc.dropsPriorityCampaignIds)
+        ? [...kc.dropsPriorityCampaignIds]
+        : [],
+      dropsExcludedCategories: Array.isArray(kc.dropsExcludedCategories)
+        ? [...kc.dropsExcludedCategories]
         : [],
       hopOnCategoryMismatch: kc.hopOnCategoryMismatch ?? true,
       hopOnStreamRefresh: kc.hopOnStreamRefresh ?? true,

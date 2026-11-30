@@ -19,6 +19,7 @@ import {
   exportRewardsToCsv,
   exportStateToJson,
   findLiveEligibleChannelsForDrop,
+  isDropCampaignCategoryExcluded,
   refreshDropCampaignStatuses,
   type CollectibleCatalogItem,
 } from '@kick-tracker/core';
@@ -523,7 +524,9 @@ if (!gotSingleInstanceLock) {
           action.patch.categoryMatchKeywords !== undefined ||
           action.patch.autoDropsEnabled !== undefined ||
           action.patch.dropsPinnedCampaignId !== undefined ||
-          action.patch.dropsExcludedCampaignIds !== undefined)
+          action.patch.dropsExcludedCampaignIds !== undefined ||
+          action.patch.dropsPriorityCampaignIds !== undefined ||
+          action.patch.dropsExcludedCategories !== undefined)
       ) {
         void runPollTick().catch(() => {});
       }
@@ -627,6 +630,9 @@ if (!gotSingleInstanceLock) {
       const targetDrops = state.keeperConfig.autoDropsEnabled
         ? refreshedDrops.filter((c) => {
             if (excluded.has(c.id)) return false;
+            if (isDropCampaignCategoryExcluded(c, state.keeperConfig.dropsExcludedCategories)) {
+              return false;
+            }
             if (c.status === 'active') return c.remainingMinutes > 0;
             if (c.status === 'upcoming' && c.startsAt) {
               const startMs = Date.parse(c.startsAt);
