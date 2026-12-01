@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { AppState, DropCampaignProgress } from '@kick-tracker/core';
-import type { ActiveSessionTelemetry, DesktopRuntimeStatus } from '../../shared/ipc.js';
+import type {
+  ActiveSessionTelemetry,
+  DesktopRuntimeStatus,
+  DesktopUpdateCheckResult,
+} from '../../shared/ipc.js';
 import { formatDateTimeCompact, formatMinutesCompact } from '../desktopView.js';
 
 export interface ActiveSessionOverlayProps {
@@ -12,6 +16,11 @@ export interface ActiveSessionOverlayProps {
   onShowDashboard: () => void;
   onPreviewKickWindow: () => void;
   onStopPlayer: () => void;
+  /** Pending app update to remind about (null/undefined hides the banner). */
+  availableUpdate?: DesktopUpdateCheckResult | null;
+  installingUpdate?: boolean;
+  onInstallUpdate?: () => void;
+  onDismissUpdate?: () => void;
 }
 
 /** Format elapsed milliseconds as `HH:MM:SS`. */
@@ -114,6 +123,10 @@ export function ActiveSessionOverlay({
   onShowDashboard,
   onPreviewKickWindow,
   onStopPlayer,
+  availableUpdate,
+  installingUpdate = false,
+  onInstallUpdate,
+  onDismissUpdate,
 }: ActiveSessionOverlayProps) {
   const nowMs = useLiveNow(nowMsOverride);
   // Fallback start for the brief window before the main process reports a session.
@@ -158,6 +171,31 @@ export function ActiveSessionOverlay({
   return (
     <div className="kd-session-overlay" role="region" aria-label="Active session">
       <div className="kd-session-inner">
+        {availableUpdate && (
+          <div className="kd-update-banner kd-update-banner-compact" role="status">
+            <div className="kd-update-banner-text">
+              <span className="kd-update-banner-dot" aria-hidden="true" />
+              <span>
+                <strong>Update available:</strong> v{availableUpdate.latestVersion}{' '}
+                <span className="kd-muted">(current v{availableUpdate.currentVersion})</span>
+              </span>
+            </div>
+            <div className="kd-update-banner-actions">
+              <button
+                type="button"
+                className="kd-btn kd-btn-primary"
+                disabled={installingUpdate}
+                onClick={onInstallUpdate}
+              >
+                {installingUpdate ? 'Downloading…' : 'Download & Install'}
+              </button>
+              <button type="button" className="kd-btn" onClick={onDismissUpdate}>
+                Later
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="kd-session-status">
           <span className="kd-session-badge">
             <span

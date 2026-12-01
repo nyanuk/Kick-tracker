@@ -1959,6 +1959,68 @@
         animation: kd-pulse 2.2s ease-in-out infinite;
       }
 
+      /* New-version reminder banner (dashboard + Live Focus overlay) */
+      .kd-update-banner {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px 14px;
+        padding: 12px 14px;
+        border-radius: 12px;
+        border: 1px solid rgba(83, 252, 24, 0.42);
+        background: linear-gradient(135deg, rgba(83, 252, 24, 0.08), rgba(11, 14, 15, 0.82) 60%);
+        backdrop-filter: blur(8px);
+        box-shadow: 0 0 0 1px rgba(83, 252, 24, 0.06), 0 0 22px rgba(83, 252, 24, 0.14),
+          0 10px 28px rgba(0, 0, 0, 0.35);
+        color: var(--kd-text, #E5E7EB);
+        font-size: 13px;
+        animation: kd-fade-up var(--kd-med) var(--kd-ease) both;
+      }
+
+      .kd-update-banner-text {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+        flex: 1 1 260px;
+      }
+
+      .kd-update-banner-text strong {
+        color: var(--kd-accent);
+      }
+
+      .kd-update-banner-dot {
+        flex: none;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--kd-accent);
+        box-shadow: 0 0 10px rgba(83, 252, 24, 0.7);
+        animation: kd-pulse 2.2s ease-in-out infinite;
+      }
+
+      .kd-update-banner-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .kd-update-banner-compact {
+        padding: 8px 12px;
+        font-size: 12px;
+      }
+
+      @media (max-width: 560px) {
+        .kd-update-banner-actions {
+          width: 100%;
+        }
+
+        .kd-update-banner-actions .kd-btn {
+          flex: 1 1 0;
+        }
+      }
+
       /* Respect OS "reduce motion" */
       @media (prefers-reduced-motion: reduce) {
         *,

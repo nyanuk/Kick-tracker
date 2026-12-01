@@ -2,6 +2,12 @@
 
 All notable changes to Kick Tracker are documented here.
 
+## [0.2.2] - 2026-12-01
+
+### Added
+- **Full-screen Active Session focus view** (`Live Focus`) showing a live session timer, watch time gained, level/XP progress, drops claimed, rewards unpacked, and recent gains.
+- **Automatic update check & reminder banner** on startup (and every 6 hours) with 1-click **Download & Install** and **Later** controls across both the dashboard and Live Focus view.
+
 ## [0.2.1] - 2026-12-01
 
 ### Added

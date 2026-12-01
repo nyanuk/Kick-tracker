@@ -9,6 +9,7 @@ import type {
   DesktopImportDialogResult,
   DesktopRendererAction,
   DesktopStateSnapshot,
+  DesktopUpdateCheckResult,
 } from '../shared/ipc.js';
 import { KICK_THEME } from './theme.js';
 import {
@@ -133,7 +134,36 @@ export function DashboardApp({
   const [focusViewOpen, setFocusViewOpen] = useState<boolean>(() =>
     Boolean(initialSnapshot?.appState.keeperConfig.enabled && initialTab === undefined),
   );
+  const [availableUpdate, setAvailableUpdate] = useState<DesktopUpdateCheckResult | null>(null);
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState<boolean>(false);
+  const [installingUpdate, setInstallingUpdate] = useState<boolean>(false);
   const { toasts, pushToast, dismissToast } = useToasts();
+
+  // Background update check: on mount and every 6 hours (live app only, needs a token).
+  const updateToken = snapshot?.desktopConfig.githubUpdateToken ?? null;
+  useEffect(() => {
+    if (initialSnapshot !== undefined || !updateToken) return;
+    let mounted = true;
+    const check = async (): Promise<void> => {
+      const api = getKickDesktopApi();
+      if (!api) return;
+      try {
+        const res = await api.checkForUpdates();
+        if (mounted && res.ok && res.updateAvailable && res.downloadUrl) {
+          setAvailableUpdate(res);
+          setUpdateBannerDismissed(false);
+        }
+      } catch {
+        // Silent in the background; Settings shows explicit check errors.
+      }
+    };
+    void check();
+    const timer = setInterval(() => void check(), 6 * 60 * 60 * 1000);
+    return () => {
+      mounted = false;
+      clearInterval(timer);
+    };
+  }, [initialSnapshot, updateToken]);
 
   // Open the focus view when the tracker starts; close it when it stops.
   const keeperEnabledFlag = snapshot?.appState.keeperConfig.enabled;
@@ -404,6 +434,28 @@ export function DashboardApp({
     if (!api) return { ok: false, error: 'Desktop IPC bridge is unavailable.' };
     return api.exportCsvDialog(kind);
   };
+
+  const handleInstallUpdate = async (): Promise<void> => {
+    const downloadUrl = availableUpdate?.downloadUrl;
+    if (!downloadUrl || installingUpdate) return;
+    const api = getKickDesktopApi();
+    if (!api) {
+      pushToast('error', 'Desktop IPC bridge is unavailable.');
+      return;
+    }
+    setInstallingUpdate(true);
+    try {
+      const res = await api.installUpdate(downloadUrl);
+      if (!res.ok) pushToast('error', res.error ?? 'Failed to download the update.');
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Failed to download the update.');
+    } finally {
+      setInstallingUpdate(false);
+    }
+  };
+
+  const dismissUpdateBanner = (): void => setUpdateBannerDismissed(true);
+  const visibleUpdate = updateBannerDismissed ? null : availableUpdate;
 
   const dropsBadgeCount = (status.dropsCampaigns ?? []).filter(
     (c) => c.status === 'active' || c.status === 'upcoming',
@@ -780,6 +832,31 @@ export function DashboardApp({
           })}
         </nav>
       </header>
+
+      {visibleUpdate && (
+        <div className="kd-update-banner" role="status">
+          <div className="kd-update-banner-text">
+            <span className="kd-update-banner-dot" aria-hidden="true" />
+            <span>
+              <strong>Update available:</strong> v{visibleUpdate.latestVersion}{' '}
+              <span className="kd-muted">(current v{visibleUpdate.currentVersion})</span>
+            </span>
+          </div>
+          <div className="kd-update-banner-actions">
+            <button
+              type="button"
+              className="kd-btn kd-btn-primary"
+              disabled={installingUpdate}
+              onClick={() => void handleInstallUpdate()}
+            >
+              {installingUpdate ? 'Downloading…' : 'Download & Install'}
+            </button>
+            <button type="button" className="kd-btn" onClick={dismissUpdateBanner}>
+              Later
+            </button>
+          </div>
+        </div>
+      )}
 
       {status.xpStagnationWarning && (
         <div
@@ -1188,6 +1265,10 @@ export function DashboardApp({
           onShowDashboard={() => setFocusViewOpen(false)}
           onPreviewKickWindow={() => void runHeaderAction({ type: 'TOGGLE_KICK_WINDOW', visible: true })}
           onStopPlayer={() => void runHeaderAction({ type: 'KEEPER_STOP' }, 'Background player stopped')}
+          availableUpdate={visibleUpdate}
+          installingUpdate={installingUpdate}
+          onInstallUpdate={() => void handleInstallUpdate()}
+          onDismissUpdate={dismissUpdateBanner}
         />
       )}
 

@@ -247,6 +247,44 @@ describe('Command palette, toasts & render performance helpers', () => {
     expect(html).not.toContain('Recent Gains');
   });
 
+  it('ActiveSessionOverlay renders the update reminder banner only when an update is provided', () => {
+    const snap = makeActiveSnapshot();
+    const baseProps = {
+      appState: snap.appState,
+      status: snap.status,
+      nowMsOverride: NOW_MS,
+      onShowDashboard: () => undefined,
+      onPreviewKickWindow: () => undefined,
+      onStopPlayer: () => undefined,
+    };
+    const html = renderToStaticMarkup(
+      createElement(ActiveSessionOverlay, {
+        ...baseProps,
+        availableUpdate: {
+          ok: true,
+          currentVersion: '0.2.1',
+          latestVersion: '0.3.0',
+          updateAvailable: true,
+          releaseUrl: 'https://example.invalid/releases',
+          downloadUrl: 'https://example.invalid/Kick-Tracker-Setup.exe',
+        },
+        onInstallUpdate: () => undefined,
+        onDismissUpdate: () => undefined,
+      }),
+    ).replace(/<!-- -->/g, '');
+    expect(html).toContain('kd-update-banner');
+    expect(html).toContain('Update available:');
+    expect(html).toContain('v0.3.0');
+    expect(html).toContain('(current v0.2.1)');
+    expect(html).toContain('Download &amp; Install');
+    expect(html).toContain('Later');
+
+    const none = renderToStaticMarkup(
+      createElement(ActiveSessionOverlay, { ...baseProps, availableUpdate: null }),
+    );
+    expect(none).not.toContain('kd-update-banner');
+  });
+
   it('DashboardApp opens into the focus view when active, but keeps the requested tab in tests', () => {
     const snap = makeActiveSnapshot();
     const focus = renderToStaticMarkup(
