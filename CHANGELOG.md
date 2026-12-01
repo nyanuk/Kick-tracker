@@ -2,6 +2,11 @@
 
 All notable changes to Kick Tracker are documented here.
 
+## [0.2.3] - 2026-12-01
+
+### Fixed
+- **Unpack History notes deduplication:** Stopped alternating `Synced from Kick Rewards` / `Boxed Kick Reward` sync merges from repeatedly appending duplicate note segments.
+
 ## [0.2.2] - 2026-12-01
 
 ### Added
