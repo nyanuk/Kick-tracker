@@ -1730,6 +1730,235 @@
         border-color: rgba(255, 255, 255, 0.22);
       }
 
+      /* Active Session focus view */
+      @keyframes kd-session-in {
+        from { opacity: 0; transform: scale(0.985); }
+        to { opacity: 1; transform: none; }
+      }
+
+      @keyframes kd-session-glow {
+        0%, 100% { text-shadow: 0 0 18px rgba(83, 252, 24, 0.28); }
+        50% { text-shadow: 0 0 34px rgba(83, 252, 24, 0.5); }
+      }
+
+      .kd-session-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 60;
+        overflow-y: auto;
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+        padding: 32px 20px;
+        background:
+          radial-gradient(ellipse 70% 45% at 50% 0%, rgba(83, 252, 24, 0.13), transparent 70%),
+          radial-gradient(ellipse 60% 40% at 50% 100%, rgba(83, 252, 24, 0.06), transparent 70%),
+          rgba(8, 10, 11, 0.97);
+        backdrop-filter: blur(10px);
+        animation: kd-session-in 260ms var(--kd-ease) both;
+      }
+
+      .kd-session-inner {
+        width: 100%;
+        max-width: 920px;
+        margin: auto 0;
+        display: flex;
+        flex-direction: column;
+        gap: 22px;
+      }
+
+      .kd-session-status {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+      }
+
+      .kd-session-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        color: var(--kd-accent);
+        background: var(--kd-accent-soft);
+        border: 1px solid rgba(83, 252, 24, 0.4);
+      }
+
+      .kd-session-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--kd-accent);
+        animation: kd-pulse 1.8s ease-in-out infinite;
+      }
+
+      .kd-session-dot-idle {
+        animation: none;
+        opacity: 0.5;
+      }
+
+      .kd-session-chip {
+        padding: 5px 11px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+        color: #D1D5DB;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+      }
+
+      .kd-session-timer-wrap {
+        text-align: center;
+      }
+
+      .kd-session-timer {
+        font-size: clamp(56px, 11vw, 112px);
+        font-weight: 800;
+        line-height: 1;
+        letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums;
+        color: #F9FAFB;
+        animation: kd-session-glow 3.2s ease-in-out infinite;
+      }
+
+      .kd-session-label {
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: #9CA3AF;
+        margin-bottom: 8px;
+      }
+
+      .kd-session-kpis {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      @media (max-width: 760px) {
+        .kd-session-kpis {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      .kd-session-kpi,
+      .kd-session-drop {
+        padding: 16px;
+        border-radius: 14px;
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.015));
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+        transition: transform var(--kd-fast) var(--kd-ease), border-color var(--kd-fast) ease;
+      }
+
+      .kd-session-kpi:hover {
+        transform: translateY(-2px);
+        border-color: rgba(83, 252, 24, 0.35);
+      }
+
+      .kd-session-kpi-label {
+        font-size: 12px;
+        color: #9CA3AF;
+      }
+
+      .kd-session-kpi-value {
+        margin-top: 6px;
+        font-size: 24px;
+        font-weight: 800;
+        color: var(--kd-accent);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .kd-session-kpi-sub {
+        font-size: 11px;
+        color: #6B7280;
+        margin-top: 2px;
+      }
+
+      .kd-session-delta {
+        margin-left: 8px;
+        padding: 1px 7px;
+        border-radius: 999px;
+        font-size: 12px;
+        color: #0B0E0F;
+        background: var(--kd-accent);
+        vertical-align: middle;
+      }
+
+      .kd-session-bar {
+        background: linear-gradient(90deg, #2FBF0A, var(--kd-accent));
+        box-shadow: 0 0 12px rgba(83, 252, 24, 0.45);
+      }
+
+      .kd-session-drop {
+        border-color: rgba(83, 252, 24, 0.25);
+      }
+
+      .kd-session-drop-name {
+        font-size: 16px;
+        font-weight: 700;
+      }
+
+      .kd-session-drop-progress {
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--kd-accent);
+      }
+
+      .kd-session-drop-next {
+        margin-top: 8px;
+        font-size: 12px;
+        color: #D1D5DB;
+      }
+
+      .kd-session-gains {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .kd-session-gain {
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--kd-accent);
+        background: var(--kd-accent-soft);
+        border: 1px solid rgba(83, 252, 24, 0.3);
+        animation: kd-pop-in 170ms var(--kd-ease) both;
+      }
+
+      .kd-session-controls {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 10px;
+        padding-top: 4px;
+      }
+
+      .kd-live-focus-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        color: var(--kd-accent);
+        border-color: rgba(83, 252, 24, 0.4);
+        background: var(--kd-accent-soft);
+      }
+
+      .kd-live-focus-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--kd-accent);
+        animation: kd-pulse 2.2s ease-in-out infinite;
+      }
+
       /* Respect OS "reduce motion" */
       @media (prefers-reduced-motion: reduce) {
         *,
@@ -1750,7 +1979,8 @@
         .kd-btn-primary:not(:disabled):hover,
         .kd-collectible-card:hover,
         .kd-queue-card:hover,
-        .kd-queue-card .kd-badge:hover {
+        .kd-queue-card .kd-badge:hover,
+        .kd-session-kpi:hover {
           transform: none;
         }
       }

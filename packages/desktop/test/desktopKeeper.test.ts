@@ -1528,6 +1528,110 @@ describe('desktopKeeperEngine', () => {
     ]);
   });
 
+  it('tracks activeSession telemetry from KEEPER_START through state updates until KEEPER_STOP', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const mock = createMockActions();
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+    const t0 = Date.parse('2026-12-01T10:00:00.000Z');
+
+    const makeReward = (id: string, itemName: string): RewardUnpackRecord => ({
+      id,
+      dedupeKey: id,
+      openedAt: new Date(t0 + 60_000).toISOString(),
+      caseType: 'other',
+      caseName: 'Test',
+      itemName,
+      itemCategory: 'prize',
+      rarity: 'rare',
+      isDuplicate: false,
+      bonusWatchMinutes: 0,
+      source: 'auto_api',
+    });
+
+    await store.updateAppState((prev) => ({
+      ...prev,
+      profileProgress: {
+        username: 'tester',
+        level: 7,
+        progressXp: 100,
+        xpToNextLevel: 400,
+        totalXp: 5000,
+        percentToNextLevel: 20,
+        source: 'api',
+        updatedAt: new Date(t0).toISOString(),
+      },
+      channelStats: {
+        xqc: {
+          slug: 'xqc',
+          displayName: 'xQc',
+          totalWatchSeconds: 600,
+          sessionsCount: 1,
+          lastWatchedAt: null,
+          lastSeenLiveAt: null,
+          isPriority: true,
+        },
+      },
+      rewardUnpacks: [makeReward('kick-collectible:old', 'Old Badge')],
+    }));
+
+    expect((await engine.getSnapshot()).status.activeSession).toBeNull();
+
+    const started = await engine.dispatchAction({ type: 'KEEPER_START' }, t0);
+    const session = started.snapshot.status.activeSession;
+    expect(session).not.toBeNull();
+    expect(session?.startedAtIso).toBe(new Date(t0).toISOString());
+    expect(session?.baselineWatchMinutes).toBe(10);
+    expect(session?.baselineLevel).toBe(7);
+    expect(session?.baselinePercentToNext).toBe(20);
+    expect(session?.baselineRewardsCount).toBe(1);
+    expect(session?.watchMinutesGained).toBe(0);
+    expect(session?.recentGains).toEqual([]);
+
+    await store.updateAppState((prev) => ({
+      ...prev,
+      channelStats: {
+        xqc: { ...prev.channelStats.xqc!, totalWatchSeconds: 600 + 95 * 60 },
+      },
+      rewardUnpacks: [
+        ...prev.rewardUnpacks,
+        makeReward('kick-drop:camp1:r1', 'Golden Skin'),
+        makeReward('kick-collectible:new', 'Neon Emote'),
+      ],
+    }));
+
+    const updated = (await engine.getSnapshot()).status.activeSession;
+    expect(updated?.startedAtIso).toBe(new Date(t0).toISOString());
+    expect(updated?.watchMinutesGained).toBe(95);
+    expect(updated?.dropsClaimedGained).toBe(1);
+    expect(updated?.rewardsGained).toBe(1);
+    expect(updated?.recentGains).toEqual(['Neon Emote', 'Drop: Golden Skin']);
+
+    // Re-reading the same state does not double count.
+    const again = (await engine.getSnapshot()).status.activeSession;
+    expect(again?.dropsClaimedGained).toBe(1);
+    expect(again?.rewardsGained).toBe(1);
+    expect(again?.recentGains).toHaveLength(2);
+
+    const stopped = await engine.dispatchAction({ type: 'KEEPER_STOP' });
+    expect(stopped.snapshot.status.activeSession).toBeNull();
+  });
+
+  it('initializes activeSession on startup when the keeper is already enabled', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const mock = createMockActions();
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+    await store.updateAppState((prev) => ({
+      ...prev,
+      keeperConfig: { ...prev.keeperConfig, enabled: true },
+    }));
+
+    const snap = await engine.reconcileStartup();
+    expect(snap.status.activeSession).not.toBeNull();
+    expect(snap.status.activeSession?.watchMinutesGained).toBe(0);
+  });
+
   it('handles CLEAR_KICK_SESSION by invoking clearSessionStorage, resetting profile progress and keeper runtime', async () => {
     const dir = await makeTempDir();
     const store = createFileStore(dir);

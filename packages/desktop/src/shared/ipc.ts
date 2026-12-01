@@ -51,6 +51,23 @@ export interface BrowserAuthBridgeStatus {
   needsExtensionSetup?: boolean;
 }
 
+/**
+ * Live telemetry for the current background-player session: baselines captured
+ * when the keeper starts plus what has been gained since then.
+ */
+export interface ActiveSessionTelemetry {
+  startedAtIso: string;
+  baselineWatchMinutes: number;
+  baselineLevel: number | null;
+  baselinePercentToNext: number | null;
+  baselineClaimedDropsCount: number;
+  baselineRewardsCount: number;
+  watchMinutesGained: number;
+  dropsClaimedGained: number;
+  rewardsGained: number;
+  recentGains: string[];
+}
+
 export interface DesktopRuntimeStatus {
   isKickWindowVisible: boolean;
   isPreviewUnmuted: boolean;
@@ -75,6 +92,7 @@ export interface DesktopRuntimeStatus {
     cachedCount: number;
     syncing: boolean;
   };
+  activeSession: ActiveSessionTelemetry | null;
 }
 
 export interface DesktopStateSnapshot {
@@ -193,5 +211,6 @@ export function createDefaultRuntimeStatus(): DesktopRuntimeStatus {
       cachedCount: 0,
       syncing: false,
     },
+    activeSession: null,
   };
 }

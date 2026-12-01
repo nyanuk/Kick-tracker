@@ -12,6 +12,11 @@ import {
 } from '../src/renderer/components/CommandPalette.js';
 import { ToastStack } from '../src/renderer/components/ToastStack.js';
 import {
+  ActiveSessionOverlay,
+  formatElapsedClock,
+  formatGainedMinutes,
+} from '../src/renderer/components/ActiveSessionOverlay.js';
+import {
   deriveDashboardMetrics,
   deriveWatchTimeRewardCalculations,
 } from '../src/renderer/desktopView.js';
@@ -33,6 +38,72 @@ function makeSnapshot(): DesktopStateSnapshot {
     appState: createDefaultAppState('2026-11-28T15:00:00.000Z'),
     desktopConfig: createDefaultDesktopConfig(),
     status: createDefaultRuntimeStatus(),
+  };
+}
+
+function makeActiveSnapshot(): DesktopStateSnapshot {
+  const base = makeSnapshot();
+  return {
+    ...base,
+    appState: {
+      ...base.appState,
+      profileProgress: {
+        username: 'tester',
+        level: 8,
+        progressXp: 140,
+        xpToNextLevel: 400,
+        totalXp: 6000,
+        percentToNextLevel: 35,
+        source: 'api',
+        updatedAt: '2026-11-28T15:00:00.000Z',
+      },
+      keeperConfig: { ...base.appState.keeperConfig, enabled: true },
+      keeperRuntime: {
+        ...base.appState.keeperRuntime,
+        activeChannelSlug: 'xqc',
+        playbackState: 'playing',
+      },
+    },
+    status: {
+      ...base.status,
+      workerMemoryMb: 127.6,
+      activeDropCampaignId: 'camp-1',
+      dropsCampaigns: [
+        {
+          id: 'camp-1',
+          name: 'Winter Drops',
+          organizationName: null,
+          categoryName: 'Rust',
+          categorySlug: 'rust',
+          eligibleChannelSlugs: ['xqc'],
+          startsAt: null,
+          endsAt: null,
+          status: 'active',
+          progressMinutes: 30,
+          maxRequiredMinutes: 120,
+          remainingMinutes: 90,
+          allClaimed: false,
+          hasReadyReward: false,
+          rewards: [
+            { id: 'r1', name: 'Snow Hat', requiredMinutes: 60, progressMinutes: 30, claimed: false, readyToClaim: false },
+            { id: 'r2', name: 'Ice Pick', requiredMinutes: 120, progressMinutes: 30, claimed: false, readyToClaim: false },
+          ],
+          updatedAt: '2026-11-28T15:00:00.000Z',
+        },
+      ],
+      activeSession: {
+        startedAtIso: new Date(NOW_MS - (3600 + 2 * 60 + 3) * 1000).toISOString(),
+        baselineWatchMinutes: 100,
+        baselineLevel: 7,
+        baselinePercentToNext: 90,
+        baselineClaimedDropsCount: 4,
+        baselineRewardsCount: 10,
+        watchMinutesGained: 62,
+        dropsClaimedGained: 2,
+        rewardsGained: 3,
+        recentGains: ['Drop: Golden Skin', 'Neon Emote'],
+      },
+    },
   };
 }
 
@@ -109,6 +180,93 @@ describe('Command palette, toasts & render performance helpers', () => {
     expect(html).toContain('About &amp; Keyboard Shortcuts');
     expect(html).toContain('Command palette');
     expect(html).toContain('Switch tabs');
+  });
+
+  it('formats the session clock and watch-time gains', () => {
+    expect(formatElapsedClock(0)).toBe('00:00:00');
+    expect(formatElapsedClock(-5_000)).toBe('00:00:00');
+    expect(formatElapsedClock((2 * 3600 + 5 * 60 + 9) * 1000)).toBe('02:05:09');
+    expect(formatGainedMinutes(0)).toBe('+0m');
+    expect(formatGainedMinutes(45)).toBe('+45m');
+    expect(formatGainedMinutes(125)).toBe('+2h 5m');
+  });
+
+  it('ActiveSessionOverlay renders elapsed time, channel, memory, gains, drop target and controls', () => {
+    const snap = makeActiveSnapshot();
+    const html = renderToStaticMarkup(
+      createElement(ActiveSessionOverlay, {
+        appState: snap.appState,
+        status: snap.status,
+        nowMsOverride: NOW_MS,
+        onShowDashboard: () => undefined,
+        onPreviewKickWindow: () => undefined,
+        onStopPlayer: () => undefined,
+      }),
+    ).replace(/<!-- -->/g, '');
+    expect(html).toContain('class="kd-session-overlay"');
+    expect(html).toContain('LIVE SESSION');
+    expect(html).toContain('#xqc');
+    expect(html).toContain('128 MB');
+    expect(html).toContain('01:02:03');
+    expect(html).toContain('Watch Time Gained');
+    expect(html).toContain('+1h 2m');
+    expect(html).toContain('Lvl 8 • 35%');
+    expect(html).toContain('+1 lvl');
+    expect(html).toContain('kd-bar-track');
+    expect(html).toContain('Drops Claimed');
+    expect(html).toContain('+2');
+    expect(html).toContain('Rewards Unpacked');
+    expect(html).toContain('+3');
+    expect(html).toContain('Active Drop Target');
+    expect(html).toContain('Winter Drops');
+    expect(html).toContain('Next: Snow Hat');
+    expect(html).toContain('Recent Gains');
+    expect(html).toContain('Drop: Golden Skin');
+    expect(html).toContain('Show Full Dashboard');
+    expect(html).toContain('Preview Kick Window');
+    expect(html).toContain('Stop Background Player');
+  });
+
+  it('ActiveSessionOverlay hides the drop target and recent gains when there are none', () => {
+    const snap = makeActiveSnapshot();
+    const html = renderToStaticMarkup(
+      createElement(ActiveSessionOverlay, {
+        appState: snap.appState,
+        status: {
+          ...snap.status,
+          activeDropCampaignId: null,
+          activeSession: { ...snap.status.activeSession!, recentGains: [] },
+        },
+        nowMsOverride: NOW_MS,
+        onShowDashboard: () => undefined,
+        onPreviewKickWindow: () => undefined,
+        onStopPlayer: () => undefined,
+      }),
+    );
+    expect(html).not.toContain('Active Drop Target');
+    expect(html).not.toContain('Recent Gains');
+  });
+
+  it('DashboardApp opens into the focus view when active, but keeps the requested tab in tests', () => {
+    const snap = makeActiveSnapshot();
+    const focus = renderToStaticMarkup(
+      createElement(DashboardApp, { initialSnapshot: snap, nowMsOverride: NOW_MS }),
+    );
+    expect(focus).toContain('kd-session-overlay');
+    expect(focus).not.toContain('kd-live-focus-btn');
+
+    const tabbed = renderToStaticMarkup(
+      createElement(DashboardApp, { initialSnapshot: snap, initialTab: 'overview', nowMsOverride: NOW_MS }),
+    );
+    expect(tabbed).not.toContain('kd-session-overlay');
+    expect(tabbed).toContain('kd-live-focus-btn');
+    expect(tabbed).toContain('Live Focus');
+
+    const idle = renderToStaticMarkup(
+      createElement(DashboardApp, { initialSnapshot: makeSnapshot(), nowMsOverride: NOW_MS }),
+    );
+    expect(idle).not.toContain('kd-session-overlay');
+    expect(idle).not.toContain('kd-live-focus-btn');
   });
 
   it('memoizes heavy derivations per state/status/timestamp identity', () => {

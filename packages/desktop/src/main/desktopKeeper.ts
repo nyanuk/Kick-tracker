@@ -43,6 +43,7 @@ import {
 } from '../shared/desktopConfig.js';
 import {
   createDefaultRuntimeStatus,
+  type ActiveSessionTelemetry,
   type BrowserAuthBridgeStatus,
   type BrowserLoginTarget,
   type DesktopRendererAction,
@@ -602,7 +603,115 @@ export function createDesktopKeeperEngine(
       accountSync: runtimeStatus.accountSync ? { ...runtimeStatus.accountSync } : null,
       collectiblesAssetMap: { ...runtimeStatus.collectiblesAssetMap },
       collectiblesCacheStats: { ...runtimeStatus.collectiblesCacheStats },
+      activeSession: runtimeStatus.activeSession
+        ? {
+            ...runtimeStatus.activeSession,
+            recentGains: [...runtimeStatus.activeSession.recentGains],
+          }
+        : null,
     };
+  }
+
+  // Reward ids already counted for the active session (baseline + gains), so each
+  // newly claimed drop/reward is reported exactly once.
+  let sessionSeenRewardIds: Set<string> | null = null;
+  // Whether an account sync existed when the session baseline was captured.
+  let sessionHasSyncBaseline = false;
+
+  function sumWatchMinutes(state: AppState): number {
+    let seconds = 0;
+    for (const stats of Object.values(state.channelStats ?? {})) {
+      const s = stats?.totalWatchSeconds;
+      if (typeof s === 'number' && Number.isFinite(s) && s > 0) seconds += s;
+    }
+    return Math.floor(seconds / 60);
+  }
+
+  function isDropRewardId(id: string): boolean {
+    return id.startsWith('kick-drop:');
+  }
+
+  function countRewardKinds(state: AppState): { drops: number; rewards: number } {
+    let drops = 0;
+    let rewards = 0;
+    for (const rec of state.rewardUnpacks ?? []) {
+      if (isDropRewardId(rec.id)) drops += 1;
+      else rewards += 1;
+    }
+    return { drops, rewards };
+  }
+
+  function startActiveSession(state: AppState, nowMs: number): void {
+    const counts = countRewardKinds(state);
+    const sync = runtimeStatus.accountSync;
+    sessionSeenRewardIds = new Set((state.rewardUnpacks ?? []).map((r) => r.id));
+    sessionHasSyncBaseline = sync !== null;
+    const session: ActiveSessionTelemetry = {
+      startedAtIso: new Date(nowMs).toISOString(),
+      baselineWatchMinutes: sumWatchMinutes(state),
+      baselineLevel: state.profileProgress?.level ?? null,
+      baselinePercentToNext: state.profileProgress?.percentToNextLevel ?? null,
+      baselineClaimedDropsCount: sync ? sync.claimedDropsCount : counts.drops,
+      baselineRewardsCount: counts.rewards,
+      watchMinutesGained: 0,
+      dropsClaimedGained: 0,
+      rewardsGained: 0,
+      recentGains: [],
+    };
+    runtimeStatus.activeSession = session;
+  }
+
+  function refreshActiveSession(state: AppState): void {
+    const session = runtimeStatus.activeSession;
+    if (!session) return;
+    const seen = sessionSeenRewardIds ?? new Set<string>();
+    sessionSeenRewardIds = seen;
+    const sync = runtimeStatus.accountSync;
+
+    // The first account sync of a session imports the existing inventory/backlog:
+    // absorb it into the baseline instead of reporting it as gains.
+    if (!sessionHasSyncBaseline && sync) {
+      sessionHasSyncBaseline = true;
+      for (const rec of state.rewardUnpacks ?? []) seen.add(rec.id);
+      const counts = countRewardKinds(state);
+      session.baselineClaimedDropsCount = Math.max(0, sync.claimedDropsCount - session.dropsClaimedGained);
+      session.baselineRewardsCount = Math.max(0, counts.rewards - session.rewardsGained);
+    }
+
+    const newNames: string[] = [];
+    let newDrops = 0;
+    let newRewards = 0;
+    for (const rec of state.rewardUnpacks ?? []) {
+      if (seen.has(rec.id)) continue;
+      seen.add(rec.id);
+      if (isDropRewardId(rec.id)) newDrops += 1;
+      else newRewards += 1;
+      const name = rec.itemName?.trim();
+      if (name) newNames.push(isDropRewardId(rec.id) ? `Drop: ${name}` : name);
+    }
+
+    const syncDropDelta = sync ? sync.claimedDropsCount - session.baselineClaimedDropsCount : 0;
+    session.watchMinutesGained = Math.max(0, sumWatchMinutes(state) - session.baselineWatchMinutes);
+    session.dropsClaimedGained = Math.max(session.dropsClaimedGained + newDrops, syncDropDelta, 0);
+    session.rewardsGained += newRewards;
+    if (newNames.length > 0) {
+      session.recentGains = [...newNames.reverse(), ...session.recentGains].slice(0, 12);
+    }
+  }
+
+  /** Keep `runtimeStatus.activeSession` in step with the keeper's enabled flag. */
+  function syncActiveSession(state: AppState, nowMs: number): void {
+    if (!state.keeperConfig.enabled) {
+      runtimeStatus.activeSession = null;
+      sessionSeenRewardIds = null;
+      sessionHasSyncBaseline = false;
+      return;
+    }
+    if (runtimeStatus.activeSession === null) {
+      startActiveSession(state, nowMs);
+    } else {
+      refreshActiveSession(state);
+    }
   }
 
   function enrichRewardWithCatalog(
@@ -1235,7 +1344,14 @@ export function createDesktopKeeperEngine(
   // cancel, errors) so the UI can always name the right browser.
   let knownDefaultBrowser: BrowserAuthBridgeStatus['browser'];
 
-  function buildSnapshot(appState: AppState, desktopConfig: DesktopConfig): DesktopStateSnapshot {
+  function buildSnapshot(
+    appState: AppState,
+    desktopConfig: DesktopConfig,
+    nowMs: number = Date.now(),
+  ): DesktopStateSnapshot {
+    // Every snapshot passes through here, so this also covers startup with the
+    // keeper already enabled and all background state updates.
+    syncActiveSession(appState, nowMs);
     if (runtimeStatus.browserAuth?.browser) {
       knownDefaultBrowser = runtimeStatus.browserAuth.browser;
     } else if (knownDefaultBrowser && runtimeStatus.browserAuth) {
@@ -2162,7 +2278,10 @@ export function createDesktopKeeperEngine(
 
             const saved = await persistIfChanged(state, nextState);
             await evaluateXpStagnation(saved, desktopConfig, nowMs);
-            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
+            if (!wasEnabled || runtimeStatus.activeSession === null) {
+              startActiveSession(saved, nowMs);
+            }
+            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig, nowMs) };
           }
 
           case 'KEEPER_STOP': {
@@ -2195,6 +2314,9 @@ export function createDesktopKeeperEngine(
               'Keeper stopped by user.',
               nowMs,
             );
+            runtimeStatus.activeSession = null;
+            sessionSeenRewardIds = null;
+            sessionHasSyncBaseline = false;
             const saved = await persistIfChanged(state, nextState);
             return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
           }

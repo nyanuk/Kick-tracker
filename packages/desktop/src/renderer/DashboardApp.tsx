@@ -27,6 +27,7 @@ import { RewardsTab, type ManualRewardPayload } from './tabs/RewardsTab.js';
 import { SettingsTab } from './tabs/SettingsTab.js';
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette.js';
 import { ToastStack, useToasts } from './components/ToastStack.js';
+import { ActiveSessionOverlay } from './components/ActiveSessionOverlay.js';
 import { APP_VERSION } from './appVersion.js';
 import {
   BrowserSignInProgress,
@@ -128,7 +129,36 @@ export function DashboardApp({
   const menuRef = useRef<HTMLDetailsElement | null>(null);
   const [paletteOpen, setPaletteOpen] = useState<boolean>(false);
   const [showSignInSetup, setShowSignInSetup] = useState<boolean>(false);
+  // Full-screen Active Session view. Tests pass `initialTab`, so they keep the tab view.
+  const [focusViewOpen, setFocusViewOpen] = useState<boolean>(() =>
+    Boolean(initialSnapshot?.appState.keeperConfig.enabled && initialTab === undefined),
+  );
   const { toasts, pushToast, dismissToast } = useToasts();
+
+  // Open the focus view when the tracker starts; close it when it stops.
+  const keeperEnabledFlag = snapshot?.appState.keeperConfig.enabled;
+  const prevKeeperEnabledRef = useRef<boolean | undefined>(keeperEnabledFlag);
+  useEffect(() => {
+    const prev = prevKeeperEnabledRef.current;
+    prevKeeperEnabledRef.current = keeperEnabledFlag;
+    if (keeperEnabledFlag === undefined || keeperEnabledFlag === prev) return;
+    if (!keeperEnabledFlag) {
+      setFocusViewOpen(false);
+    } else if (prev === false || initialTab === undefined) {
+      setFocusViewOpen(true);
+    }
+  }, [keeperEnabledFlag, initialTab]);
+
+  // Keep the page behind the overlay from scrolling.
+  const overlayVisible = Boolean(keeperEnabledFlag && focusViewOpen);
+  useEffect(() => {
+    if (!overlayVisible || typeof document === 'undefined') return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [overlayVisible]);
 
   // Celebrate a completed sign-in (browser or in-app) from whichever tab is open.
   const authPhase = snapshot?.status.browserAuth?.phase;
@@ -249,6 +279,7 @@ export function DashboardApp({
 
   const handleSelectTab = (tab: DashboardTabId): void => {
     setActiveTab(tab);
+    setFocusViewOpen(false);
     if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -395,6 +426,17 @@ export function DashboardApp({
       keywords: 'tab open page',
       run: () => handleSelectTab(tab.id),
     })),
+    ...(keeperEnabled
+      ? [
+          {
+            id: 'live-focus',
+            label: focusViewOpen ? 'Show Full Dashboard' : 'Open Live Focus View',
+            group: 'Navigate',
+            keywords: 'active session focus live timer',
+            run: () => setFocusViewOpen((open) => !open),
+          },
+        ]
+      : []),
     {
       id: 'player-toggle',
       label: keeperEnabled ? 'Stop Background Player' : 'Start Background Player',
@@ -549,6 +591,16 @@ export function DashboardApp({
                 </button>
               );
             })()}
+            {keeperEnabled && !focusViewOpen && (
+              <button
+                type="button"
+                className="kd-btn kd-live-focus-btn"
+                title="Return to the full-screen Active Session view"
+                onClick={() => setFocusViewOpen(true)}
+              >
+                <span className="kd-live-focus-dot" aria-hidden="true" /> Live Focus
+              </button>
+            )}
             <button
               type="button"
               className={
@@ -1126,6 +1178,18 @@ export function DashboardApp({
           />
         )}
       </main>
+
+      {keeperEnabled && focusViewOpen && (
+        <ActiveSessionOverlay
+          appState={appState}
+          status={status}
+          busy={busyWorkerControl}
+          {...(nowMsOverride !== undefined ? { nowMsOverride } : {})}
+          onShowDashboard={() => setFocusViewOpen(false)}
+          onPreviewKickWindow={() => void runHeaderAction({ type: 'TOGGLE_KICK_WINDOW', visible: true })}
+          onStopPlayer={() => void runHeaderAction({ type: 'KEEPER_STOP' }, 'Background player stopped')}
+        />
+      )}
 
       <CommandPalette
         open={paletteOpen}
