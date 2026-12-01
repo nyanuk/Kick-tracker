@@ -179,6 +179,22 @@ function pickHigherSource(a: CaptureSource, b: CaptureSource): CaptureSource {
   return priority[a] >= priority[b] ? a : b;
 }
 
+function mergeRewardNotes(existingRaw?: string, incomingRaw?: string): string | undefined {
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  for (const raw of [existingRaw, incomingRaw]) {
+    if (!raw) continue;
+    for (const part of raw.split(';')) {
+      const trimmed = part.trim();
+      if (trimmed && !seen.has(trimmed)) {
+        seen.add(trimmed);
+        parts.push(trimmed);
+      }
+    }
+  }
+  return parts.length > 0 ? parts.join('; ') : undefined;
+}
+
 function mergeRewardRecords(
   existing: RewardUnpackRecord,
   incoming: RewardUnpackRecord,
@@ -202,12 +218,7 @@ function mergeRewardRecords(
 
   const caseType = existing.caseType !== 'other' ? existing.caseType : incoming.caseType;
 
-  const existingNotes = existing.notes?.trim() ?? '';
-  const incomingNotes = incoming.notes?.trim() ?? '';
-  const notes =
-    existingNotes && incomingNotes && existingNotes !== incomingNotes
-      ? `${existingNotes}; ${incomingNotes}`
-      : existingNotes || incomingNotes || undefined;
+  const notes = mergeRewardNotes(existing.notes, incoming.notes);
 
   const imageUrl = existing.imageUrl || incoming.imageUrl;
   const collectibleId = existing.collectibleId || incoming.collectibleId;

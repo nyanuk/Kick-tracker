@@ -557,4 +557,28 @@ describe('parseDomRewardsModalSnapshot', () => {
 
     expect(result.streak?.dailyResetAtIso).toBe('2027-01-01T01:00:00.000Z');
   });
+
+  it('deduplicates repeated note segments across alternating upsertRewardUnpack merges', () => {
+    const base = {
+      id: 'kick-reward:1',
+      dedupeKey: 'kick:reward:1',
+      openedAt: '2026-12-01T14:33:00.000Z',
+      caseType: 'watch_event' as const,
+      caseName: 'Sunset Reward Case',
+      itemName: 'Car',
+      itemCategory: 'emote' as const,
+      rarity: 'rare' as const,
+      isDuplicate: false,
+      bonusWatchMinutes: 0,
+      source: 'auto_api' as const,
+    };
+
+    let records = upsertRewardUnpack([], { ...base, notes: 'Synced from Kick Rewards' }).records;
+    records = upsertRewardUnpack(records, { ...base, notes: 'Boxed Kick Reward' }).records;
+    records = upsertRewardUnpack(records, { ...base, notes: 'Synced from Kick Rewards' }).records;
+    records = upsertRewardUnpack(records, { ...base, notes: 'Boxed Kick Reward' }).records;
+
+    expect(records).toHaveLength(1);
+    expect(records[0].notes).toBe('Synced from Kick Rewards; Boxed Kick Reward');
+  });
 });
