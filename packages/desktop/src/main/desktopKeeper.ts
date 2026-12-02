@@ -3122,6 +3122,22 @@ export function createDesktopKeeperEngine(
             const saved = await persistIfChanged(state, nextState);
             return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
           }
+
+          // Twitch actions are routed to the Twitch keeper in the main process.
+          case 'TWITCH_START':
+          case 'TWITCH_STOP':
+          case 'TWITCH_UPDATE_CONFIG':
+          case 'TWITCH_OPEN_LOGIN':
+          case 'TWITCH_CLEAR_SESSION':
+          case 'TWITCH_IMPORT_COOKIE':
+          case 'TWITCH_TOGGLE_WINDOW':
+          case 'TWITCH_SCAN_DROPS_NOW':
+          case 'TWITCH_CLAIM_READY_NOW':
+            return {
+              ok: false,
+              error: 'Twitch actions are handled by the Twitch keeper.',
+              snapshot: buildSnapshot(state, desktopConfig),
+            };
         }
       });
     },

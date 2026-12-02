@@ -1942,6 +1942,65 @@
         padding-top: 4px;
       }
 
+      /* Twitch half of the Live Focus overlay */
+      .kd-session-twitch {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+        --kd-twitch: #A970FF;
+      }
+
+      .kd-session-twitch-compact {
+        padding: 18px;
+        border-radius: 16px;
+        border: 1px solid rgba(169, 112, 255, 0.3);
+        background: linear-gradient(180deg, rgba(169, 112, 255, 0.08), rgba(169, 112, 255, 0.02));
+      }
+
+      .kd-session-badge-twitch {
+        color: var(--kd-twitch);
+        background: rgba(169, 112, 255, 0.12);
+        border-color: rgba(169, 112, 255, 0.45);
+      }
+
+      .kd-session-twitch .kd-session-dot,
+      .kd-session-twitch .kd-session-bar {
+        background: var(--kd-twitch);
+      }
+
+      .kd-session-twitch .kd-session-bar {
+        box-shadow: 0 0 12px rgba(169, 112, 255, 0.45);
+      }
+
+      .kd-session-twitch .kd-session-kpi-value,
+      .kd-session-twitch .kd-session-drop-progress {
+        color: var(--kd-twitch);
+      }
+
+      .kd-session-twitch .kd-session-kpi:hover {
+        border-color: rgba(169, 112, 255, 0.4);
+      }
+
+      .kd-session-twitch .kd-session-drop {
+        border-color: rgba(169, 112, 255, 0.3);
+      }
+
+      .kd-session-twitch .kd-session-gain {
+        color: var(--kd-twitch);
+        background: rgba(169, 112, 255, 0.12);
+        border-color: rgba(169, 112, 255, 0.3);
+      }
+
+      .kd-session-timer-sm {
+        font-size: clamp(36px, 6vw, 56px);
+        animation: none;
+      }
+
+      .kd-btn-twitch {
+        color: #A970FF;
+        border-color: rgba(169, 112, 255, 0.45);
+      }
+
       .kd-live-focus-btn {
         display: inline-flex;
         align-items: center;

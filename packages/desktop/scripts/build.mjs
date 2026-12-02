@@ -72,7 +72,14 @@ async function buildDesktop() {
     fileName: 'dashboardPreload.cjs',
   });
 
-  // 4. Vite React Renderer (relative asset paths for file:// loading in Electron)
+  // 4. Twitch Worker Preload (CJS, electron external, @kick-tracker/core bundled inline)
+  await buildCjsTarget({
+    entry: 'src/preload/twitchPreload.ts',
+    outDir: 'dist/preload',
+    fileName: 'twitchPreload.cjs',
+  });
+
+  // 5. Vite React Renderer (relative asset paths for file:// loading in Electron)
   await build({
     configFile: false,
     root: rootDir,
@@ -92,6 +99,7 @@ async function buildDesktop() {
     'dist/main/index.cjs',
     'dist/preload/kickPreload.cjs',
     'dist/preload/dashboardPreload.cjs',
+    'dist/preload/twitchPreload.cjs',
     'dist/renderer/index.html',
   ];
 
@@ -105,6 +113,7 @@ async function buildDesktop() {
     'dist/main/index.cjs',
     'dist/preload/kickPreload.cjs',
     'dist/preload/dashboardPreload.cjs',
+    'dist/preload/twitchPreload.cjs',
   ]) {
     const content = readFileSync(resolve(rootDir, cjsRel), 'utf8');
     if (content.includes('@kick-tracker/core')) {

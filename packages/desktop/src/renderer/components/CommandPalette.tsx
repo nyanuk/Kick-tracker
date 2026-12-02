@@ -163,7 +163,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
             <kbd className="kd-kbd">Enter</kbd> run
           </span>
           <span>
-            <kbd className="kd-kbd">Alt</kbd>+<kbd className="kd-kbd">1-6</kbd> tabs
+            <kbd className="kd-kbd">Alt</kbd>+<kbd className="kd-kbd">1-7</kbd> tabs
           </span>
         </div>
       </div>

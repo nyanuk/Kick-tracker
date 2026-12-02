@@ -25,6 +25,7 @@ import {
 } from '@kick-tracker/core';
 import {
   IPC_CHANNELS,
+  isTwitchRendererAction,
   type DesktopActionResult,
   type DesktopDialogResult,
   type DesktopImportDialogResult,
@@ -33,7 +34,12 @@ import {
   type DesktopUpdateCheckResult,
 } from '../shared/ipc.js';
 import {
+  TWITCH_WORKER_IPC_CHANNELS,
   WORKER_IPC_CHANNELS,
+  type TwitchDropClaimedPayload,
+  type TwitchGqlTapPayload,
+  type TwitchHeartbeatPayload,
+  type TwitchPointsClaimedPayload,
   type WorkerApiTapPayload,
   type WorkerDomProfilePayload,
   type WorkerDomRewardsPayload,
@@ -60,8 +66,15 @@ import { createFileStore } from './fileStore.js';
 import { createKickWorkerManager } from './kickWorker.js';
 import { createDesktopNotifier } from './notifier.js';
 import { createTrayController } from './tray.js';
+import {
+  createTwitchKeeper,
+  createTwitchPreservingStore,
+  type TwitchKeeper,
+} from './twitchKeeper.js';
+import { createTwitchWorkerManager } from './twitchWorker.js';
 
 const POLL_INTERVAL_MS = 60_000;
+const TWITCH_POLL_INTERVAL_MS = 60_000;
 const WATCHDOG_INTERVAL_MS = 60_000;
 const DROPS_SCAN_INTERVAL_MS = 5 * 60_000;
 
@@ -137,6 +150,7 @@ if (!gotSingleInstanceLock) {
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   let watchdogTimer: ReturnType<typeof setInterval> | null = null;
   let dropsTimer: ReturnType<typeof setInterval> | null = null;
+  let twitchPollTimer: ReturnType<typeof setInterval> | null = null;
 
   app.on('window-all-closed', () => {
     // Keep background Kick worker and tray alive until user chooses Quit from the tray.
@@ -219,6 +233,7 @@ if (!gotSingleInstanceLock) {
 
     const kickPreloadPath = path.resolve(__dirname, '../preload/kickPreload.cjs');
     const dashboardPreloadPath = path.resolve(__dirname, '../preload/dashboardPreload.cjs');
+    const twitchPreloadPath = path.resolve(__dirname, '../preload/twitchPreload.cjs');
     const rendererHtmlPath = path.resolve(__dirname, '../renderer/index.html');
     const trayIconPath = resolveTrayIconPath();
     const appIconPath = resolveAppIconPath();
@@ -228,6 +243,8 @@ if (!gotSingleInstanceLock) {
     let openDashboardRef: (() => void) | null = null;
     let runPollTickRef: (() => Promise<void>) | null = null;
     let runAccountSyncTickRef: (() => Promise<void>) | null = null;
+    let twitchKeeperRef: TwitchKeeper | null = null;
+    let lastEngineSnapshot: DesktopStateSnapshot | null = null;
     let lastKnownHasSessionCookie = false;
     let autoSyncFromLoginInFlight = false;
 
@@ -256,9 +273,11 @@ if (!gotSingleInstanceLock) {
 
     const flushSnapshot = (): void => {
       snapshotFlushTimer = null;
-      const snap = pendingSnapshot;
+      const pending = pendingSnapshot;
       pendingSnapshot = null;
-      if (!snap) return;
+      if (!pending) return;
+      // Attach the freshest Twitch status/state at send time.
+      const snap = twitchKeeperRef ? twitchKeeperRef.attachStatus(pending) : pending;
       trayRef?.update(snap);
       if (dashboardWindow && !dashboardWindow.isDestroyed()) {
         pendingDashboardSnapshot = snap;
@@ -267,10 +286,16 @@ if (!gotSingleInstanceLock) {
     };
 
     const publishSnapshot = (snapshot: DesktopStateSnapshot): void => {
+      lastEngineSnapshot = snapshot;
       pendingSnapshot = snapshot;
       if (snapshotFlushTimer === null) {
         snapshotFlushTimer = setTimeout(flushSnapshot, SNAPSHOT_COALESCE_MS);
       }
+    };
+
+    // Twitch-only changes re-publish the last engine snapshot with fresh Twitch data.
+    const publishTwitchChange = (): void => {
+      if (lastEngineSnapshot) publishSnapshot(lastEngineSnapshot);
     };
 
     const kickWorker = createKickWorkerManager({
@@ -317,6 +342,39 @@ if (!gotSingleInstanceLock) {
       isAppQuitting: () => isQuitting,
     });
 
+    const twitchWorker = createTwitchWorkerManager({
+      preloadPath: twitchPreloadPath,
+      initialConfig,
+      logDiagnostic: appendWorkerLog,
+      isAppQuitting: () => isQuitting,
+      onLoginDetected: () => {
+        openDashboardRef?.();
+        void twitchKeeperRef?.handleLoginDetected().catch(() => {});
+      },
+      onAuthCookieChanged: (hasAuthCookie) => {
+        twitchKeeperRef?.handleAuthCookieChanged(hasAuthCookie);
+      },
+      onUserClosedWindow: () => {
+        twitchKeeperRef?.handleWindowClosedByUser();
+      },
+      onLoginWindowClosed: publishTwitchChange,
+    });
+
+    const twitchKeeper = createTwitchKeeper({
+      store,
+      worker: twitchWorker,
+      onChange: publishTwitchChange,
+      notify: async (key, title, message) => {
+        await notifier.notifyOnce(key, title, message);
+      },
+      logDiagnostic: appendWorkerLog,
+    });
+    twitchKeeperRef = twitchKeeper;
+
+    // The Kick engine writes AppState it loaded earlier; never let that clobber
+    // the Twitch block, except for deliberate state imports.
+    const engineStore = createTwitchPreservingStore(store);
+
     let defaultBrowserInfo: DefaultBrowserInfo | undefined;
     const browserAuthBridge = createBrowserAuthBridge({
       openExternalUrl: (targetUrl) => shell.openExternal(targetUrl),
@@ -354,7 +412,7 @@ if (!gotSingleInstanceLock) {
     });
 
     const engine = createDesktopKeeperEngine({
-      store,
+      store: engineStore,
       actions: {
         ...kickWorker.actions,
         startBrowserLogin: (opts) => browserAuthBridge.startLoginFlow(opts),
@@ -481,12 +539,37 @@ if (!gotSingleInstanceLock) {
     };
     openDashboardRef = openOrFocusDashboard;
 
+    /** Run a state import so it may replace the Twitch block, then reload the keeper. */
+    const importStateWithTwitch = async (
+      action: Extract<DesktopRendererAction, { type: 'IMPORT_STATE' }>,
+    ): Promise<Awaited<ReturnType<typeof engine.dispatchAction>>> => {
+      const res = await engineStore.withTwitchWrites(() => engine.dispatchAction(action));
+      if (res.ok) {
+        await twitchKeeper.reloadFromStore();
+      }
+      return res;
+    };
+
     const dispatchAndPublish = async (
       action: DesktopRendererAction,
     ): Promise<DesktopActionResult> => {
-      const result = await engine.dispatchAction(action);
+      if (isTwitchRendererAction(action)) {
+        const twitchResult = await twitchKeeper.handleAction(action);
+        const engineSnapshot = await engine.getSnapshot();
+        publishSnapshot(engineSnapshot);
+        const snapshot = twitchKeeper.attachStatus(engineSnapshot);
+        return twitchResult.ok
+          ? { ok: true, snapshot }
+          : { ok: false, error: twitchResult.error ?? 'Twitch action failed' };
+      }
+
+      const result =
+        action.type === 'IMPORT_STATE'
+          ? await importStateWithTwitch(action)
+          : await engine.dispatchAction(action);
       if (action.type === 'UPDATE_DESKTOP_CONFIG') {
         await kickWorker.syncDesktopConfig(result.snapshot.desktopConfig);
+        await twitchWorker.syncDesktopConfig(result.snapshot.desktopConfig);
       } else if (action.type === 'SET_PREVIEW_UNMUTED') {
         kickWorker.syncPreviewUnmuted(result.snapshot.status.isPreviewUnmuted);
       } else if (action.type === 'CLEAR_KICK_SESSION') {
@@ -538,7 +621,7 @@ if (!gotSingleInstanceLock) {
       }
       publishSnapshot(result.snapshot);
       return result.ok
-        ? { ok: true, snapshot: result.snapshot }
+        ? { ok: true, snapshot: twitchKeeper.attachStatus(result.snapshot) }
         : { ok: false, error: result.error ?? 'Action failed' };
     };
 
@@ -674,7 +757,13 @@ if (!gotSingleInstanceLock) {
         clearInterval(dropsTimer);
         dropsTimer = null;
       }
+      if (twitchPollTimer !== null) {
+        clearInterval(twitchPollTimer);
+        twitchPollTimer = null;
+      }
       browserAuthBridge.destroy();
+      twitchKeeper.destroy();
+      twitchWorker.destroy();
       kickWorker.destroy();
       tray.destroy();
     });
@@ -694,7 +783,7 @@ if (!gotSingleInstanceLock) {
       IPC_CHANNELS.GET_SNAPSHOT,
       async (event): Promise<DesktopStateSnapshot> => {
         assertFromDashboard(event);
-        return engine.getSnapshot();
+        return twitchKeeper.attachStatus(await engine.getSnapshot());
       },
     );
 
@@ -757,12 +846,12 @@ if (!gotSingleInstanceLock) {
           }
           const filePath = openResult.filePaths[0];
           const rawJson = await fs.readFile(filePath, 'utf8');
-          const res = await engine.dispatchAction({ type: 'IMPORT_STATE', rawJson, mode });
+          const res = await importStateWithTwitch({ type: 'IMPORT_STATE', rawJson, mode });
           publishSnapshot(res.snapshot);
           if (!res.ok) {
             return { ok: false, filePath, error: res.error ?? 'Import failed.' };
           }
-          return { ok: true, filePath, snapshot: res.snapshot };
+          return { ok: true, filePath, snapshot: twitchKeeper.attachStatus(res.snapshot) };
         } catch (err) {
           return {
             ok: false,
@@ -924,6 +1013,45 @@ if (!gotSingleInstanceLock) {
       },
     );
 
+    // Twitch Worker preload IPC listeners (strictly verified against Twitch worker webContents id)
+    const isFromTwitchWorker = (event: IpcMainEvent): boolean => {
+      const workerId = twitchWorker.getWebContentsId();
+      return workerId !== null && event.sender.id === workerId;
+    };
+
+    ipcMain.on(TWITCH_WORKER_IPC_CHANNELS.GQL_TAP, (event: IpcMainEvent, data: TwitchGqlTapPayload) => {
+      if (!isFromTwitchWorker(event) || !data) return;
+      void twitchKeeper.handleGqlTap(data).catch(() => {});
+    });
+
+    ipcMain.on(
+      TWITCH_WORKER_IPC_CHANNELS.HEARTBEAT,
+      (event: IpcMainEvent, heartbeat: TwitchHeartbeatPayload) => {
+        if (!isFromTwitchWorker(event) || !heartbeat) return;
+        void twitchKeeper.handleHeartbeat(heartbeat).catch(() => {});
+      },
+    );
+
+    ipcMain.on(
+      TWITCH_WORKER_IPC_CHANNELS.POINTS_CLAIMED,
+      (event: IpcMainEvent, data: TwitchPointsClaimedPayload) => {
+        if (!isFromTwitchWorker(event) || !data) return;
+        void twitchKeeper.handlePointsClaimed(data).catch(() => {});
+      },
+    );
+
+    ipcMain.on(
+      TWITCH_WORKER_IPC_CHANNELS.DROP_CLAIMED,
+      (event: IpcMainEvent, data: TwitchDropClaimedPayload) => {
+        if (!isFromTwitchWorker(event) || !data) return;
+        void twitchKeeper.handleDropClaimed(data).catch(() => {});
+      },
+    );
+
+    await twitchKeeper.init().catch((err: unknown) => {
+      appendWorkerLog(`twitch-keeper-init-failed: ${err instanceof Error ? err.message : String(err)}`);
+    });
+
     // Reconcile startup state, mute worker, update tray, and start background timers
     const startupSnapshot = await engine.reconcileStartup();
     lastKnownHasSessionCookie = startupSnapshot.status.hasSavedSessionCookie;
@@ -958,5 +1086,14 @@ if (!gotSingleInstanceLock) {
     dropsTimer = setInterval(() => {
       void runAccountSyncTick().catch(() => {});
     }, DROPS_SCAN_INTERVAL_MS);
+
+    if (twitchKeeper.isEnabled()) {
+      void twitchKeeper.runPollTick().catch(() => {});
+    }
+    twitchPollTimer = setInterval(() => {
+      if (twitchKeeper.isEnabled()) {
+        void twitchKeeper.runPollTick().catch(() => {});
+      }
+    }, TWITCH_POLL_INTERVAL_MS);
   });
 }

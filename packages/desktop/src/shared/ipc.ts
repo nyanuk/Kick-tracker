@@ -6,6 +6,7 @@ import type {
   KeeperConfig,
   KickChallengeStatus,
   RewardUnpackRecord,
+  TwitchConfig,
   UiPrefs,
 } from '@kick-tracker/core';
 import type { DesktopConfig } from './desktopConfig.js';
@@ -66,6 +67,22 @@ export interface ActiveSessionTelemetry {
   dropsClaimedGained: number;
   rewardsGained: number;
   recentGains: string[];
+  /** Seconds since `startedAtIso` (filled by the Twitch keeper). */
+  uptimeSeconds?: number;
+  /** Twitch Channel Points earned this session (Twitch keeper only). */
+  channelPointsGained?: number;
+}
+
+/** Runtime (non-persisted) status of the Twitch background worker. */
+export interface TwitchRuntimeStatus {
+  isWindowVisible: boolean;
+  hasSavedSessionCookie: boolean;
+  inAppLoginPending: boolean;
+  activeSession: ActiveSessionTelemetry | null;
+  liveChannels: Record<string, ChannelLiveInfo>;
+  dropsCampaigns: DropCampaignProgress[];
+  activeDropCampaignId: string | null;
+  dropsLastScannedAt: string | null;
 }
 
 export interface DesktopRuntimeStatus {
@@ -93,6 +110,8 @@ export interface DesktopRuntimeStatus {
     syncing: boolean;
   };
   activeSession: ActiveSessionTelemetry | null;
+  /** Twitch worker status; attached by the main process when Twitch support is loaded. */
+  twitch?: TwitchRuntimeStatus;
 }
 
 export interface DesktopStateSnapshot {
@@ -132,7 +151,38 @@ export type DesktopRendererAction =
   | { type: 'DOWNLOAD_COLLECTIBLES_LIBRARY' }
   | { type: 'OPEN_COLLECTIBLES_PAGE' }
   | { type: 'CLAIM_READY_NOW' }
-  | { type: 'CLEAR_AUTH_BLOCKED' };
+  | { type: 'CLEAR_AUTH_BLOCKED' }
+  | TwitchRendererAction;
+
+export type TwitchRendererAction =
+  | { type: 'TWITCH_START' }
+  | { type: 'TWITCH_STOP' }
+  | { type: 'TWITCH_UPDATE_CONFIG'; patch: Partial<TwitchConfig> }
+  | { type: 'TWITCH_OPEN_LOGIN' }
+  | { type: 'TWITCH_CLEAR_SESSION' }
+  | { type: 'TWITCH_IMPORT_COOKIE'; cookieValue: string }
+  | { type: 'TWITCH_TOGGLE_WINDOW'; visible?: boolean }
+  | { type: 'TWITCH_SCAN_DROPS_NOW' }
+  | { type: 'TWITCH_CLAIM_READY_NOW' };
+
+const TWITCH_ACTION_TYPES: ReadonlySet<string> = new Set<TwitchRendererAction['type']>([
+  'TWITCH_START',
+  'TWITCH_STOP',
+  'TWITCH_UPDATE_CONFIG',
+  'TWITCH_OPEN_LOGIN',
+  'TWITCH_CLEAR_SESSION',
+  'TWITCH_IMPORT_COOKIE',
+  'TWITCH_TOGGLE_WINDOW',
+  'TWITCH_SCAN_DROPS_NOW',
+  'TWITCH_CLAIM_READY_NOW',
+]);
+
+/** True for actions owned by the Twitch keeper rather than the Kick engine. */
+export function isTwitchRendererAction(
+  action: DesktopRendererAction,
+): action is TwitchRendererAction {
+  return TWITCH_ACTION_TYPES.has(action.type);
+}
 
 export const IPC_CHANNELS = {
   GET_SNAPSHOT: 'kick-desktop:get-snapshot',

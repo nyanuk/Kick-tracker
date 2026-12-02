@@ -260,6 +260,76 @@ export interface DebugCaptureEntry {
   sanitizedPreview: unknown; // cap 30
 }
 
+export interface TwitchConfig {
+  enabled: boolean;
+  priorityChannels: string[];
+  autoDropsEnabled: boolean;
+  dropsPinnedCampaignId: string | null;
+  dropsExcludedCampaignIds: string[];
+  dropsPriorityCampaignIds: string[];
+  dropsExcludedCategories: string[];
+  autoClaimDropsEnabled: boolean; // MUST default to false
+  autoClaimChannelPointsEnabled: boolean;
+  ecoMode160p: boolean;
+  tabMute: boolean;
+  pollIntervalSeconds: number; // default 60
+}
+
+export interface TwitchRuntime {
+  username: string | null;
+  activeChannelSlug: string | null;
+  playbackState: PlaybackState;
+  lastHeartbeatAt: string | null;
+  lastSwitchAt: string | null;
+  channelPointsClaimedCount: number;
+  dropsClaimedCount: number;
+  healthLog: HealthLogEntry[]; // cap 200
+}
+
+export interface TwitchState {
+  config: TwitchConfig;
+  runtime: TwitchRuntime;
+  channelStats: Record<string, ChannelStats>;
+  dropsCampaigns: DropCampaignProgress[];
+  dropsLastScannedAt: string | null;
+}
+
+/**
+ * Create a fresh Twitch state block with safe defaults (Twitch disabled,
+ * drop auto-claim off, channel points auto-claim on).
+ */
+export function createDefaultTwitchState(): TwitchState {
+  return {
+    config: {
+      enabled: false,
+      priorityChannels: [],
+      autoDropsEnabled: false,
+      dropsPinnedCampaignId: null,
+      dropsExcludedCampaignIds: [],
+      dropsPriorityCampaignIds: [],
+      dropsExcludedCategories: [],
+      autoClaimDropsEnabled: false,
+      autoClaimChannelPointsEnabled: true,
+      ecoMode160p: true,
+      tabMute: true,
+      pollIntervalSeconds: 60,
+    },
+    runtime: {
+      username: null,
+      activeChannelSlug: null,
+      playbackState: 'idle',
+      lastHeartbeatAt: null,
+      lastSwitchAt: null,
+      channelPointsClaimedCount: 0,
+      dropsClaimedCount: 0,
+      healthLog: [],
+    },
+    channelStats: {},
+    dropsCampaigns: [],
+    dropsLastScannedAt: null,
+  };
+}
+
 export interface AppState {
   schemaVersion: typeof CURRENT_SCHEMA_VERSION;
   profileProgress: ProfileProgress | null;
@@ -273,6 +343,7 @@ export interface AppState {
   keeperRuntime: KeeperRuntime;
   uiPrefs: UiPrefs;
   debugCaptures: DebugCaptureEntry[]; // cap 30
+  twitch?: TwitchState; // absent until Twitch support is first used
 }
 
 /**

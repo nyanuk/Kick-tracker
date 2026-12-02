@@ -2,6 +2,16 @@
 
 All notable changes to Kick Tracker are documented here.
 
+## [0.3.0] - 2026-12-02
+
+### Added
+- **Unified Twitch Support** alongside Kick in the same desktop app:
+  - **Twitch Tab (`Alt+3`)** with in-app Twitch sign-in (`twitch.tv/login`) and `auth-token` cookie import.
+  - **Dedicated Twitch Background Worker** (`persist:twitch`, 1-FPS / hidden / micro-window, 160p eco mode, chat/image suppression).
+  - **Twitch Drops EDF Scheduler** with multi-drop priority ordering (`Priority #N`, `↑`/`↓`), `Pin`, `Skip`, and `Skip Game` exclusions.
+  - **Auto-Claim Channel Points Bonus Chests** and **Auto-Claim Completed Twitch Drops**.
+  - **Live Focus (`ActiveSessionOverlay`)** support for Kick, Twitch, or both running simultaneously.
+
 ## [0.2.3] - 2026-12-01
 
 ### Fixed

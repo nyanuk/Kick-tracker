@@ -1,6 +1,6 @@
 {
   "name": "@kick-tracker/desktop",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "private": true,
   "main": "dist/main/index.cjs",
   "type": "module",

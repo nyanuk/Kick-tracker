@@ -26,6 +26,7 @@ import { DropsTab } from './tabs/DropsTab.js';
 import { OverviewTab } from './tabs/OverviewTab.js';
 import { RewardsTab, type ManualRewardPayload } from './tabs/RewardsTab.js';
 import { SettingsTab } from './tabs/SettingsTab.js';
+import { TwitchTab } from './tabs/TwitchTab.js';
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette.js';
 import { ToastStack, useToasts } from './components/ToastStack.js';
 import { ActiveSessionOverlay } from './components/ActiveSessionOverlay.js';
@@ -39,6 +40,7 @@ import {
 export type DashboardTabId =
   | 'overview'
   | 'drops'
+  | 'twitch'
   | 'rewards'
   | 'collectibles'
   | 'channels'
@@ -53,6 +55,7 @@ export interface DashboardAppProps {
 const TABS: Array<{ id: DashboardTabId; label: string }> = [
   { id: 'overview', label: 'Overview' },
   { id: 'drops', label: 'Drops' },
+  { id: 'twitch', label: 'Twitch' },
   { id: 'rewards', label: 'Rewards' },
   { id: 'collectibles', label: 'Collectibles' },
   { id: 'channels', label: 'Channels' },
@@ -66,6 +69,7 @@ function resolveInitialTab(initialTab?: DashboardTabId): DashboardTabId {
     if (
       hash === 'overview' ||
       hash === 'drops' ||
+      hash === 'twitch' ||
       hash === 'rewards' ||
       hash === 'collectibles' ||
       hash === 'channels' ||
@@ -132,7 +136,11 @@ export function DashboardApp({
   const [showSignInSetup, setShowSignInSetup] = useState<boolean>(false);
   // Full-screen Active Session view. Tests pass `initialTab`, so they keep the tab view.
   const [focusViewOpen, setFocusViewOpen] = useState<boolean>(() =>
-    Boolean(initialSnapshot?.appState.keeperConfig.enabled && initialTab === undefined),
+    Boolean(
+      (initialSnapshot?.appState.keeperConfig.enabled ||
+        initialSnapshot?.appState.twitch?.config.enabled) &&
+        initialTab === undefined,
+    ),
   );
   const [availableUpdate, setAvailableUpdate] = useState<DesktopUpdateCheckResult | null>(null);
   const [updateBannerDismissed, setUpdateBannerDismissed] = useState<boolean>(false);
@@ -165,22 +173,24 @@ export function DashboardApp({
     };
   }, [initialSnapshot, updateToken]);
 
-  // Open the focus view when the tracker starts; close it when it stops.
-  const keeperEnabledFlag = snapshot?.appState.keeperConfig.enabled;
-  const prevKeeperEnabledRef = useRef<boolean | undefined>(keeperEnabledFlag);
+  // Open the focus view when a player (Kick or Twitch) starts; close it when both stop.
+  const liveEnabledFlag = snapshot
+    ? Boolean(snapshot.appState.keeperConfig.enabled || snapshot.appState.twitch?.config.enabled)
+    : undefined;
+  const prevLiveEnabledRef = useRef<boolean | undefined>(liveEnabledFlag);
   useEffect(() => {
-    const prev = prevKeeperEnabledRef.current;
-    prevKeeperEnabledRef.current = keeperEnabledFlag;
-    if (keeperEnabledFlag === undefined || keeperEnabledFlag === prev) return;
-    if (!keeperEnabledFlag) {
+    const prev = prevLiveEnabledRef.current;
+    prevLiveEnabledRef.current = liveEnabledFlag;
+    if (liveEnabledFlag === undefined || liveEnabledFlag === prev) return;
+    if (!liveEnabledFlag) {
       setFocusViewOpen(false);
     } else if (prev === false || initialTab === undefined) {
       setFocusViewOpen(true);
     }
-  }, [keeperEnabledFlag, initialTab]);
+  }, [liveEnabledFlag, initialTab]);
 
   // Keep the page behind the overlay from scrolling.
-  const overlayVisible = Boolean(keeperEnabledFlag && focusViewOpen);
+  const overlayVisible = Boolean(liveEnabledFlag && focusViewOpen);
   useEffect(() => {
     if (!overlayVisible || typeof document === 'undefined') return;
     const previous = document.body.style.overflow;
@@ -222,7 +232,7 @@ export function DashboardApp({
         setPaletteOpen((open) => !open);
         return;
       }
-      if (event.altKey && !event.ctrlKey && !event.metaKey && /^[1-6]$/.test(event.key)) {
+      if (event.altKey && !event.ctrlKey && !event.metaKey && /^[1-7]$/.test(event.key)) {
         const tab = TABS[Number(event.key) - 1];
         if (tab) {
           event.preventDefault();
@@ -468,6 +478,8 @@ export function DashboardApp({
   };
 
   const keeperEnabled = appState.keeperConfig.enabled;
+  const twitchEnabled = Boolean(appState.twitch?.config.enabled);
+  const liveEnabled = keeperEnabled || twitchEnabled;
   const autoDropsEnabled = appState.keeperConfig.autoDropsEnabled;
   const paletteCommands: PaletteCommand[] = [
     ...TABS.map((tab, idx) => ({
@@ -475,10 +487,10 @@ export function DashboardApp({
       label: `Go to ${tab.label}`,
       group: 'Navigate',
       hint: `Alt+${idx + 1}`,
-      keywords: 'tab open page',
+      keywords: tab.id === 'twitch' ? 'tab open page twitch drops channel points' : 'tab open page',
       run: () => handleSelectTab(tab.id),
     })),
-    ...(keeperEnabled
+    ...(liveEnabled
       ? [
           {
             id: 'live-focus',
@@ -508,6 +520,26 @@ export function DashboardApp({
       keywords: 'preview stream',
       disabled: busyWorkerControl,
       run: () => void runHeaderAction({ type: 'TOGGLE_KICK_WINDOW' }),
+    },
+    {
+      id: 'twitch-player-toggle',
+      label: twitchEnabled ? 'Stop Twitch Player' : 'Start Twitch Player',
+      group: 'Twitch',
+      keywords: 'twitch player worker play pause',
+      disabled: busyWorkerControl,
+      run: () =>
+        void runHeaderAction(
+          { type: twitchEnabled ? 'TWITCH_STOP' : 'TWITCH_START' },
+          twitchEnabled ? 'Twitch player stopped' : 'Twitch player started',
+        ),
+    },
+    {
+      id: 'twitch-scan-drops',
+      label: 'Scan Twitch Drops',
+      group: 'Twitch',
+      keywords: 'twitch refresh campaigns drops',
+      disabled: busyWorkerControl,
+      run: () => void runHeaderAction({ type: 'TWITCH_SCAN_DROPS_NOW' }, 'Twitch drops scan complete'),
     },
     {
       id: 'auto-drops',
@@ -643,7 +675,7 @@ export function DashboardApp({
                 </button>
               );
             })()}
-            {keeperEnabled && !focusViewOpen && (
+            {liveEnabled && !focusViewOpen && (
               <button
                 type="button"
                 className="kd-btn kd-live-focus-btn"
@@ -1171,6 +1203,15 @@ export function DashboardApp({
           />
         )}
 
+        {activeTab === 'twitch' && (
+          <TwitchTab
+            snapshot={snapshot}
+            nowMs={effectiveNowMs}
+            busy={busyWorkerControl}
+            onDispatch={dispatch}
+          />
+        )}
+
         {activeTab === 'rewards' && (
           <RewardsTab
             state={appState}
@@ -1256,7 +1297,7 @@ export function DashboardApp({
         )}
       </main>
 
-      {keeperEnabled && focusViewOpen && (
+      {liveEnabled && focusViewOpen && (
         <ActiveSessionOverlay
           appState={appState}
           status={status}
@@ -1265,6 +1306,12 @@ export function DashboardApp({
           onShowDashboard={() => setFocusViewOpen(false)}
           onPreviewKickWindow={() => void runHeaderAction({ type: 'TOGGLE_KICK_WINDOW', visible: true })}
           onStopPlayer={() => void runHeaderAction({ type: 'KEEPER_STOP' }, 'Background player stopped')}
+          onPreviewTwitchWindow={() =>
+            void runHeaderAction({ type: 'TWITCH_TOGGLE_WINDOW', visible: true })
+          }
+          onStopTwitchPlayer={() =>
+            void runHeaderAction({ type: 'TWITCH_STOP' }, 'Twitch player stopped')
+          }
           availableUpdate={visibleUpdate}
           installingUpdate={installingUpdate}
           onInstallUpdate={() => void handleInstallUpdate()}

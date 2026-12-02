@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { createDefaultAppState } from '@kick-tracker/core';
+import { createDefaultAppState, createDefaultTwitchState } from '@kick-tracker/core';
 import { createDefaultDesktopConfig } from '../src/shared/desktopConfig.js';
 import { createDefaultRuntimeStatus, type DesktopStateSnapshot } from '../src/shared/ipc.js';
 import { DashboardApp } from '../src/renderer/DashboardApp.js';
@@ -20,6 +20,7 @@ import {
   deriveDashboardMetrics,
   deriveWatchTimeRewardCalculations,
 } from '../src/renderer/desktopView.js';
+import { TwitchTab, normalizeTwitchSlugInput } from '../src/renderer/tabs/TwitchTab.js';
 
 const NOW_MS = Date.parse('2026-11-28T15:00:00.000Z');
 
@@ -106,6 +107,258 @@ function makeActiveSnapshot(): DesktopStateSnapshot {
     },
   };
 }
+
+/** Snapshot with a signed-in Twitch account, one priority channel and two drop campaigns. */
+function makeTwitchSnapshot(opts: { kickEnabled: boolean; twitchEnabled: boolean }): DesktopStateSnapshot {
+  const base = opts.kickEnabled ? makeActiveSnapshot() : makeSnapshot();
+  const twitch = createDefaultTwitchState();
+  const campaign = {
+    id: 'tw-camp-1',
+    name: 'Rust Twitch Drops',
+    organizationName: null,
+    categoryName: 'Rust',
+    categorySlug: 'rust',
+    eligibleChannelSlugs: ['shroud'],
+    startsAt: '2026-11-27T00:00:00.000Z',
+    endsAt: '2026-12-05T00:00:00.000Z',
+    status: 'active' as const,
+    progressMinutes: 60,
+    maxRequiredMinutes: 240,
+    remainingMinutes: 180,
+    allClaimed: false,
+    hasReadyReward: false,
+    rewards: [
+      { id: 'tw-r1', name: 'Twitch Hoodie', requiredMinutes: 120, progressMinutes: 60, claimed: false, readyToClaim: false },
+      { id: 'tw-r2', name: 'Twitch Rifle', requiredMinutes: 240, progressMinutes: 60, claimed: false, readyToClaim: false },
+    ],
+    updatedAt: '2026-11-28T15:00:00.000Z',
+  };
+  const skipped = {
+    ...campaign,
+    id: 'tw-camp-2',
+    name: 'Valorant Twitch Drops',
+    categoryName: 'Valorant',
+    categorySlug: 'valorant',
+    rewards: [{ ...campaign.rewards[0], id: 'tw-r3', name: 'Valorant Spray' }],
+  };
+  twitch.config = {
+    ...twitch.config,
+    enabled: opts.twitchEnabled,
+    autoDropsEnabled: true,
+    priorityChannels: ['shroud'],
+    dropsPriorityCampaignIds: ['tw-camp-1'],
+    dropsExcludedCategories: ['valorant'],
+  };
+  twitch.runtime = {
+    ...twitch.runtime,
+    username: 'tw_tester',
+    activeChannelSlug: 'shroud',
+    playbackState: 'playing',
+    channelPointsClaimedCount: 7,
+    dropsClaimedCount: 3,
+  };
+  twitch.dropsCampaigns = [campaign, skipped];
+  twitch.dropsLastScannedAt = '2026-11-28T14:55:00.000Z';
+  const liveChannels = {
+    shroud: { slug: 'shroud', isLive: true, category: 'Rust', categorySlug: 'rust', viewerCount: 12000 },
+  };
+  return {
+    ...base,
+    appState: { ...base.appState, twitch },
+    status: {
+      ...base.status,
+      twitch: {
+        isWindowVisible: false,
+        hasSavedSessionCookie: true,
+        inAppLoginPending: false,
+        liveChannels,
+        dropsCampaigns: twitch.dropsCampaigns,
+        activeDropCampaignId: 'tw-camp-1',
+        dropsLastScannedAt: twitch.dropsLastScannedAt,
+        activeSession: opts.twitchEnabled
+          ? {
+              startedAtIso: new Date(NOW_MS - (30 * 60 + 15) * 1000).toISOString(),
+              baselineWatchMinutes: 0,
+              baselineLevel: null,
+              baselinePercentToNext: null,
+              baselineClaimedDropsCount: 3,
+              baselineRewardsCount: 0,
+              watchMinutesGained: 30,
+              dropsClaimedGained: 1,
+              rewardsGained: 0,
+              recentGains: ['Channel Points bonus on shroud'],
+              uptimeSeconds: 30 * 60 + 15,
+              channelPointsGained: 350,
+            }
+          : null,
+      },
+    },
+  };
+}
+
+describe('Twitch tab & Twitch Live Focus', () => {
+  it('normalizes pasted Twitch channel names and URLs', () => {
+    expect(normalizeTwitchSlugInput('  @Shroud ')).toBe('shroud');
+    expect(normalizeTwitchSlugInput('https://www.twitch.tv/Some_User/videos')).toBe('some_user');
+    expect(normalizeTwitchSlugInput('bad slug')).toBeNull();
+  });
+
+  it('TwitchTab renders account, player controls, toggles, priority channels and the drops queue', () => {
+    const snap = makeTwitchSnapshot({ kickEnabled: false, twitchEnabled: false });
+    const html = renderToStaticMarkup(
+      createElement(TwitchTab, {
+        snapshot: snap,
+        nowMs: NOW_MS,
+        onDispatch: async () => ({ ok: true as const }),
+      }),
+    ).replace(/<!-- -->/g, '');
+
+    expect(html).toContain('Twitch Account &amp; Player');
+    expect(html).toContain('Connected');
+    expect(html).toContain('@tw_tester');
+    expect(html).toContain('Sign In to Twitch');
+    expect(html).toContain('Clear Session');
+    expect(html).toContain('<code>auth-token</code>');
+    expect(html).toContain('Start Twitch Player');
+    expect(html).toContain('Preview Twitch Window');
+    expect(html).toContain('Scan Drops Now');
+    expect(html).toContain('Claim Ready Drops');
+    expect(html).toContain('Auto-Farm Twitch Drops');
+    expect(html).toContain('Auto-Claim Completed Drops');
+    expect(html).toContain('Auto-Claim Channel Points Chests');
+    expect(html).toContain('Eco Mode (160p)');
+    expect(html).toContain('Mute Audio');
+
+    expect(html).toContain('Priority Channels');
+    expect(html).toContain('>shroud<');
+    expect(html).toContain('Live • Rust');
+    expect(html).toContain('Remove');
+
+    expect(html).toContain('Twitch Drops Queue');
+    expect(html).toContain('kd-subcard kd-disclosure kd-queue-card');
+    expect(html).toContain('Rust Twitch Drops');
+    expect(html).toContain('Valorant Twitch Drops');
+    expect(html).toContain('Priority #1');
+    expect(html).toContain('↑');
+    expect(html).toContain('↓');
+    expect(html).toContain('>Pin<');
+    expect(html).toContain('>Skip<');
+    expect(html).toContain('Skip Game');
+    expect(html).toContain('Include Game');
+    expect(html).toContain('>All<');
+    expect(html).toContain('>Active<');
+    expect(html).toContain('Skipped (1)');
+    expect(html).toContain('Excluded Games');
+    expect(html).toContain('kd-game-pill');
+  });
+
+  it('TwitchTab shows Not signed in and Stop Twitch Player depending on state', () => {
+    const snap = makeTwitchSnapshot({ kickEnabled: false, twitchEnabled: true });
+    const signedOut = {
+      ...snap,
+      status: { ...snap.status, twitch: { ...snap.status.twitch!, hasSavedSessionCookie: false } },
+    };
+    const html = renderToStaticMarkup(
+      createElement(TwitchTab, {
+        snapshot: signedOut,
+        nowMs: NOW_MS,
+        onDispatch: async () => ({ ok: true as const }),
+      }),
+    );
+    expect(html).toContain('Not signed in');
+    expect(html).not.toContain('@tw_tester');
+    expect(html).toContain('Stop Twitch Player');
+  });
+
+  it('ActiveSessionOverlay renders Twitch session stats next to the Kick session', () => {
+    const snap = makeTwitchSnapshot({ kickEnabled: true, twitchEnabled: true });
+    const html = renderToStaticMarkup(
+      createElement(ActiveSessionOverlay, {
+        appState: snap.appState,
+        status: snap.status,
+        nowMsOverride: NOW_MS,
+        onShowDashboard: () => undefined,
+        onPreviewKickWindow: () => undefined,
+        onStopPlayer: () => undefined,
+        onPreviewTwitchWindow: () => undefined,
+        onStopTwitchPlayer: () => undefined,
+      }),
+    ).replace(/<!-- -->/g, '');
+    // Kick half stays intact.
+    expect(html).toContain('LIVE SESSION');
+    expect(html).toContain('#xqc');
+    expect(html).toContain('01:02:03');
+    expect(html).toContain('Preview Kick Window');
+    expect(html).toContain('Stop Background Player');
+    // Twitch half.
+    expect(html).toContain('kd-session-twitch kd-session-twitch-compact');
+    expect(html).toContain('TWITCH LIVE');
+    expect(html).toContain('#shroud');
+    expect(html).toContain('@tw_tester');
+    expect(html).toContain('00:30:15');
+    expect(html).toContain('+30m');
+    expect(html).toContain('Channel Points Chests Claimed');
+    expect(html).toContain('>7<');
+    expect(html).toContain('+350');
+    expect(html).toContain('Twitch Drop Target');
+    expect(html).toContain('Next: Twitch Hoodie');
+    expect(html).toContain('Channel Points bonus on shroud');
+    expect(html).toContain('Preview Twitch Window');
+    expect(html).toContain('Stop Twitch Player');
+  });
+
+  it('ActiveSessionOverlay shows only the Twitch session when Kick is stopped', () => {
+    const snap = makeTwitchSnapshot({ kickEnabled: false, twitchEnabled: true });
+    const html = renderToStaticMarkup(
+      createElement(ActiveSessionOverlay, {
+        appState: snap.appState,
+        status: snap.status,
+        nowMsOverride: NOW_MS,
+        onShowDashboard: () => undefined,
+        onPreviewKickWindow: () => undefined,
+        onStopPlayer: () => undefined,
+        onPreviewTwitchWindow: () => undefined,
+        onStopTwitchPlayer: () => undefined,
+      }),
+    ).replace(/<!-- -->/g, '');
+    expect(html).toContain('TWITCH LIVE');
+    expect(html).toContain('00:30:15');
+    expect(html).toContain('Drops Claimed');
+    expect(html).toContain('Stop Twitch Player');
+    expect(html).not.toContain('kd-session-twitch-compact');
+    expect(html).not.toContain('Preview Kick Window');
+    expect(html).not.toContain('Stop Background Player');
+    expect(html).not.toContain('Rewards Unpacked');
+  });
+
+  it('DashboardApp adds the Twitch tab at Alt+3 and opens Live Focus for a Twitch-only session', () => {
+    const tabbed = renderToStaticMarkup(
+      createElement(DashboardApp, {
+        initialSnapshot: makeTwitchSnapshot({ kickEnabled: false, twitchEnabled: false }),
+        initialTab: 'twitch',
+        nowMsOverride: NOW_MS,
+      }),
+    );
+    expect(tabbed).toContain('title="Overview (Alt+1)"');
+    expect(tabbed).toContain('title="Drops (Alt+2)"');
+    expect(tabbed).toContain('title="Twitch (Alt+3)"');
+    expect(tabbed).toContain('Twitch Drops Queue');
+    expect(tabbed).not.toContain('kd-live-focus-btn');
+
+    const twitchOnly = makeTwitchSnapshot({ kickEnabled: false, twitchEnabled: true });
+    const focus = renderToStaticMarkup(
+      createElement(DashboardApp, { initialSnapshot: twitchOnly, nowMsOverride: NOW_MS }),
+    );
+    expect(focus).toContain('kd-session-overlay');
+    expect(focus).toContain('TWITCH LIVE');
+
+    const withTab = renderToStaticMarkup(
+      createElement(DashboardApp, { initialSnapshot: twitchOnly, initialTab: 'overview', nowMsOverride: NOW_MS }),
+    );
+    expect(withTab).not.toContain('kd-session-overlay');
+    expect(withTab).toContain('kd-live-focus-btn');
+  });
+});
 
 describe('Command palette, toasts & render performance helpers', () => {
   it('filters palette commands by every term across label, group and keywords, label-prefix first', () => {

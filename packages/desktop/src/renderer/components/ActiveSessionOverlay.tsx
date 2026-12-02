@@ -16,6 +16,9 @@ export interface ActiveSessionOverlayProps {
   onShowDashboard: () => void;
   onPreviewKickWindow: () => void;
   onStopPlayer: () => void;
+  /** Shown in the Twitch section when the Twitch player is enabled. */
+  onPreviewTwitchWindow?: () => void;
+  onStopTwitchPlayer?: () => void;
   /** Pending app update to remind about (null/undefined hides the banner). */
   availableUpdate?: DesktopUpdateCheckResult | null;
   installingUpdate?: boolean;
@@ -115,6 +118,142 @@ function nextDropReward(campaign: DropCampaignProgress) {
   );
 }
 
+function nextRewardLabel(campaign: DropCampaignProgress, nowMs: number): string | null {
+  const reward = nextDropReward(campaign);
+  if (!reward) return null;
+  if (reward.readyToClaim) return `${reward.name} • Ready to claim`;
+  const remaining = Math.max(0, reward.requiredMinutes - reward.progressMinutes);
+  const etaIso = new Date(nowMs + remaining * 60_000).toISOString();
+  return `${reward.name} • ${formatMinutesCompact(remaining)} left • ETA ${formatDateTimeCompact(etaIso)}`;
+}
+
+/** Twitch half of the Live Focus view; `compact` when the Kick session is shown too. */
+function TwitchSessionSection({
+  appState,
+  status,
+  nowMs,
+  fallbackStartMs,
+  compact,
+}: {
+  appState: AppState;
+  status: DesktopRuntimeStatus;
+  nowMs: number;
+  fallbackStartMs: number;
+  compact: boolean;
+}) {
+  const twitch = appState.twitch;
+  const session = status.twitch?.activeSession ?? null;
+  const startedMs = session ? Date.parse(session.startedAtIso) : fallbackStartMs;
+  const elapsed = formatElapsedClock(nowMs - (Number.isFinite(startedMs) ? startedMs : fallbackStartMs));
+  const slug = twitch?.runtime.activeChannelSlug ?? null;
+  const username = twitch?.runtime.username ?? null;
+  const playing = twitch?.runtime.playbackState === 'playing';
+  const chestsClaimed = twitch?.runtime.channelPointsClaimedCount ?? 0;
+  const pointsGained = session?.channelPointsGained ?? 0;
+
+  const campaigns = status.twitch?.dropsCampaigns ?? twitch?.dropsCampaigns ?? [];
+  const activeId = status.twitch?.activeDropCampaignId ?? null;
+  const campaign = activeId ? (campaigns.find((c) => c.id === activeId) ?? null) : null;
+  const campaignPct =
+    campaign && campaign.maxRequiredMinutes > 0
+      ? clampPct((campaign.progressMinutes / campaign.maxRequiredMinutes) * 100)
+      : 0;
+  const nextText = campaign ? nextRewardLabel(campaign, nowMs) : null;
+  const recentGains = session?.recentGains ?? [];
+
+  return (
+    <section
+      className={compact ? 'kd-session-twitch kd-session-twitch-compact' : 'kd-session-twitch'}
+      aria-label="Twitch session"
+    >
+      <div className="kd-session-status">
+        <span className="kd-session-badge kd-session-badge-twitch">
+          <span
+            className={playing ? 'kd-session-dot' : 'kd-session-dot kd-session-dot-idle'}
+            aria-hidden="true"
+          />
+          TWITCH LIVE
+        </span>
+        <span className="kd-session-chip kd-mono" title="Active Twitch channel">
+          {slug ? `#${slug}` : '#searching…'}
+        </span>
+        {username && (
+          <span className="kd-session-chip kd-mono" title="Twitch account">
+            {`@${username}`}
+          </span>
+        )}
+      </div>
+
+      <div className="kd-session-timer-wrap">
+        <div className="kd-session-label">Twitch session time</div>
+        <div
+          className={compact ? 'kd-session-timer kd-session-timer-sm kd-mono' : 'kd-session-timer kd-mono'}
+          role="timer"
+          aria-live="off"
+        >
+          {elapsed}
+        </div>
+      </div>
+
+      <div className="kd-session-kpis">
+        <div className="kd-session-kpi">
+          <div className="kd-session-kpi-label">Watch Time Gained</div>
+          <div className="kd-session-kpi-value kd-mono">
+            {formatGainedMinutes(session?.watchMinutesGained ?? 0)}
+          </div>
+        </div>
+        <div className="kd-session-kpi">
+          <div className="kd-session-kpi-label">Drops Claimed</div>
+          <div className="kd-session-kpi-value kd-mono">+{session?.dropsClaimedGained ?? 0}</div>
+          <div className="kd-session-kpi-sub">this session</div>
+        </div>
+        <div className="kd-session-kpi">
+          <div className="kd-session-kpi-label">Channel Points Chests Claimed</div>
+          <div className="kd-session-kpi-value kd-mono">{chestsClaimed}</div>
+          <div className="kd-session-kpi-sub">total</div>
+        </div>
+        <div className="kd-session-kpi">
+          <div className="kd-session-kpi-label">Channel Points Gained</div>
+          <div className="kd-session-kpi-value kd-mono">+{pointsGained.toLocaleString()}</div>
+          <div className="kd-session-kpi-sub">this session</div>
+        </div>
+      </div>
+
+      {campaign && (
+        <div className="kd-session-drop" aria-label="Active Twitch drop target">
+          <div className="kd-row" style={{ gap: '10px', flexWrap: 'wrap' }}>
+            <div>
+              <div className="kd-session-label">Twitch Drop Target</div>
+              <div className="kd-session-drop-name">{campaign.name}</div>
+              <div className="kd-muted" style={{ fontSize: '12px' }}>
+                {campaign.categoryName}
+              </div>
+            </div>
+            <div className="kd-mono kd-session-drop-progress">
+              {formatMinutesCompact(campaign.progressMinutes)} /{' '}
+              {formatMinutesCompact(campaign.maxRequiredMinutes)}
+            </div>
+          </div>
+          <div className="kd-bar-track" style={{ marginTop: '10px' }}>
+            <div className="kd-bar-fill kd-session-bar" style={{ width: `${campaignPct}%` }} />
+          </div>
+          {nextText && <div className="kd-session-drop-next kd-mono">Next: {nextText}</div>}
+        </div>
+      )}
+
+      {recentGains.length > 0 && (
+        <div className="kd-session-gains" aria-label="Recent Twitch gains">
+          {recentGains.map((gain, idx) => (
+            <span key={`${gain}-${idx}`} className="kd-session-gain">
+              {gain}
+            </span>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function ActiveSessionOverlay({
   appState,
   status,
@@ -123,6 +262,8 @@ export function ActiveSessionOverlay({
   onShowDashboard,
   onPreviewKickWindow,
   onStopPlayer,
+  onPreviewTwitchWindow,
+  onStopTwitchPlayer,
   availableUpdate,
   installingUpdate = false,
   onInstallUpdate,
@@ -150,23 +291,17 @@ export function ActiveSessionOverlay({
   const campaign = status.activeDropCampaignId
     ? (status.dropsCampaigns ?? []).find((c) => c.id === status.activeDropCampaignId) ?? null
     : null;
-  const nextReward = campaign ? nextDropReward(campaign) : null;
   const campaignPct =
     campaign && campaign.maxRequiredMinutes > 0
       ? clampPct((campaign.progressMinutes / campaign.maxRequiredMinutes) * 100)
       : 0;
-  let nextRewardText: string | null = null;
-  if (nextReward) {
-    if (nextReward.readyToClaim) {
-      nextRewardText = `${nextReward.name} • Ready to claim`;
-    } else {
-      const remaining = Math.max(0, nextReward.requiredMinutes - nextReward.progressMinutes);
-      const etaIso = new Date(nowMs + remaining * 60_000).toISOString();
-      nextRewardText = `${nextReward.name} • ${formatMinutesCompact(remaining)} left • ETA ${formatDateTimeCompact(etaIso)}`;
-    }
-  }
+  const nextRewardText = campaign ? nextRewardLabel(campaign, nowMs) : null;
 
   const recentGains = session?.recentGains ?? [];
+
+  // Twitch-only sessions hide the Kick blocks; with neither enabled, keep the Kick view.
+  const showTwitch = Boolean(appState.twitch?.config.enabled);
+  const showKick = appState.keeperConfig.enabled || !showTwitch;
 
   return (
     <div className="kd-session-overlay" role="region" aria-label="Active session">
@@ -196,111 +331,149 @@ export function ActiveSessionOverlay({
           </div>
         )}
 
-        <div className="kd-session-status">
-          <span className="kd-session-badge">
-            <span
-              className={playback === 'playing' ? 'kd-session-dot' : 'kd-session-dot kd-session-dot-idle'}
-              aria-hidden="true"
-            />
-            LIVE SESSION
-          </span>
-          <span className="kd-session-chip kd-mono" title="Active channel">
-            {channelSlug ? `#${channelSlug}` : '#searching…'}
-          </span>
-          <span className="kd-session-chip kd-mono" title="Background Kick worker memory">
-            {memoryText}
-          </span>
-        </div>
-
-        <div className="kd-session-timer-wrap">
-          <div className="kd-session-label">Session time</div>
-          <div className="kd-session-timer kd-mono" role="timer" aria-live="off">
-            {elapsed}
-          </div>
-        </div>
-
-        <section aria-label="Gained this session">
-          <div className="kd-session-label">Gained this session</div>
-          <div className="kd-session-kpis">
-            <div className="kd-session-kpi">
-              <div className="kd-session-kpi-label">Watch Time Gained</div>
-              <div className="kd-session-kpi-value kd-mono">
-                {formatGainedMinutes(session?.watchMinutesGained ?? 0)}
-              </div>
-            </div>
-            <div className="kd-session-kpi">
-              <div className="kd-session-kpi-label">Level &amp; XP</div>
-              <div className="kd-session-kpi-value kd-mono">
-                {level !== null ? `Lvl ${level} • ${Math.round(clampPct(pct))}%` : 'Lvl --'}
-                {levelDelta && <span className="kd-session-delta">{levelDelta}</span>}
-              </div>
-              <div className="kd-bar-track" style={{ marginTop: '10px' }}>
-                <div
-                  className="kd-bar-fill kd-session-bar"
-                  style={{ width: `${clampPct(pct)}%` }}
+        {showKick && (
+          <>
+            <div className="kd-session-status">
+              <span className="kd-session-badge">
+                <span
+                  className={playback === 'playing' ? 'kd-session-dot' : 'kd-session-dot kd-session-dot-idle'}
+                  aria-hidden="true"
                 />
+                LIVE SESSION
+              </span>
+              <span className="kd-session-chip kd-mono" title="Active channel">
+                {channelSlug ? `#${channelSlug}` : '#searching…'}
+              </span>
+              <span className="kd-session-chip kd-mono" title="Background Kick worker memory">
+                {memoryText}
+              </span>
+            </div>
+
+            <div className="kd-session-timer-wrap">
+              <div className="kd-session-label">Session time</div>
+              <div className="kd-session-timer kd-mono" role="timer" aria-live="off">
+                {elapsed}
               </div>
             </div>
-            <div className="kd-session-kpi">
-              <div className="kd-session-kpi-label">Drops Claimed</div>
-              <div className="kd-session-kpi-value kd-mono">+{session?.dropsClaimedGained ?? 0}</div>
-              <div className="kd-session-kpi-sub">this session</div>
-            </div>
-            <div className="kd-session-kpi">
-              <div className="kd-session-kpi-label">Rewards Unpacked</div>
-              <div className="kd-session-kpi-value kd-mono">+{session?.rewardsGained ?? 0}</div>
-              <div className="kd-session-kpi-sub">this session</div>
-            </div>
-          </div>
-        </section>
 
-        {campaign && (
-          <section className="kd-session-drop" aria-label="Active drop target">
-            <div className="kd-row" style={{ gap: '10px', flexWrap: 'wrap' }}>
-              <div>
-                <div className="kd-session-label">Active Drop Target</div>
-                <div className="kd-session-drop-name">{campaign.name}</div>
-                <div className="kd-muted" style={{ fontSize: '12px' }}>
-                  {campaign.categoryName}
+            <section aria-label="Gained this session">
+              <div className="kd-session-label">Gained this session</div>
+              <div className="kd-session-kpis">
+                <div className="kd-session-kpi">
+                  <div className="kd-session-kpi-label">Watch Time Gained</div>
+                  <div className="kd-session-kpi-value kd-mono">
+                    {formatGainedMinutes(session?.watchMinutesGained ?? 0)}
+                  </div>
+                </div>
+                <div className="kd-session-kpi">
+                  <div className="kd-session-kpi-label">Level &amp; XP</div>
+                  <div className="kd-session-kpi-value kd-mono">
+                    {level !== null ? `Lvl ${level} • ${Math.round(clampPct(pct))}%` : 'Lvl --'}
+                    {levelDelta && <span className="kd-session-delta">{levelDelta}</span>}
+                  </div>
+                  <div className="kd-bar-track" style={{ marginTop: '10px' }}>
+                    <div
+                      className="kd-bar-fill kd-session-bar"
+                      style={{ width: `${clampPct(pct)}%` }}
+                    />
+                  </div>
+                </div>
+                <div className="kd-session-kpi">
+                  <div className="kd-session-kpi-label">Drops Claimed</div>
+                  <div className="kd-session-kpi-value kd-mono">+{session?.dropsClaimedGained ?? 0}</div>
+                  <div className="kd-session-kpi-sub">this session</div>
+                </div>
+                <div className="kd-session-kpi">
+                  <div className="kd-session-kpi-label">Rewards Unpacked</div>
+                  <div className="kd-session-kpi-value kd-mono">+{session?.rewardsGained ?? 0}</div>
+                  <div className="kd-session-kpi-sub">this session</div>
                 </div>
               </div>
-              <div className="kd-mono kd-session-drop-progress">
-                {formatMinutesCompact(campaign.progressMinutes)} /{' '}
-                {formatMinutesCompact(campaign.maxRequiredMinutes)}
-              </div>
-            </div>
-            <div className="kd-bar-track" style={{ marginTop: '10px' }}>
-              <div className="kd-bar-fill kd-session-bar" style={{ width: `${campaignPct}%` }} />
-            </div>
-            {nextRewardText && (
-              <div className="kd-session-drop-next kd-mono">Next: {nextRewardText}</div>
+            </section>
+
+            {campaign && (
+              <section className="kd-session-drop" aria-label="Active drop target">
+                <div className="kd-row" style={{ gap: '10px', flexWrap: 'wrap' }}>
+                  <div>
+                    <div className="kd-session-label">Active Drop Target</div>
+                    <div className="kd-session-drop-name">{campaign.name}</div>
+                    <div className="kd-muted" style={{ fontSize: '12px' }}>
+                      {campaign.categoryName}
+                    </div>
+                  </div>
+                  <div className="kd-mono kd-session-drop-progress">
+                    {formatMinutesCompact(campaign.progressMinutes)} /{' '}
+                    {formatMinutesCompact(campaign.maxRequiredMinutes)}
+                  </div>
+                </div>
+                <div className="kd-bar-track" style={{ marginTop: '10px' }}>
+                  <div className="kd-bar-fill kd-session-bar" style={{ width: `${campaignPct}%` }} />
+                </div>
+                {nextRewardText && (
+                  <div className="kd-session-drop-next kd-mono">Next: {nextRewardText}</div>
+                )}
+              </section>
             )}
-          </section>
+
+            {recentGains.length > 0 && (
+              <section aria-label="Recent gains">
+                <div className="kd-session-label">Recent Gains</div>
+                <div className="kd-session-gains">
+                  {recentGains.map((gain, idx) => (
+                    <span key={`${gain}-${idx}`} className="kd-session-gain">
+                      {gain}
+                    </span>
+                  ))}
+                </div>
+              </section>
+            )}
+          </>
         )}
 
-        {recentGains.length > 0 && (
-          <section aria-label="Recent gains">
-            <div className="kd-session-label">Recent Gains</div>
-            <div className="kd-session-gains">
-              {recentGains.map((gain, idx) => (
-                <span key={`${gain}-${idx}`} className="kd-session-gain">
-                  {gain}
-                </span>
-              ))}
-            </div>
-          </section>
+        {showTwitch && (
+          <TwitchSessionSection
+            appState={appState}
+            status={status}
+            nowMs={nowMs}
+            fallbackStartMs={mountedAtMs}
+            compact={showKick}
+          />
         )}
 
         <div className="kd-session-controls">
           <button type="button" className="kd-btn kd-btn-primary" onClick={onShowDashboard}>
             Show Full Dashboard
           </button>
-          <button type="button" className="kd-btn" disabled={busy} onClick={onPreviewKickWindow}>
-            Preview Kick Window
-          </button>
-          <button type="button" className="kd-btn kd-btn-danger" disabled={busy} onClick={onStopPlayer}>
-            Stop Background Player
-          </button>
+          {showKick && (
+            <>
+              <button type="button" className="kd-btn" disabled={busy} onClick={onPreviewKickWindow}>
+                Preview Kick Window
+              </button>
+              <button type="button" className="kd-btn kd-btn-danger" disabled={busy} onClick={onStopPlayer}>
+                Stop Background Player
+              </button>
+            </>
+          )}
+          {showTwitch && (
+            <>
+              <button
+                type="button"
+                className="kd-btn kd-btn-twitch"
+                disabled={busy || !onPreviewTwitchWindow}
+                onClick={onPreviewTwitchWindow}
+              >
+                Preview Twitch Window
+              </button>
+              <button
+                type="button"
+                className="kd-btn kd-btn-danger"
+                disabled={busy || !onStopTwitchPlayer}
+                onClick={onStopTwitchPlayer}
+              >
+                Stop Twitch Player
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

@@ -1153,7 +1153,7 @@ export function SettingsTab({
                 <span>Switch tabs</span>
                 <span>
                   <kbd className="kd-kbd">Alt</kbd> + <kbd className="kd-kbd">1</kbd>–
-                  <kbd className="kd-kbd">6</kbd>
+                  <kbd className="kd-kbd">7</kbd>
                 </span>
               </div>
               <div className="kd-row">

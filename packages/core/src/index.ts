@@ -6,6 +6,7 @@ export {
   MAX_DEBUG_CAPTURES,
   DEFAULT_CATEGORY_247_KEYWORDS,
   createDefaultAppState,
+  createDefaultTwitchState,
   appendXpSample,
   appendWatchSession,
   appendHealthLog,
@@ -35,6 +36,9 @@ export {
   type DropCampaignProgress,
   type KickChallengeStatus,
   type AccountSyncSummary,
+  type TwitchConfig,
+  type TwitchRuntime,
+  type TwitchState,
   type AppState,
 } from './storage/schema.js';
 
@@ -136,6 +140,13 @@ export {
   parseUserRewardsInventoryPayload,
   extractClaimedDropRewards,
 } from './parsers/accountSyncParser.js';
+
+export {
+  parseTwitchGqlPayload,
+  type ParsedTwitchGqlPayload,
+  type TwitchLiveChannelInfo,
+  type TwitchClaimableDropInstance,
+} from './parsers/twitchParser.js';
 
 export {
   parseDomProfileSnapshot,

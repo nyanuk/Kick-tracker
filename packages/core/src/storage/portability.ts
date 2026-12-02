@@ -5,10 +5,13 @@ import {
   MAX_HEALTH_LOG_ENTRIES,
   MAX_WATCH_SESSIONS,
   MAX_XP_SAMPLES,
+  createDefaultTwitchState,
   type AppState,
   type ChannelStats,
   type CollectibleCatalogItem,
   type DebugCaptureEntry,
+  type DropCampaignProgress,
+  type DropRewardProgress,
   type HealthLogEntry,
   type KeeperConfig,
   type KeeperRuntime,
@@ -16,6 +19,7 @@ import {
   type ProfileProgress,
   type RewardUnpackRecord,
   type StreakState,
+  type TwitchState,
   type UiPrefs,
   type WatchSession,
   type XpSample,
@@ -57,6 +61,7 @@ const HEALTH_EVENTS = [
   'offline_waiting',
 ] as const;
 const DEBUG_CHANNELS = ['api', 'dom'] as const;
+const DROP_CAMPAIGN_STATUSES = ['active', 'upcoming', 'expired', 'completed'] as const;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -288,7 +293,138 @@ function tailSlice<T>(items: readonly T[], cap: number): T[] {
   return items.length > cap ? items.slice(items.length - cap) : [...items];
 }
 
+function isDropRewardProgress(value: unknown): value is DropRewardProgress {
+  if (!isPlainObject(value)) return false;
+  return (
+    isString(value.id) &&
+    isString(value.name) &&
+    isFiniteNumber(value.requiredMinutes) &&
+    isFiniteNumber(value.progressMinutes) &&
+    isBoolean(value.claimed) &&
+    isBoolean(value.readyToClaim) &&
+    (value.itemCategory === undefined || isOneOf(value.itemCategory, ITEM_CATEGORIES)) &&
+    (value.imageUrl === undefined || isNullableString(value.imageUrl))
+  );
+}
+
+function isDropCampaignProgress(value: unknown): value is DropCampaignProgress {
+  if (!isPlainObject(value)) return false;
+  return (
+    isString(value.id) &&
+    isString(value.name) &&
+    isNullableString(value.organizationName) &&
+    isString(value.categoryName) &&
+    isString(value.categorySlug) &&
+    isStringArray(value.eligibleChannelSlugs) &&
+    isNullableString(value.startsAt) &&
+    isNullableString(value.endsAt) &&
+    isOneOf(value.status, DROP_CAMPAIGN_STATUSES) &&
+    isFiniteNumber(value.progressMinutes) &&
+    isFiniteNumber(value.maxRequiredMinutes) &&
+    isFiniteNumber(value.remainingMinutes) &&
+    isBoolean(value.allClaimed) &&
+    isBoolean(value.hasReadyReward) &&
+    Array.isArray(value.rewards) &&
+    value.rewards.every(isDropRewardProgress) &&
+    isString(value.updatedAt)
+  );
+}
+
+function pickBoolean(value: unknown, fallback: boolean): boolean {
+  return isBoolean(value) ? value : fallback;
+}
+
+function pickNullableString(value: unknown, fallback: string | null): string | null {
+  return isNullableString(value) ? value : fallback;
+}
+
+function pickNonNegativeNumber(value: unknown, fallback: number): number {
+  return isFiniteNumber(value) && value >= 0 ? value : fallback;
+}
+
+function pickStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter(isString) : [];
+}
+
+function sanitizeChannelStatsRecord(value: unknown): Record<string, ChannelStats> {
+  const out: Record<string, ChannelStats> = {};
+  if (!isPlainObject(value)) return out;
+  for (const [slug, stats] of Object.entries(value)) {
+    if (!FORBIDDEN_KEYS.has(slug) && isChannelStats(stats)) {
+      out[slug] = { ...stats };
+    }
+  }
+  return out;
+}
+
+/**
+ * Normalize a (possibly partial or legacy) Twitch state block, filling any
+ * missing or malformed field from `createDefaultTwitchState()`.
+ */
+function normalizeTwitchState(raw: unknown): TwitchState {
+  const defaults = createDefaultTwitchState();
+  const src: Record<string, unknown> = isPlainObject(raw) ? raw : {};
+  const cfg: Record<string, unknown> = isPlainObject(src.config) ? src.config : {};
+  const rt: Record<string, unknown> = isPlainObject(src.runtime) ? src.runtime : {};
+  const dc = defaults.config;
+  const dr = defaults.runtime;
+
+  const pollIntervalSeconds =
+    isFiniteNumber(cfg.pollIntervalSeconds) && cfg.pollIntervalSeconds > 0
+      ? cfg.pollIntervalSeconds
+      : dc.pollIntervalSeconds;
+
+  return {
+    config: {
+      enabled: pickBoolean(cfg.enabled, dc.enabled),
+      priorityChannels: pickStringArray(cfg.priorityChannels),
+      autoDropsEnabled: pickBoolean(cfg.autoDropsEnabled, dc.autoDropsEnabled),
+      dropsPinnedCampaignId: pickNullableString(cfg.dropsPinnedCampaignId, dc.dropsPinnedCampaignId),
+      dropsExcludedCampaignIds: pickStringArray(cfg.dropsExcludedCampaignIds),
+      dropsPriorityCampaignIds: pickStringArray(cfg.dropsPriorityCampaignIds),
+      dropsExcludedCategories: pickStringArray(cfg.dropsExcludedCategories),
+      autoClaimDropsEnabled: pickBoolean(cfg.autoClaimDropsEnabled, dc.autoClaimDropsEnabled),
+      autoClaimChannelPointsEnabled: pickBoolean(
+        cfg.autoClaimChannelPointsEnabled,
+        dc.autoClaimChannelPointsEnabled,
+      ),
+      ecoMode160p: pickBoolean(cfg.ecoMode160p, dc.ecoMode160p),
+      tabMute: pickBoolean(cfg.tabMute, dc.tabMute),
+      pollIntervalSeconds,
+    },
+    runtime: {
+      username: pickNullableString(rt.username, dr.username),
+      activeChannelSlug: pickNullableString(rt.activeChannelSlug, dr.activeChannelSlug),
+      playbackState: isOneOf(rt.playbackState, PLAYBACK_STATES) ? rt.playbackState : dr.playbackState,
+      lastHeartbeatAt: pickNullableString(rt.lastHeartbeatAt, dr.lastHeartbeatAt),
+      lastSwitchAt: pickNullableString(rt.lastSwitchAt, dr.lastSwitchAt),
+      channelPointsClaimedCount: pickNonNegativeNumber(
+        rt.channelPointsClaimedCount,
+        dr.channelPointsClaimedCount,
+      ),
+      dropsClaimedCount: pickNonNegativeNumber(rt.dropsClaimedCount, dr.dropsClaimedCount),
+      healthLog: tailSlice(
+        Array.isArray(rt.healthLog) ? rt.healthLog.filter(isHealthLogEntry) : [],
+        MAX_HEALTH_LOG_ENTRIES,
+      ),
+    },
+    channelStats: sanitizeChannelStatsRecord(src.channelStats),
+    dropsCampaigns: Array.isArray(src.dropsCampaigns)
+      ? src.dropsCampaigns.filter(isDropCampaignProgress)
+      : [],
+    dropsLastScannedAt: pickNullableString(src.dropsLastScannedAt, defaults.dropsLastScannedAt),
+  };
+}
+
 function sanitizeForExport(state: AppState): AppState {
+  const { twitch, ...rest } = state;
+  const sanitized = sanitizeKickStateForExport(rest);
+  return twitch === undefined || twitch === null
+    ? sanitized
+    : { ...sanitized, twitch: normalizeTwitchState(twitch) };
+}
+
+function sanitizeKickStateForExport(state: AppState): AppState {
   const kc = state.keeperConfig;
   const keywords = Array.isArray(kc.categoryMatchKeywords)
     ? [...kc.categoryMatchKeywords]
@@ -379,6 +515,20 @@ function validateAppStateShape(raw: Record<string, unknown>): raw is Record<stri
       return false;
     }
   }
+  if (raw.twitch !== undefined && raw.twitch !== null) {
+    // Twitch fields are normalized leniently, but a non-object block or a
+    // prototype-pollution key is still treated as a malformed payload.
+    if (!isPlainObject(raw.twitch)) {
+      return false;
+    }
+    const twitchStats = raw.twitch.channelStats;
+    if (twitchStats !== undefined && !isPlainObject(twitchStats)) {
+      return false;
+    }
+    if (isPlainObject(twitchStats) && Object.keys(twitchStats).some((slug) => FORBIDDEN_KEYS.has(slug))) {
+      return false;
+    }
+  }
   return true;
 }
 
@@ -465,6 +615,51 @@ function mergeChannelStats(
   return merged;
 }
 
+function mergeTwitchState(
+  existingRaw: TwitchState | undefined,
+  incomingRaw: TwitchState | undefined,
+): TwitchState | undefined {
+  const hasExisting = existingRaw !== undefined && existingRaw !== null;
+  const hasIncoming = incomingRaw !== undefined && incomingRaw !== null;
+  if (!hasExisting && !hasIncoming) return undefined;
+  if (!hasExisting) return normalizeTwitchState(incomingRaw);
+  if (!hasIncoming) return normalizeTwitchState(existingRaw);
+
+  const existing = normalizeTwitchState(existingRaw);
+  const incoming = normalizeTwitchState(incomingRaw);
+
+  const mergedHealthLog = tailSlice(
+    deduplicateByKey<HealthLogEntry>(
+      existing.runtime.healthLog,
+      incoming.runtime.healthLog,
+      (h) => `${h.timestamp}|${h.event}|${String(h.channelSlug)}|${h.detail}`,
+    ).sort((a, b) => parseIsoMs(a.timestamp) - parseIsoMs(b.timestamp)),
+    MAX_HEALTH_LOG_ENTRIES,
+  );
+
+  // Drops campaigns are a snapshot of the last scan: keep the newer one (ties keep existing).
+  const incomingScanIsNewer =
+    parseIsoMs(incoming.dropsLastScannedAt) > parseIsoMs(existing.dropsLastScannedAt);
+
+  return {
+    // Like keeperConfig, local Twitch settings win over the imported backup.
+    config: existing.config,
+    runtime: {
+      ...existing.runtime,
+      username: existing.runtime.username ?? incoming.runtime.username,
+      channelPointsClaimedCount: Math.max(
+        existing.runtime.channelPointsClaimedCount,
+        incoming.runtime.channelPointsClaimedCount,
+      ),
+      dropsClaimedCount: Math.max(existing.runtime.dropsClaimedCount, incoming.runtime.dropsClaimedCount),
+      healthLog: mergedHealthLog,
+    },
+    channelStats: mergeChannelStats(existing.channelStats, incoming.channelStats),
+    dropsCampaigns: incomingScanIsNewer ? incoming.dropsCampaigns : existing.dropsCampaigns,
+    dropsLastScannedAt: maxIsoTimestamp(existing.dropsLastScannedAt, incoming.dropsLastScannedAt),
+  };
+}
+
 /**
  * Serialize AppState to portable JSON with ephemeral browser tab/window IDs cleared.
  */
@@ -545,6 +740,8 @@ export function importStateFromJson(
     MAX_DEBUG_CAPTURES,
   );
 
+  const mergedTwitch = mergeTwitchState(existingState.twitch, incoming.twitch);
+
   return {
     ok: true,
     state: {
@@ -570,6 +767,7 @@ export function importStateFromJson(
       },
       uiPrefs: existingState.uiPrefs,
       debugCaptures: mergedDebugCaptures,
+      ...(mergedTwitch ? { twitch: mergedTwitch } : {}),
     },
   };
 }
