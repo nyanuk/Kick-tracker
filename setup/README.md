@@ -22,7 +22,12 @@ Everything you need (desktop app + bundled Chrome/Edge companion extension) is i
 
 1. **Download:** Click **[Download Kick-Tracker-Setup.exe](https://github.com/nyanuk/Kick-tracker/releases/latest/download/Kick-Tracker-Setup.exe)** (or open **[Latest Release](https://github.com/nyanuk/Kick-tracker/releases/latest)** and download `Kick-Tracker-Setup.exe` under *Assets*).
 2. **Install:** Double-click `Kick-Tracker-Setup.exe` and finish the installer.
-   - If Windows Defender SmartScreen says *"Windows protected your PC"*, click **More info** → **Run anyway** (the installer is unsigned).
+   - **Windows SmartScreen:** If it says *"Windows protected your PC"*, click **More info** → **Run anyway** (the installer is unsigned).
+   - **Windows 11 Smart App Control** (*"Smart App Control blocked an app that may be unsafe"* / *"Inteligentní řízení aplikací zablokovalo aplikaci..."* — popup only shows **OK** and **Get apps from Store**):
+     1. Open **Start** → **Windows Security** (*Zabezpečení Windows*).
+     2. Go to **App & browser control** (*Řízení aplikací a prohlížeče*) → **Smart App Control settings** (*Nastavení Inteligentního řízení aplikací*).
+     3. Set it to **Off** (*Vypnuto*), then run `Kick-Tracker-Setup.exe` again.
+     *(Standard Microsoft Defender & SmartScreen stay active; on older Windows 11 builds turning Smart App Control off may require a Windows reset to re-enable, while recent Windows 11 builds allow toggling it back on.)*
 3. **Launch:** Open **Kick Tracker** from your **Desktop** shortcut or **Start Menu**.
 4. **Sign In:**
    - **Kick (Email & Password / 2FA):** Click **Sign in Inside App** on the Overview welcome card (fastest — no browser extension needed).
