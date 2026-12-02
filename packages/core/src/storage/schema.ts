@@ -92,6 +92,26 @@ export interface CollectibleCatalogItem {
   description?: string | null;
 }
 
+export type BadgePlatform = 'twitch' | 'kick' | 'other';
+export type BadgeCostKind = 'free' | 'paid' | 'unknown';
+
+export interface ObtainableBadgeRecord {
+  id: string;
+  title: string;
+  platform: BadgePlatform;
+  costKind: BadgeCostKind;
+  estimatedCost: string | null;
+  howToGet: string;
+  startsAt: string | null;
+  endsAt: string | null;
+  isActive: boolean;
+  imageUrl: string | null;
+  sourceUrl: string | null;
+  sources: string[];
+  firstSeenAt: string;
+  isNew?: boolean;
+}
+
 export interface ChannelStats {
   slug: string;
   displayName: string;

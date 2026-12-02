@@ -2204,7 +2204,8 @@ export function createDesktopKeeperEngine(
         const nowIso = new Date(nowMs).toISOString();
 
         switch (action.type) {
-          case 'GET_SNAPSHOT': {
+          case 'GET_SNAPSHOT':
+          case 'SCAN_BADGE_RADAR': {
             await refreshWorkerMemoryMb();
             return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
           }

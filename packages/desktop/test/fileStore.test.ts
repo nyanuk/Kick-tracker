@@ -38,6 +38,8 @@ describe('desktopConfig', () => {
       startMinimizedToTray: false,
       xpStagnationThresholdMinutes: 25,
       githubUpdateToken: null,
+      discordBotToken: null,
+      discordChannelId: null,
     });
   });
 
@@ -68,6 +70,8 @@ describe('desktopConfig', () => {
       startMinimizedToTray: true,
       xpStagnationThresholdMinutes: 1,
       githubUpdateToken: null,
+      discordBotToken: null,
+      discordChannelId: null,
     });
 
     expect(
@@ -83,6 +87,8 @@ describe('desktopConfig', () => {
       startMinimizedToTray: false,
       xpStagnationThresholdMinutes: 240,
       githubUpdateToken: null,
+      discordBotToken: null,
+      discordChannelId: null,
     });
   });
 
@@ -259,6 +265,8 @@ describe('desktop fileStore', () => {
       startMinimizedToTray: true,
       xpStagnationThresholdMinutes: 40,
       githubUpdateToken: null,
+      discordBotToken: null,
+      discordChannelId: null,
     });
 
     const rewardA: RewardUnpackRecord = {

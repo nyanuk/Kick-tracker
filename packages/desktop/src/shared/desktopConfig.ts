@@ -7,6 +7,10 @@ export interface DesktopConfig {
   xpStagnationThresholdMinutes: number;
   /** Optional GitHub token (Contents: Read) used to check/download private-repo releases. */
   githubUpdateToken: string | null;
+  /** Optional Discord Bot token used by Badge Radar to read a badge-alert channel. */
+  discordBotToken: string | null;
+  /** Optional Discord Channel ID to scan for obtainable badge announcements. */
+  discordChannelId: string | null;
 }
 
 export const MIN_XP_STAGNATION_THRESHOLD_MINUTES = 1;
@@ -32,6 +36,8 @@ export function createDefaultDesktopConfig(): DesktopConfig {
     startMinimizedToTray: false,
     xpStagnationThresholdMinutes: 25,
     githubUpdateToken: null,
+    discordBotToken: null,
+    discordChannelId: null,
   };
 }
 
@@ -80,11 +86,23 @@ export function normalizeDesktopConfig(raw: unknown): DesktopConfig {
       ? raw.githubUpdateToken.trim()
       : null;
 
+  const discordBotToken =
+    typeof raw.discordBotToken === 'string' && raw.discordBotToken.trim() !== ''
+      ? raw.discordBotToken.trim()
+      : null;
+
+  const discordChannelId =
+    typeof raw.discordChannelId === 'string' && raw.discordChannelId.trim() !== ''
+      ? raw.discordChannelId.trim()
+      : null;
+
   return {
     workerMode,
     resourceSaverEnabled,
     startMinimizedToTray,
     xpStagnationThresholdMinutes,
     githubUpdateToken,
+    discordBotToken,
+    discordChannelId,
   };
 }

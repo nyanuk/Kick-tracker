@@ -130,6 +130,10 @@ export function SettingsTab({
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [updateBusy, setUpdateBusy] = useState<'checking' | 'installing' | null>(null);
   const [tokenDraft, setTokenDraft] = useState<string>('');
+  const [discordTokenDraft, setDiscordTokenDraft] = useState<string>('');
+  const [discordChannelDraft, setDiscordChannelDraft] = useState<string>(
+    desktopConfig.discordChannelId ?? '',
+  );
 
   useEffect(() => {
     setWarningHoursDraft(String(state.uiPrefs.notifications.streakWarningHoursBeforeReset));
@@ -1258,6 +1262,90 @@ export function SettingsTab({
               )}
             </div>
           </label>
+        </div>
+      </CollapsibleSection>
+
+      <CollapsibleSection
+        title="Badge Radar & Discord Bot"
+        subtitle="Optional Discord Bot Token + Channel ID to scan a Discord badge-alert channel alongside StreamDatabase and BadgeBase."
+        defaultOpen={false}
+        summaryRight={
+          <span className="kd-badge kd-mono">
+            {desktopConfig.discordBotToken && desktopConfig.discordChannelId ? 'Discord Connected' : 'Web Only'}
+          </span>
+        }
+      >
+        <div className="kd-stack" style={{ gap: '10px' }}>
+          <label className="kd-field">
+            <span>Discord Bot Token</span>
+            <input
+              type="password"
+              className="kd-input kd-mono"
+              autoComplete="off"
+              placeholder={
+                desktopConfig.discordBotToken
+                  ? 'Bot token saved — enter a new one to replace it'
+                  : 'Paste Discord Bot Token (read-only channel history)'
+              }
+              value={discordTokenDraft}
+              onChange={(e) => setDiscordTokenDraft(e.target.value)}
+            />
+          </label>
+          <label className="kd-field">
+            <span>Discord Channel ID</span>
+            <input
+              type="text"
+              className="kd-input kd-mono"
+              placeholder="e.g. 123456789012345678"
+              value={discordChannelDraft}
+              onChange={(e) => setDiscordChannelDraft(e.target.value)}
+            />
+          </label>
+          <div className="kd-row" style={{ gap: '8px', justifyContent: 'flex-start', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="kd-btn kd-btn-primary"
+              disabled={busy || (!discordTokenDraft.trim() && !discordChannelDraft.trim())}
+              onClick={() => {
+                setSettingsError(null);
+                const nextToken = discordTokenDraft.trim() || desktopConfig.discordBotToken;
+                const nextChannel = discordChannelDraft.trim() || null;
+                setBusy(true);
+                void onUpdateDesktopConfig({
+                  discordBotToken: nextToken ?? null,
+                  discordChannelId: nextChannel,
+                })
+                  .then((res) => {
+                    if (!res.ok) setSettingsError(res.error);
+                    else setDiscordTokenDraft('');
+                  })
+                  .finally(() => setBusy(false));
+              }}
+            >
+              Save Discord Source
+            </button>
+            {(desktopConfig.discordBotToken || desktopConfig.discordChannelId) && (
+              <button
+                type="button"
+                className="kd-btn kd-btn-danger"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true);
+                  void onUpdateDesktopConfig({ discordBotToken: null, discordChannelId: null })
+                    .then((res) => {
+                      if (!res.ok) setSettingsError(res.error);
+                      else {
+                        setDiscordTokenDraft('');
+                        setDiscordChannelDraft('');
+                      }
+                    })
+                    .finally(() => setBusy(false));
+                }}
+              >
+                Clear Discord Source
+              </button>
+            )}
+          </div>
         </div>
       </CollapsibleSection>
     </div>

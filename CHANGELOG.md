@@ -2,6 +2,14 @@
 
 All notable changes to Kick Tracker are documented here.
 
+## [0.4.0] - 2026-12-02
+
+### Added
+- **Platform Switcher** in the header separating **Kick**, **Twitch**, **Badge Radar**, and **Settings** into clean dedicated pages.
+- **Obtainable Badge Radar** (`BadgeRadarTab` + `badgeRadarScanner` + `badgeRadarParser`):
+  - Automatically scans **StreamDatabase** (`streamdatabase.com/events`), **BadgeBase.co**, **BadgeBase.de**, and an optional **Discord Bot Token + Channel ID** configured in Settings.
+  - Defaults to **Free Only** obtainable badges, with a **Paid** tab showing estimated cost (e.g. gift subs, bits, currency) and step-by-step instructions.
+
 ## [0.3.1] - 2026-12-02
 
 ### Improved

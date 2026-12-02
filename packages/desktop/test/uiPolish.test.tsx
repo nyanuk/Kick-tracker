@@ -382,9 +382,8 @@ describe('Twitch tab & Twitch Live Focus', () => {
         nowMsOverride: NOW_MS,
       }),
     );
-    expect(tabbed).toContain('title="Overview (Alt+1)"');
-    expect(tabbed).toContain('title="Drops (Alt+2)"');
     expect(tabbed).toContain('title="Twitch (Alt+3)"');
+    expect(tabbed).toContain('Badge Radar');
     expect(tabbed).toContain('Twitch Drops Queue');
     expect(tabbed).not.toContain('kd-live-focus-btn');
 

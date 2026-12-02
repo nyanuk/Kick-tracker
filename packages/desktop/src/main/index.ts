@@ -49,6 +49,7 @@ import {
   downloadInstallerToTemp,
   GITHUB_RELEASES_URL,
 } from './appUpdater.js';
+import { createBadgeRadarScanner, type BadgeRadarScanner } from './badgeRadarScanner.js';
 import { createBrowserAuthBridge } from './browserAuthBridge.js';
 import { detectDefaultBrowser, type DefaultBrowserInfo } from './defaultBrowser.js';
 import {
@@ -77,6 +78,7 @@ const POLL_INTERVAL_MS = 60_000;
 const TWITCH_POLL_INTERVAL_MS = 60_000;
 const WATCHDOG_INTERVAL_MS = 60_000;
 const DROPS_SCAN_INTERVAL_MS = 5 * 60_000;
+const BADGE_SCAN_INTERVAL_MS = 2 * 60 * 60_000;
 
 app.setName('KickTracker');
 app.commandLine.appendSwitch('disable-quic');
@@ -244,6 +246,7 @@ if (!gotSingleInstanceLock) {
     let runPollTickRef: (() => Promise<void>) | null = null;
     let runAccountSyncTickRef: (() => Promise<void>) | null = null;
     let twitchKeeperRef: TwitchKeeper | null = null;
+    let badgeRadarRef: BadgeRadarScanner | null = null;
     let lastEngineSnapshot: DesktopStateSnapshot | null = null;
     let lastKnownHasSessionCookie = false;
     let autoSyncFromLoginInFlight = false;
@@ -271,13 +274,25 @@ if (!gotSingleInstanceLock) {
       dashboardWindow.webContents.send(IPC_CHANNELS.SNAPSHOT_UPDATED, snap);
     };
 
+    const attachAllStatus = (snapshot: DesktopStateSnapshot): DesktopStateSnapshot => {
+      const withTwitch = twitchKeeperRef ? twitchKeeperRef.attachStatus(snapshot) : snapshot;
+      if (!badgeRadarRef) return withTwitch;
+      return {
+        ...withTwitch,
+        status: {
+          ...withTwitch.status,
+          badgeRadar: badgeRadarRef.getStatus(),
+        },
+      };
+    };
+
     const flushSnapshot = (): void => {
       snapshotFlushTimer = null;
       const pending = pendingSnapshot;
       pendingSnapshot = null;
       if (!pending) return;
-      // Attach the freshest Twitch status/state at send time.
-      const snap = twitchKeeperRef ? twitchKeeperRef.attachStatus(pending) : pending;
+      // Attach the freshest Twitch + Badge Radar status/state at send time.
+      const snap = attachAllStatus(pending);
       trayRef?.update(snap);
       if (dashboardWindow && !dashboardWindow.isDestroyed()) {
         pendingDashboardSnapshot = snap;
@@ -550,14 +565,28 @@ if (!gotSingleInstanceLock) {
       return res;
     };
 
+    const badgeRadarScanner = createBadgeRadarScanner(dataDir, {
+      onChange: publishTwitchChange,
+    });
+    badgeRadarRef = badgeRadarScanner;
+    await badgeRadarScanner.load();
+
     const dispatchAndPublish = async (
       action: DesktopRendererAction,
     ): Promise<DesktopActionResult> => {
+      if (action.type === 'SCAN_BADGE_RADAR') {
+        const engineSnapshot = await engine.getSnapshot();
+        await badgeRadarScanner.scanNow(engineSnapshot.desktopConfig);
+        const full = attachAllStatus(engineSnapshot);
+        publishSnapshot(engineSnapshot);
+        return { ok: true, snapshot: full };
+      }
+
       if (isTwitchRendererAction(action)) {
         const twitchResult = await twitchKeeper.handleAction(action);
         const engineSnapshot = await engine.getSnapshot();
         publishSnapshot(engineSnapshot);
-        const snapshot = twitchKeeper.attachStatus(engineSnapshot);
+        const snapshot = attachAllStatus(engineSnapshot);
         return twitchResult.ok
           ? { ok: true, snapshot }
           : { ok: false, error: twitchResult.error ?? 'Twitch action failed' };
@@ -783,7 +812,7 @@ if (!gotSingleInstanceLock) {
       IPC_CHANNELS.GET_SNAPSHOT,
       async (event): Promise<DesktopStateSnapshot> => {
         assertFromDashboard(event);
-        return twitchKeeper.attachStatus(await engine.getSnapshot());
+        return attachAllStatus(await engine.getSnapshot());
       },
     );
 
@@ -1095,5 +1124,14 @@ if (!gotSingleInstanceLock) {
         void twitchKeeper.runPollTick().catch(() => {});
       }
     }, TWITCH_POLL_INTERVAL_MS);
+
+    void badgeRadarScanner.scanNow(startupSnapshot.desktopConfig).catch(() => {});
+    const badgeTimer = setInterval(() => {
+      void engine
+        .getSnapshot()
+        .then((snap) => badgeRadarScanner.scanNow(snap.desktopConfig))
+        .catch(() => {});
+    }, BADGE_SCAN_INTERVAL_MS);
+    badgeTimer.unref?.();
   });
 }

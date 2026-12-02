@@ -5,6 +5,7 @@ import type {
   DropCampaignProgress,
   KeeperConfig,
   KickChallengeStatus,
+  ObtainableBadgeRecord,
   RewardUnpackRecord,
   TwitchConfig,
   UiPrefs,
@@ -85,6 +86,15 @@ export interface TwitchRuntimeStatus {
   dropsLastScannedAt: string | null;
 }
 
+/** Runtime status of the multi-source Badge Radar scanner. */
+export interface BadgeRadarStatus {
+  scanning: boolean;
+  lastScannedAt: string | null;
+  lastError: string | null;
+  badges: ObtainableBadgeRecord[];
+  sourceCounts: Record<string, number>;
+}
+
 export interface DesktopRuntimeStatus {
   isKickWindowVisible: boolean;
   isPreviewUnmuted: boolean;
@@ -112,6 +122,8 @@ export interface DesktopRuntimeStatus {
   activeSession: ActiveSessionTelemetry | null;
   /** Twitch worker status; attached by the main process when Twitch support is loaded. */
   twitch?: TwitchRuntimeStatus;
+  /** Badge Radar scan results; attached by the main process when loaded. */
+  badgeRadar?: BadgeRadarStatus;
 }
 
 export interface DesktopStateSnapshot {
@@ -152,6 +164,7 @@ export type DesktopRendererAction =
   | { type: 'OPEN_COLLECTIBLES_PAGE' }
   | { type: 'CLAIM_READY_NOW' }
   | { type: 'CLEAR_AUTH_BLOCKED' }
+  | { type: 'SCAN_BADGE_RADAR' }
   | TwitchRendererAction;
 
 export type TwitchRendererAction =

@@ -40,6 +40,9 @@ export {
   type TwitchRuntime,
   type TwitchState,
   type AppState,
+  type BadgePlatform,
+  type BadgeCostKind,
+  type ObtainableBadgeRecord,
 } from './storage/schema.js';
 
 export {
@@ -147,6 +150,19 @@ export {
   type TwitchLiveChannelInfo,
   type TwitchClaimableDropInstance,
 } from './parsers/twitchParser.js';
+
+export {
+  BADGE_HOW_TO_GET_MAX_LENGTH,
+  BADGE_NEW_WINDOW_MS,
+  classifyBadgeCost,
+  normalizeBadgeTitle,
+  parseStreamDatabaseEventsHtml,
+  parseBadgeBaseDeHtml,
+  parseBadgeBaseCoHtml,
+  parseDiscordBadgeMessages,
+  mergeBadgeRadarRecords,
+  type BadgeCostClassification,
+} from './parsers/badgeRadarParser.js';
 
 export {
   parseDomProfileSnapshot,

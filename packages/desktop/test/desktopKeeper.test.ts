@@ -654,6 +654,8 @@ describe('desktopKeeperEngine', () => {
       startMinimizedToTray: true,
       xpStagnationThresholdMinutes: 30,
       githubUpdateToken: null,
+      discordBotToken: null,
+      discordChannelId: null,
     });
     const mock = createMockActions();
     const engine = createDesktopKeeperEngine({ store, actions: mock.actions });

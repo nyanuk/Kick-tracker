@@ -27,6 +27,7 @@ import { OverviewTab } from './tabs/OverviewTab.js';
 import { RewardsTab, type ManualRewardPayload } from './tabs/RewardsTab.js';
 import { SettingsTab } from './tabs/SettingsTab.js';
 import { TwitchTab } from './tabs/TwitchTab.js';
+import { BadgeRadarTab } from './tabs/BadgeRadarTab.js';
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette.js';
 import { ToastStack, useToasts } from './components/ToastStack.js';
 import { ActiveSessionOverlay } from './components/ActiveSessionOverlay.js';
@@ -44,7 +45,8 @@ export type DashboardTabId =
   | 'rewards'
   | 'collectibles'
   | 'channels'
-  | 'settings';
+  | 'settings'
+  | 'badges';
 
 export interface DashboardAppProps {
   initialSnapshot?: DesktopStateSnapshot;
@@ -60,6 +62,15 @@ const TABS: Array<{ id: DashboardTabId; label: string }> = [
   { id: 'collectibles', label: 'Collectibles' },
   { id: 'channels', label: 'Channels' },
   { id: 'settings', label: 'Settings' },
+  { id: 'badges', label: 'Badge Radar' },
+];
+
+const KICK_TABS: Array<{ id: DashboardTabId; label: string; shortcut: string }> = [
+  { id: 'overview', label: 'Overview', shortcut: 'Alt+1' },
+  { id: 'drops', label: 'Drops', shortcut: 'Alt+2' },
+  { id: 'rewards', label: 'Rewards', shortcut: 'Alt+4' },
+  { id: 'collectibles', label: 'Collectibles', shortcut: 'Alt+5' },
+  { id: 'channels', label: 'Channels', shortcut: 'Alt+6' },
 ];
 
 function resolveInitialTab(initialTab?: DashboardTabId): DashboardTabId {
@@ -73,7 +84,8 @@ function resolveInitialTab(initialTab?: DashboardTabId): DashboardTabId {
       hash === 'rewards' ||
       hash === 'collectibles' ||
       hash === 'channels' ||
-      hash === 'settings'
+      hash === 'settings' ||
+      hash === 'badges'
     ) {
       return hash;
     }
@@ -831,37 +843,116 @@ export function DashboardApp({
           </div>
         </div>
 
-        <nav className="kd-tabs" role="tablist" aria-label="Dashboard sections">
-          {TABS.map((tab) => {
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                className={active ? 'kd-tab kd-tab-active' : 'kd-tab'}
-                style={
-                  active
-                    ? {
-                        color: KICK_THEME.bg,
-                        background: KICK_THEME.accent,
-                        borderColor: KICK_THEME.accent,
-                      }
-                    : {
-                        color: KICK_THEME.mutedText,
-                        background: KICK_THEME.bg,
-                        borderColor: KICK_THEME.border,
-                      }
+        <nav className="kd-tabs" role="tablist" aria-label="Platform and dashboard sections" style={{ justifyContent: 'space-between' }}>
+          <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab !== 'twitch' && activeTab !== 'badges' && activeTab !== 'settings'}
+              className={
+                activeTab !== 'twitch' && activeTab !== 'badges' && activeTab !== 'settings'
+                  ? 'kd-tab kd-tab-active'
+                  : 'kd-tab'
+              }
+              style={
+                activeTab !== 'twitch' && activeTab !== 'badges' && activeTab !== 'settings'
+                  ? { color: KICK_THEME.bg, background: KICK_THEME.accent, borderColor: KICK_THEME.accent }
+                  : { color: KICK_THEME.mutedText, background: KICK_THEME.bg, borderColor: KICK_THEME.border }
+              }
+              onClick={() => {
+                if (activeTab === 'twitch' || activeTab === 'badges' || activeTab === 'settings') {
+                  handleSelectTab('overview');
                 }
-                title={`${tab.label} (Alt+${TABS.indexOf(tab) + 1})`}
-                onClick={() => handleSelectTab(tab.id)}
-              >
-                {tab.label}
-                {tab.id === 'drops' && dropsBadgeCount > 0 ? ` (${dropsBadgeCount})` : ''}
-              </button>
-            );
-          })}
+              }}
+            >
+              Kick{dropsBadgeCount > 0 ? ` (${dropsBadgeCount})` : ''}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'twitch'}
+              className={activeTab === 'twitch' ? 'kd-tab kd-tab-active' : 'kd-tab'}
+              style={
+                activeTab === 'twitch'
+                  ? { color: '#FFFFFF', background: '#9146FF', borderColor: '#9146FF' }
+                  : { color: KICK_THEME.mutedText, background: KICK_THEME.bg, borderColor: KICK_THEME.border }
+              }
+              title="Twitch (Alt+3)"
+              onClick={() => handleSelectTab('twitch')}
+            >
+              Twitch
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'badges'}
+              className={activeTab === 'badges' ? 'kd-tab kd-tab-active' : 'kd-tab'}
+              style={
+                activeTab === 'badges'
+                  ? { color: KICK_THEME.bg, background: KICK_THEME.accent, borderColor: KICK_THEME.accent }
+                  : { color: KICK_THEME.mutedText, background: KICK_THEME.bg, borderColor: KICK_THEME.border }
+              }
+              onClick={() => handleSelectTab('badges')}
+            >
+              Badge Radar
+              {(status.badgeRadar?.badges?.filter((b) => b.isActive && b.costKind === 'free').length ?? 0) > 0
+                ? ` (${status.badgeRadar!.badges.filter((b) => b.isActive && b.costKind === 'free').length})`
+                : ''}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'settings'}
+              className={activeTab === 'settings' ? 'kd-tab kd-tab-active' : 'kd-tab'}
+              style={
+                activeTab === 'settings'
+                  ? { color: KICK_THEME.bg, background: KICK_THEME.accent, borderColor: KICK_THEME.accent }
+                  : { color: KICK_THEME.mutedText, background: KICK_THEME.bg, borderColor: KICK_THEME.border }
+              }
+              title="Settings (Alt+7)"
+              onClick={() => handleSelectTab('settings')}
+            >
+              Settings
+            </button>
+          </div>
+          {activeTab !== 'twitch' && activeTab !== 'badges' && activeTab !== 'settings' && (
+            <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap' }}>
+              {KICK_TABS.map((tab) => {
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={active ? 'kd-tab kd-tab-active' : 'kd-tab'}
+                    style={
+                      active
+                        ? {
+                            color: KICK_THEME.bg,
+                            background: KICK_THEME.accent,
+                            borderColor: KICK_THEME.accent,
+                            padding: '5px 10px',
+                            fontSize: '12px',
+                          }
+                        : {
+                            color: KICK_THEME.mutedText,
+                            background: KICK_THEME.bg,
+                            borderColor: KICK_THEME.border,
+                            padding: '5px 10px',
+                            fontSize: '12px',
+                          }
+                    }
+                    title={`${tab.label} (${tab.shortcut})`}
+                    onClick={() => handleSelectTab(tab.id)}
+                  >
+                    {tab.label}
+                    {tab.id === 'drops' && dropsBadgeCount > 0 ? ` (${dropsBadgeCount})` : ''}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </nav>
       </header>
 
@@ -1209,6 +1300,15 @@ export function DashboardApp({
             nowMs={effectiveNowMs}
             busy={busyWorkerControl}
             onDispatch={dispatch}
+          />
+        )}
+
+        {activeTab === 'badges' && (
+          <BadgeRadarTab
+            badgeRadar={status.badgeRadar}
+            hasDiscordConfigured={Boolean(desktopConfig.discordBotToken && desktopConfig.discordChannelId)}
+            onDispatch={dispatch}
+            onOpenSettings={() => handleSelectTab('settings')}
           />
         )}
 
