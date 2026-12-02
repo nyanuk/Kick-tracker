@@ -215,10 +215,11 @@ export function OverviewTab({
         <div className="kd-stack" style={{ gap: '10px' }}>
           {/* Row 1: Kick */}
           <div
-            className="kd-subcard"
+            className="kd-subcard kd-queue-card"
             style={{
+              padding: '12px 14px',
               borderColor: kickActive ? 'rgba(83, 252, 24, 0.45)' : KICK_THEME.border,
-              background: kickActive ? 'rgba(83, 252, 24, 0.04)' : KICK_THEME.bg,
+              background: kickActive ? 'rgba(83, 252, 24, 0.05)' : KICK_THEME.bg,
             }}
           >
             <div className="kd-row" style={{ flexWrap: 'wrap', gap: '10px' }}>
@@ -297,8 +298,9 @@ export function OverviewTab({
 
           {/* Row 2: Twitch */}
           <div
-            className="kd-subcard"
+            className="kd-subcard kd-queue-card"
             style={{
+              padding: '12px 14px',
               borderColor: twitchActive ? 'rgba(145, 70, 255, 0.55)' : KICK_THEME.border,
               background: twitchActive ? 'rgba(145, 70, 255, 0.06)' : KICK_THEME.bg,
             }}

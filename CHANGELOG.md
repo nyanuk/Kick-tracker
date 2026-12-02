@@ -2,6 +2,14 @@
 
 All notable changes to Kick Tracker are documented here.
 
+## [0.4.5] - 2026-12-02
+
+### Fixed
+- **External links working:** Updated `dashboardWindow`'s `setWindowOpenHandler` and `will-navigate` to open `http://` / `https://` links (such as **Open Source ↗** in Badge Radar and **Open Profile ↗** in Channels) in your default browser via `shell.openExternal`.
+
+### Improved
+- **Visual polish:** Added `.kd-queue-card` hover lift and spacing polish to the 2-row Kick + Twitch Command Center on Overview.
+
 ## [0.4.4] - 2026-12-02
 
 ### Added

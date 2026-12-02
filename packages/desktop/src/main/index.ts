@@ -521,10 +521,18 @@ if (!gotSingleInstanceLock) {
       });
       dashboardWindow = win;
 
-      win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      win.webContents.setWindowOpenHandler((details) => {
+        if (/^https?:\/\//i.test(details.url)) {
+          void shell.openExternal(details.url);
+        }
+        return { action: 'deny' };
+      });
       win.webContents.on('will-navigate', (event, targetUrl) => {
         if (!targetUrl.startsWith('file://')) {
           event.preventDefault();
+          if (/^https?:\/\//i.test(targetUrl)) {
+            void shell.openExternal(targetUrl);
+          }
         }
       });
 
