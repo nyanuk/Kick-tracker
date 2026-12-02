@@ -2,6 +2,11 @@
 
 All notable changes to Kick Tracker are documented here.
 
+## [0.4.7] - 2026-12-02
+
+### Fixed
+- **Collectible & reward inspect modal centering:** Fixed `.kd-modal-backdrop` being trapped inside `.kd-tab-panel`'s `transform` animation containing block when scrolled down the Collectibles/Rewards list. Portaled all inspect and edit modals to `document.body` via `ModalPortal` (with `Escape` to close), switched tab/disclosure fade-up animations from `both` to `backwards`, and added `margin: auto` + `max-height: calc(100vh - 32px)` scrolling on `.kd-modal` so modals always open centered in the viewport.
+
 ## [0.4.6] - 2026-12-02
 
 ### Improved

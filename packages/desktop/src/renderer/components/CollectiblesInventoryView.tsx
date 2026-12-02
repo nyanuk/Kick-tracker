@@ -10,6 +10,7 @@ import {
 import type { DesktopRuntimeStatus } from '../../shared/ipc.js';
 import { KICK_THEME } from '../theme.js';
 import { formatDateTimeCompact, type DesktopActionOutcome } from '../desktopView.js';
+import { ModalPortal } from './ModalPortal.js';
 
 export interface CollectiblesInventoryViewProps {
   state: AppState;
@@ -807,14 +808,15 @@ export function CollectiblesInventoryView({
       )}
 
       {inspectItem && (
-        <div
-          className="kd-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={inspectItem.item.name}
-          onClick={() => setInspectItem(null)}
-        >
-          <div className="kd-modal" onClick={(e) => e.stopPropagation()}>
+        <ModalPortal onClose={() => setInspectItem(null)}>
+          <div
+            className="kd-modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label={inspectItem.item.name}
+            onClick={() => setInspectItem(null)}
+          >
+            <div className="kd-modal" onClick={(e) => e.stopPropagation()}>
             <div className="kd-row">
               <strong style={{ fontSize: '16px' }}>{inspectItem.item.name}</strong>
               <button
@@ -910,6 +912,7 @@ export function CollectiblesInventoryView({
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </section>
   );

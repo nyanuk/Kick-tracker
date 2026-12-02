@@ -18,6 +18,7 @@ import type { DesktopRuntimeStatus } from '../../shared/ipc.js';
 import { KICK_THEME } from '../theme.js';
 import { CollectiblesInventoryView } from '../components/CollectiblesInventoryView.js';
 import { CollapsibleSection } from '../components/CollapsibleSection.js';
+import { ModalPortal } from '../components/ModalPortal.js';
 import {
   CASE_TYPE_OPTIONS,
   ITEM_CATEGORY_OPTIONS,
@@ -1222,14 +1223,15 @@ export function RewardsTab({
       </section>
 
       {inspectTarget && (
-        <div
-          className="kd-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Inspect Reward Image"
-          onClick={() => setInspectTarget(null)}
-        >
-          <div className="kd-modal" onClick={(e) => e.stopPropagation()}>
+        <ModalPortal onClose={() => setInspectTarget(null)}>
+          <div
+            className="kd-modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Inspect Reward Image"
+            onClick={() => setInspectTarget(null)}
+          >
+            <div className="kd-modal" onClick={(e) => e.stopPropagation()}>
             {(() => {
               const isCollectible = inspectTarget.kind === 'collectible';
               const title = isCollectible
@@ -1361,16 +1363,18 @@ export function RewardsTab({
             })()}
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {modalOpen && (
-        <div
-          className="kd-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={editingId ? 'Edit Reward' : 'Log Manual Reward'}
-        >
-          <form className="kd-modal" onSubmit={(e) => void handleModalSubmit(e)}>
+        <ModalPortal onClose={() => setModalOpen(false)}>
+          <div
+            className="kd-modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label={editingId ? 'Edit Reward' : 'Log Manual Reward'}
+          >
+            <form className="kd-modal" onSubmit={(e) => void handleModalSubmit(e)}>
             <div className="kd-row">
               <strong style={{ fontSize: '15px' }}>
                 {editingId ? 'Edit Reward Record' : 'Log Manual Reward'}
@@ -1503,6 +1507,7 @@ export function RewardsTab({
             </div>
           </form>
         </div>
+        </ModalPortal>
       )}
     </div>
   );
