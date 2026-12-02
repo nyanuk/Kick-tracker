@@ -1279,6 +1279,8 @@ export function DashboardApp({
             status={status}
             onSyncAccountNow={() => dispatch({ type: 'SYNC_ACCOUNT_NOW' })}
             onUpdateUiPrefs={(patch) => dispatch({ type: 'UPDATE_UI_PREFS', patch })}
+            onDispatch={dispatch}
+            onOpenLiveFocus={() => setFocusViewOpen(true)}
             onNavigateTab={handleSelectTab}
           />
         )}

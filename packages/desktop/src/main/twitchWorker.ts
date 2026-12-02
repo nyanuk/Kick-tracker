@@ -502,7 +502,7 @@ export function createTwitchWorkerManager(options: TwitchWorkerManagerOptions): 
     }
     ses.webRequest.onBeforeRequest((details, callback) => {
       try {
-        callback({ cancel: shouldBlockTwitchRequest(details.url, details.resourceType, config, isVisible) });
+        callback({ cancel: shouldBlockTwitchRequest(details.url, details.resourceType, config, isVisible || loginPending) });
       } catch {
         callback({ cancel: false });
       }
@@ -707,6 +707,10 @@ export function createTwitchWorkerManager(options: TwitchWorkerManagerOptions): 
       win.show();
       win.focus();
       const res = await safeLoad(win, TWITCH_LOGIN_URL);
+      // If login succeeded and closed the login window while loadURL was resolving/redirecting, treat as success.
+      if (!res.ok && !loginPending) {
+        return {};
+      }
       return res.ok ? {} : { loadError: res.error };
     },
 

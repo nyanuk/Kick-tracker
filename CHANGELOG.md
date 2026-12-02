@@ -2,6 +2,14 @@
 
 All notable changes to Kick Tracker are documented here.
 
+## [0.4.1] - 2026-12-02
+
+### Fixed
+- **Twitch in-app login (`ERR_FAILED -2`):** Allowed resources on the visible login window (`loginPending`) and prevented `ERR_FAILED` when a completed login closes the window during redirect.
+
+### Added
+- **2-Row Main Screen Command Center** in `OverviewTab`: side-by-side Kick and Twitch live status rows with Start/Stop, Live Focus, Drops/Twitch, and Settings buttons, plus a Recent Free Badges news strip linking to Badge Radar.
+
 ## [0.4.0] - 2026-12-02
 
 ### Added
