@@ -653,6 +653,8 @@ describe('desktopKeeperEngine', () => {
       resourceSaverEnabled: false,
       startMinimizedToTray: true,
       xpStagnationThresholdMinutes: 30,
+      autoStartOnIdleEnabled: true,
+      autoStartOnIdleMinutes: 30,
       githubUpdateToken: null,
       discordBotToken: null,
       discordChannelId: null,

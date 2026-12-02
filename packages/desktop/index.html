@@ -101,13 +101,62 @@
         gap: 12px;
       }
 
+      .kd-nav {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        border-top: 1px solid #24292E;
+        padding-top: 12px;
+      }
+
       .kd-tabs {
         display: flex;
         align-items: center;
         gap: 8px;
         flex-wrap: wrap;
-        border-top: 1px solid #24292E;
-        padding-top: 12px;
+      }
+
+      .kd-subtabs {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        padding: 5px;
+        border-radius: 10px;
+        background: #0B0E0F;
+        border: 1px solid #1E2328;
+      }
+
+      .kd-subtab {
+        appearance: none;
+        border: 1px solid transparent;
+        background: transparent;
+        color: #9CA3AF;
+        border-radius: 7px;
+        padding: 5px 12px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        transition:
+          background-color var(--kd-fast) ease,
+          border-color var(--kd-fast) ease,
+          color var(--kd-fast) ease,
+          transform var(--kd-fast) var(--kd-ease);
+      }
+
+      .kd-subtab:not(.kd-subtab-active):hover {
+        color: #F9FAFB;
+        background: rgba(255, 255, 255, 0.04);
+      }
+
+      .kd-subtab:active {
+        transform: scale(0.97);
+      }
+
+      .kd-subtab-active {
+        color: #53FC18;
+        background: rgba(83, 252, 24, 0.12);
+        border-color: rgba(83, 252, 24, 0.4);
       }
 
       .kd-tab {

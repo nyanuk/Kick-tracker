@@ -2,6 +2,14 @@
 
 All notable changes to Kick Tracker are documented here.
 
+## [0.4.9] - 2026-12-02
+
+### Added
+- **Auto-start background farming on PC idle (30 min default):** Uses Electron's `powerMonitor.getSystemIdleTime()` to automatically start signed-in Kick and Twitch background players once your PC has been inactive for 30 minutes (configurable 5–240 min or toggleable in **Settings → Windows Notifications & Desktop Startup** and `Ctrl+K`).
+
+### Improved
+- **Cleaner navigation & header layout:** Moved status & Auto Drops pills into the title row and split navigation into two clean, dedicated zones — primary workspace tabs (`Kick`, `Twitch`, `Badge Radar`, `Settings`) above a recessed Kick sub-navigation bar (`Overview`, `Drops`, `Rewards`, `Collectibles`, `Channels`) so primary tabs never shift or collide.
+
 ## [0.4.8] - 2026-12-02
 
 ### Improved

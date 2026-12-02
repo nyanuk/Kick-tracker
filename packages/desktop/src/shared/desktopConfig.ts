@@ -5,6 +5,10 @@ export interface DesktopConfig {
   resourceSaverEnabled: boolean;
   startMinimizedToTray: boolean;
   xpStagnationThresholdMinutes: number;
+  /** Automatically start signed-in Kick/Twitch background farming after the PC is idle. */
+  autoStartOnIdleEnabled: boolean;
+  /** Minutes of OS inactivity before background farming auto-starts (default 30). */
+  autoStartOnIdleMinutes: number;
   /** Optional GitHub token (Contents: Read) used to check/download private-repo releases. */
   githubUpdateToken: string | null;
   /** Optional Discord Bot token used by Badge Radar to read a badge-alert channel. */
@@ -15,6 +19,8 @@ export interface DesktopConfig {
 
 export const MIN_XP_STAGNATION_THRESHOLD_MINUTES = 1;
 export const MAX_XP_STAGNATION_THRESHOLD_MINUTES = 240;
+export const MIN_AUTO_START_IDLE_MINUTES = 5;
+export const MAX_AUTO_START_IDLE_MINUTES = 240;
 
 const VALID_WORKER_MODES: readonly DesktopWorkerMode[] = [
   'hidden',
@@ -35,6 +41,8 @@ export function createDefaultDesktopConfig(): DesktopConfig {
     resourceSaverEnabled: true,
     startMinimizedToTray: false,
     xpStagnationThresholdMinutes: 25,
+    autoStartOnIdleEnabled: true,
+    autoStartOnIdleMinutes: 30,
     githubUpdateToken: null,
     discordBotToken: null,
     discordChannelId: null,
@@ -81,6 +89,22 @@ export function normalizeDesktopConfig(raw: unknown): DesktopConfig {
     );
   }
 
+  const autoStartOnIdleEnabled =
+    typeof raw.autoStartOnIdleEnabled === 'boolean'
+      ? raw.autoStartOnIdleEnabled
+      : defaults.autoStartOnIdleEnabled;
+
+  let autoStartOnIdleMinutes = defaults.autoStartOnIdleMinutes;
+  if (
+    typeof raw.autoStartOnIdleMinutes === 'number' &&
+    Number.isFinite(raw.autoStartOnIdleMinutes)
+  ) {
+    autoStartOnIdleMinutes = Math.min(
+      MAX_AUTO_START_IDLE_MINUTES,
+      Math.max(MIN_AUTO_START_IDLE_MINUTES, Math.round(raw.autoStartOnIdleMinutes)),
+    );
+  }
+
   const githubUpdateToken =
     typeof raw.githubUpdateToken === 'string' && raw.githubUpdateToken.trim() !== ''
       ? raw.githubUpdateToken.trim()
@@ -101,6 +125,8 @@ export function normalizeDesktopConfig(raw: unknown): DesktopConfig {
     resourceSaverEnabled,
     startMinimizedToTray,
     xpStagnationThresholdMinutes,
+    autoStartOnIdleEnabled,
+    autoStartOnIdleMinutes,
     githubUpdateToken,
     discordBotToken,
     discordChannelId,

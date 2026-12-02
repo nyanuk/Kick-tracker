@@ -754,6 +754,26 @@ export function DashboardApp({
       run: () => jumpToSettingsSection('app'),
     },
     {
+      id: 'idle-auto-start',
+      label: desktopConfig.autoStartOnIdleEnabled
+        ? `Disable PC Idle Auto-Start (${desktopConfig.autoStartOnIdleMinutes}m)`
+        : `Enable PC Idle Auto-Start (${desktopConfig.autoStartOnIdleMinutes}m)`,
+      group: 'Worker',
+      keywords: 'idle afk 30 min background auto start forgot',
+      searchOnly: true,
+      disabled: busyWorkerControl,
+      run: () =>
+        void runHeaderAction(
+          {
+            type: 'UPDATE_DESKTOP_CONFIG',
+            patch: { autoStartOnIdleEnabled: !desktopConfig.autoStartOnIdleEnabled },
+          },
+          desktopConfig.autoStartOnIdleEnabled
+            ? 'PC idle auto-start off'
+            : `PC idle auto-start on (${desktopConfig.autoStartOnIdleMinutes}m)`,
+        ),
+    },
+    {
       id: 'resource-saver',
       label: desktopConfig.resourceSaverEnabled ? 'Turn Resource Saver Off' : 'Turn Resource Saver On',
       group: 'Worker',
@@ -897,7 +917,7 @@ export function DashboardApp({
         style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
       >
         <div className="kd-topbar">
-          <div className="kd-row" style={{ gap: '10px' }}>
+          <div className="kd-row" style={{ gap: '10px', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
             <span
               className={
                 appState.keeperRuntime.playbackState === 'playing' && appState.keeperConfig.enabled
@@ -911,43 +931,46 @@ export function DashboardApp({
                 borderRadius: '50%',
                 background: KICK_THEME.accent,
                 display: 'inline-block',
+                flexShrink: 0,
               }}
             />
             <div>
-              <h1 style={{ margin: 0, fontSize: '18px', fontWeight: 800 }}>Kick Tracker</h1>
-              <div className="kd-muted kd-mono" style={{ fontSize: '12px' }}>
+              <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
+                <h1 style={{ margin: 0, fontSize: '18px', fontWeight: 800 }}>Kick Tracker</h1>
+                <span className="kd-badge kd-mono" style={pillStyle}>
+                  {statusPill.label}
+                </span>
+                {appState.keeperConfig.autoDropsEnabled && (() => {
+                  const activeCamp = (status.dropsCampaigns ?? []).find(
+                    (c) => c.id === status.activeDropCampaignId,
+                  );
+                  const label = activeCamp
+                    ? `Auto Drops: ${activeCamp.categoryName} (${formatWatchMinutes(activeCamp.progressMinutes)} / ${formatWatchMinutes(activeCamp.maxRequiredMinutes)})`
+                    : 'Auto Drops: Active / Scanning';
+                  return (
+                    <button
+                      type="button"
+                      className="kd-badge kd-mono"
+                      style={{
+                        color: KICK_THEME.accent,
+                        borderColor: 'rgba(83, 252, 24, 0.35)',
+                        background: 'rgba(83, 252, 24, 0.08)',
+                        cursor: 'pointer',
+                      }}
+                      onClick={() => handleSelectTab('drops')}
+                    >
+                      {label}
+                    </button>
+                  );
+                })()}
+              </div>
+              <div className="kd-muted kd-mono" style={{ fontSize: '12px', marginTop: '2px' }}>
                 {appState.profileProgress?.username || 'Profile not synced'} • {metrics.levelSummaryText}
               </div>
             </div>
           </div>
 
           <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
-            <span className="kd-badge kd-mono" style={pillStyle}>
-              {statusPill.label}
-            </span>
-            {appState.keeperConfig.autoDropsEnabled && (() => {
-              const activeCamp = (status.dropsCampaigns ?? []).find(
-                (c) => c.id === status.activeDropCampaignId,
-              );
-              const label = activeCamp
-                ? `Auto Drops: ${activeCamp.categoryName} (${formatWatchMinutes(activeCamp.progressMinutes)} / ${formatWatchMinutes(activeCamp.maxRequiredMinutes)})`
-                : 'Auto Drops: Active / Scanning';
-              return (
-                <button
-                  type="button"
-                  className="kd-badge kd-mono"
-                  style={{
-                    color: KICK_THEME.accent,
-                    borderColor: 'rgba(83, 252, 24, 0.35)',
-                    background: 'rgba(83, 252, 24, 0.08)',
-                    cursor: 'pointer',
-                  }}
-                  onClick={() => handleSelectTab('drops')}
-                >
-                  {label}
-                </button>
-              );
-            })()}
             {liveEnabled && !focusViewOpen && (
               <button
                 type="button"
@@ -1015,6 +1038,15 @@ export function DashboardApp({
                   </span>
                   <span className="kd-badge kd-mono kd-muted" title="Background Kick worker memory">
                     Worker RAM: {memoryBadgeText}
+                  </span>
+                  <span
+                    className="kd-badge kd-mono"
+                    title="Auto-start background farming after PC inactivity"
+                  >
+                    Idle Auto-Start:{' '}
+                    {desktopConfig.autoStartOnIdleEnabled
+                      ? `${desktopConfig.autoStartOnIdleMinutes}m`
+                      : 'OFF'}
                   </span>
                 </div>
 
@@ -1104,8 +1136,8 @@ export function DashboardApp({
           </div>
         </div>
 
-        <nav className="kd-tabs" role="tablist" aria-label="Platform and dashboard sections" style={{ justifyContent: 'space-between' }}>
-          <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap' }}>
+        <nav className="kd-nav" role="tablist" aria-label="Platform and dashboard sections">
+          <div className="kd-tabs">
             <button
               type="button"
               role="tab"
@@ -1159,7 +1191,7 @@ export function DashboardApp({
             </button>
           </div>
           {activeTab !== 'twitch' && activeTab !== 'badges' && activeTab !== 'settings' && (
-            <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap' }}>
+            <div className="kd-subtabs" aria-label="Kick dashboard pages">
               {KICK_TABS.map((tab) => {
                 const active = activeTab === tab.id;
                 return (
@@ -1168,7 +1200,7 @@ export function DashboardApp({
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    className={active ? 'kd-tab kd-tab-sm kd-tab-active' : 'kd-tab kd-tab-sm'}
+                    className={active ? 'kd-subtab kd-subtab-active' : 'kd-subtab'}
                     title={`${tab.label} (${tab.shortcut})`}
                     onClick={() => handleSelectTab(tab.id)}
                   >

@@ -6,7 +6,9 @@ import type {
   UiPrefs,
 } from '@kick-tracker/core';
 import {
+  MAX_AUTO_START_IDLE_MINUTES,
   MAX_XP_STAGNATION_THRESHOLD_MINUTES,
+  MIN_AUTO_START_IDLE_MINUTES,
   MIN_XP_STAGNATION_THRESHOLD_MINUTES,
   type DesktopConfig,
 } from '../../shared/desktopConfig.js';
@@ -122,6 +124,9 @@ export function SettingsTab({
   const [stagnationDraft, setStagnationDraft] = useState<string>(
     String(desktopConfig.xpStagnationThresholdMinutes),
   );
+  const [idleMinutesDraft, setIdleMinutesDraft] = useState<string>(
+    String(desktopConfig.autoStartOnIdleMinutes),
+  );
   const [cutoffHourDraft, setCutoffHourDraft] = useState<string>(
     state.keeperConfig.autoClaimCutoffHourLocal !== null
       ? String(state.keeperConfig.autoClaimCutoffHourLocal)
@@ -171,6 +176,10 @@ export function SettingsTab({
   useEffect(() => {
     setStagnationDraft(String(desktopConfig.xpStagnationThresholdMinutes));
   }, [desktopConfig.xpStagnationThresholdMinutes]);
+
+  useEffect(() => {
+    setIdleMinutesDraft(String(desktopConfig.autoStartOnIdleMinutes));
+  }, [desktopConfig.autoStartOnIdleMinutes]);
 
   useEffect(() => {
     setCutoffHourDraft(
@@ -232,6 +241,26 @@ export function SettingsTab({
   const handleStartMinimizedToggle = async (checked: boolean): Promise<void> => {
     setSettingsError(null);
     const res = await onUpdateDesktopConfig({ startMinimizedToTray: checked });
+    if (!res.ok) setSettingsError(res.error);
+  };
+
+  const handleAutoStartOnIdleToggle = async (checked: boolean): Promise<void> => {
+    setSettingsError(null);
+    const res = await onUpdateDesktopConfig({ autoStartOnIdleEnabled: checked });
+    if (!res.ok) setSettingsError(res.error);
+  };
+
+  const handleIdleMinutesChange = async (rawValue: string): Promise<void> => {
+    setIdleMinutesDraft(rawValue);
+    if (rawValue.trim() === '') return;
+    const parsed = Number(rawValue);
+    if (!Number.isFinite(parsed)) return;
+    const clamped = Math.min(
+      MAX_AUTO_START_IDLE_MINUTES,
+      Math.max(MIN_AUTO_START_IDLE_MINUTES, Math.round(parsed)),
+    );
+    setSettingsError(null);
+    const res = await onUpdateDesktopConfig({ autoStartOnIdleMinutes: clamped });
     if (!res.ok) setSettingsError(res.error);
   };
 
@@ -1040,9 +1069,38 @@ export function SettingsTab({
                 onChange={(e) => void handleStartMinimizedToggle(e.target.checked)}
               />
             </label>
+
+            <label className="kd-toggle-row">
+              <div>
+                <div style={{ fontWeight: 600 }}>Auto-Start Background Farming When PC Is Idle</div>
+                <div className="kd-muted" style={{ fontSize: '11px' }}>
+                  Automatically starts signed-in Kick and Twitch background players after{' '}
+                  {desktopConfig.autoStartOnIdleMinutes} minutes of PC inactivity in case you forgot
+                  to turn farming on.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={desktopConfig.autoStartOnIdleEnabled}
+                onChange={(e) => void handleAutoStartOnIdleToggle(e.target.checked)}
+              />
+            </label>
           </div>
 
-          <div className="kd-grid-3">
+          <div className="kd-grid-4">
+            <label className="kd-field">
+              <span>PC Idle Auto-Start (min)</span>
+              <input
+                type="number"
+                min={MIN_AUTO_START_IDLE_MINUTES}
+                max={MAX_AUTO_START_IDLE_MINUTES}
+                step={1}
+                disabled={!desktopConfig.autoStartOnIdleEnabled}
+                className="kd-input kd-mono"
+                value={idleMinutesDraft}
+                onChange={(e) => void handleIdleMinutesChange(e.target.value)}
+              />
+            </label>
             <label className="kd-field">
               <span>Streak Warning (Hours Before Reset)</span>
               <input

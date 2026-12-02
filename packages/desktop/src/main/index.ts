@@ -8,6 +8,7 @@ import {
   dialog,
   ipcMain,
   Notification,
+  powerMonitor,
   protocol,
   safeStorage,
   shell,
@@ -64,6 +65,7 @@ import {
 } from './desktopKeeper.js';
 import { createCookieVault } from './cookieVault.js';
 import { createFileStore } from './fileStore.js';
+import { evaluateSystemIdleAutoStart } from './idleAutoStart.js';
 import { createKickWorkerManager } from './kickWorker.js';
 import { createDesktopNotifier } from './notifier.js';
 import { createTrayController } from './tray.js';
@@ -153,6 +155,7 @@ if (!gotSingleInstanceLock) {
   let watchdogTimer: ReturnType<typeof setInterval> | null = null;
   let dropsTimer: ReturnType<typeof setInterval> | null = null;
   let twitchPollTimer: ReturnType<typeof setInterval> | null = null;
+  let idleAutoStartTimer: ReturnType<typeof setInterval> | null = null;
 
   app.on('window-all-closed', () => {
     // Keep background Kick worker and tray alive until user chooses Quit from the tray.
@@ -798,6 +801,10 @@ if (!gotSingleInstanceLock) {
         clearInterval(twitchPollTimer);
         twitchPollTimer = null;
       }
+      if (idleAutoStartTimer !== null) {
+        clearInterval(idleAutoStartTimer);
+        idleAutoStartTimer = null;
+      }
       browserAuthBridge.destroy();
       twitchKeeper.destroy();
       twitchWorker.destroy();
@@ -1141,5 +1148,59 @@ if (!gotSingleInstanceLock) {
         .catch(() => {});
     }, BADGE_SCAN_INTERVAL_MS);
     badgeTimer.unref?.();
+
+    let idleTriggeredThisPeriod = false;
+    let idleCheckInFlight = false;
+    const IDLE_CHECK_INTERVAL_MS = 60_000;
+    const runIdleAutoStartCheck = async (): Promise<void> => {
+      if (idleCheckInFlight || isQuitting) return;
+      idleCheckInFlight = true;
+      try {
+        const engineSnap = await engine.getSnapshot();
+        const fullSnap = attachAllStatus(engineSnap);
+        const idleSeconds = powerMonitor.getSystemIdleTime();
+        const decision = evaluateSystemIdleAutoStart({
+          idleSeconds,
+          enabled: fullSnap.desktopConfig.autoStartOnIdleEnabled,
+          thresholdMinutes: fullSnap.desktopConfig.autoStartOnIdleMinutes,
+          wasTriggeredThisIdlePeriod: idleTriggeredThisPeriod,
+          kick: {
+            enabled: fullSnap.appState.keeperConfig.enabled,
+            canAutoStart:
+              (fullSnap.status.hasSavedSessionCookie || Boolean(fullSnap.appState.profileProgress)) &&
+              fullSnap.appState.keeperRuntime.playbackState !== 'auth_blocked',
+          },
+          twitch: {
+            enabled: Boolean(fullSnap.appState.twitch?.config.enabled),
+            canAutoStart:
+              Boolean(
+                fullSnap.status.twitch?.hasSavedSessionCookie ||
+                  fullSnap.appState.twitch?.runtime.username,
+              ) && fullSnap.appState.twitch?.runtime.playbackState !== 'auth_blocked',
+          },
+        });
+        idleTriggeredThisPeriod = decision.nextTriggered;
+        if (decision.startKick) {
+          appendWorkerLog(
+            `[idle] PC idle >= ${fullSnap.desktopConfig.autoStartOnIdleMinutes}m; auto-starting Kick background farming`,
+          );
+          await dispatchAndPublish({ type: 'KEEPER_START' });
+        }
+        if (decision.startTwitch) {
+          appendWorkerLog(
+            `[idle] PC idle >= ${fullSnap.desktopConfig.autoStartOnIdleMinutes}m; auto-starting Twitch background farming`,
+          );
+          await dispatchAndPublish({ type: 'TWITCH_START' });
+        }
+      } catch {
+        // Best-effort idle monitor; retry next minute.
+      } finally {
+        idleCheckInFlight = false;
+      }
+    };
+    idleAutoStartTimer = setInterval(() => {
+      void runIdleAutoStartCheck().catch(() => {});
+    }, IDLE_CHECK_INTERVAL_MS);
+    idleAutoStartTimer.unref?.();
   });
 }
