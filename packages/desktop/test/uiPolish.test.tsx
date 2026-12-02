@@ -412,6 +412,16 @@ describe('Command palette, toasts & render performance helpers', () => {
     expect(filterPaletteCommands(cmds, 'worker cpu').map((c) => c.id)).toEqual(['saver']);
     expect(filterPaletteCommands(cmds, 'go drops').map((c) => c.id)).toEqual(['nav-drops']);
     expect(filterPaletteCommands(cmds, 'zzz')).toHaveLength(0);
+    // 1-edit typo fallback matches real words without matching gibberish
+    expect(filterPaletteCommands(cmds, 'drosp').map((c) => c.id)).toEqual(['nav-drops', 'scan']);
+    expect(filterPaletteCommands(cmds, 'overveiw').map((c) => c.id)).toEqual(['nav-overview']);
+
+    const withSearchOnly: PaletteCommand[] = [
+      ...cmds,
+      { id: 'emote-peepo', label: 'Emote: PEEPOHAPPY', group: 'Collectibles', searchOnly: true, run: () => undefined },
+    ];
+    expect(filterPaletteCommands(withSearchOnly, '')).toHaveLength(4);
+    expect(filterPaletteCommands(withSearchOnly, 'peepo').map((c) => c.id)).toEqual(['emote-peepo']);
   });
 
   it('renders nothing when closed and a grouped, keyboard-hinted list when open', () => {
@@ -428,6 +438,7 @@ describe('Command palette, toasts & render performance helpers', () => {
     expect(open).toContain('class="kd-palette-group">Worker<');
     expect(open).toContain('kd-palette-item kd-palette-item-active');
     expect(open).toContain('Go to Overview');
+    expect(open).toContain('1-8');
   });
 
   it('renders toast tones and nothing for an empty queue', () => {

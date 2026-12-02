@@ -7,50 +7,123 @@ export interface PaletteCommand {
   hint?: string;
   keywords?: string;
   disabled?: boolean;
+  /** Hidden when the search box is empty; surfaced when the user starts typing. */
+  searchOnly?: boolean;
   run: () => void;
 }
 
 export interface CommandPaletteProps {
   open: boolean;
   commands: PaletteCommand[];
+  /** Optional dynamic fallback commands shown when no indexed command matches `query`. */
+  fallbackCommands?: (query: string) => PaletteCommand[];
   onClose: () => void;
+}
+
+/** True when `a` and `b` differ by at most 1 edit (insert, delete, substitute, or adjacent swap). */
+function isEditDistanceAtMostOne(a: string, b: string): boolean {
+  const lenA = a.length;
+  const lenB = b.length;
+  if (Math.abs(lenA - lenB) > 1) return false;
+  if (a === b) return true;
+  if (lenA === lenB) {
+    let diffs: number[] = [];
+    for (let i = 0; i < lenA; i += 1) {
+      if (a[i] !== b[i]) {
+        diffs.push(i);
+        if (diffs.length > 2) return false;
+      }
+    }
+    if (diffs.length === 1) return true;
+    if (diffs.length === 2) {
+      const [i, j] = diffs;
+      return j === i + 1 && a[i] === b[j] && a[j] === b[i];
+    }
+    return false;
+  }
+  const shorter = lenA < lenB ? a : b;
+  const longer = lenA < lenB ? b : a;
+  let i = 0;
+  let j = 0;
+  let skipped = false;
+  while (i < shorter.length && j < longer.length) {
+    if (shorter[i] === longer[j]) {
+      i += 1;
+      j += 1;
+    } else if (skipped) {
+      return false;
+    } else {
+      skipped = true;
+      j += 1;
+    }
+  }
+  return true;
 }
 
 /**
  * Rank commands against a free-text query. Every whitespace-separated term must
- * match the label, group, or keywords; label-prefix matches sort first.
+ * match the label, group, keywords, or hint; label-prefix matches sort first.
+ * Falls back to 1-edit typo matching when exact matching finds nothing.
  */
 export function filterPaletteCommands(
   commands: readonly PaletteCommand[],
   query: string,
 ): PaletteCommand[] {
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (terms.length === 0) return [...commands];
+  if (terms.length === 0) return commands.filter((c) => !c.searchOnly);
   const scored: Array<{ cmd: PaletteCommand; score: number; idx: number }> = [];
   commands.forEach((cmd, idx) => {
     const label = cmd.label.toLowerCase();
-    const haystack = `${label} ${cmd.group.toLowerCase()} ${(cmd.keywords ?? '').toLowerCase()}`;
+    const haystack = `${label} ${cmd.group.toLowerCase()} ${(cmd.keywords ?? '').toLowerCase()} ${(cmd.hint ?? '').toLowerCase()}`;
     if (!terms.every((t) => haystack.includes(t))) return;
-    let score = 0;
+    let score = cmd.searchOnly ? 0 : 1;
     if (label.startsWith(terms[0])) score += 3;
     else if (label.includes(terms[0])) score += 1;
     scored.push({ cmd, score, idx });
   });
-  scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
-  return scored.map((s) => s.cmd);
+  if (scored.length > 0) {
+    scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
+    return scored.map((s) => s.cmd);
+  }
+  if (!terms.every((t) => t.length >= 3)) return [];
+  const fuzzy: Array<{ cmd: PaletteCommand; score: number; idx: number }> = [];
+  commands.forEach((cmd, idx) => {
+    const label = cmd.label.toLowerCase();
+    const haystack = `${label} ${cmd.group.toLowerCase()} ${(cmd.keywords ?? '').toLowerCase()}`;
+    const words = haystack.match(/[a-z0-9]+/g) ?? [];
+    const matchesAll = terms.every(
+      (t) =>
+        haystack.includes(t) ||
+        words.some((w) => w.length >= 3 && isEditDistanceAtMostOne(t, w)),
+    );
+    if (!matchesAll) return;
+    const labelWords = label.match(/[a-z0-9]+/g) ?? [];
+    const score =
+      (cmd.searchOnly ? 0 : 1) +
+      (labelWords.some((w) => w.length >= 3 && isEditDistanceAtMostOne(terms[0], w)) ? 2 : 0);
+    fuzzy.push({ cmd, score, idx });
+  });
+  fuzzy.sort((a, b) => b.score - a.score || a.idx - b.idx);
+  return fuzzy.map((s) => s.cmd);
 }
 
 /**
  * Keyboard-first quick-action menu (Ctrl/Cmd+K). Arrow keys move, Enter runs,
  * Escape closes. Rendered only while open so it costs nothing when hidden.
  */
-export function CommandPalette({ open, commands, onClose }: CommandPaletteProps) {
+export function CommandPalette({ open, commands, fallbackCommands, onClose }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
 
-  const results = useMemo(() => filterPaletteCommands(commands, query), [commands, query]);
+  const matchedResults = useMemo(() => filterPaletteCommands(commands, query), [commands, query]);
+  const trimmedQuery = query.trim();
+  const usingFallback = matchedResults.length === 0 && trimmedQuery.length > 0 && Boolean(fallbackCommands);
+  const results = useMemo(() => {
+    if (matchedResults.length > 0 || !trimmedQuery || !fallbackCommands) return matchedResults;
+    return fallbackCommands(trimmedQuery);
+  }, [matchedResults, trimmedQuery, fallbackCommands]);
 
   // Reset while closed (invisible) rather than on open, so keystrokes typed
   // immediately after Ctrl+K are never wiped by a late reset.
@@ -119,7 +192,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
             ref={inputRef}
             autoFocus
             className="kd-palette-input"
-            placeholder="Type a command or jump to a tab…"
+            placeholder="Search commands, channels, drops, badges, emotes…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             aria-label="Search commands"
@@ -127,6 +200,11 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
           <kbd className="kd-kbd">Esc</kbd>
         </div>
         <div className="kd-palette-list" ref={listRef} role="listbox">
+          {usingFallback && results.length > 0 && (
+            <div className="kd-muted" style={{ padding: '6px 10px 2px', fontSize: '11px' }}>
+              No exact command matched &ldquo;{trimmedQuery}&rdquo; — try one of these:
+            </div>
+          )}
           {results.length === 0 ? (
             <div className="kd-palette-empty">No matching commands</div>
           ) : (
@@ -163,7 +241,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
             <kbd className="kd-kbd">Enter</kbd> run
           </span>
           <span>
-            <kbd className="kd-kbd">Alt</kbd>+<kbd className="kd-kbd">1-7</kbd> tabs
+            <kbd className="kd-kbd">Alt</kbd>+<kbd className="kd-kbd">1-8</kbd> tabs
           </span>
         </div>
       </div>

@@ -41,6 +41,7 @@ export interface ChannelsTabProps {
   dropsCampaigns?: DropCampaignProgress[];
   activeDropCampaignId?: string | null;
   dropsLastScannedAt?: string | null;
+  externalSearch?: { query: string; platform?: 'kick' | 'twitch'; nonce: number } | null;
   onDispatch?: (action: DesktopRendererAction) => Promise<DesktopActionOutcome>;
   onUpdateKeeperConfig: (patch: Partial<KeeperConfig>) => Promise<DesktopActionOutcome>;
   onUpdateDesktopConfig: (patch: Partial<DesktopConfig>) => Promise<DesktopActionOutcome>;
@@ -170,6 +171,7 @@ export function ChannelsTab({
   dropsCampaigns = [],
   activeDropCampaignId = null,
   dropsLastScannedAt = null,
+  externalSearch = null,
   onDispatch,
   onUpdateKeeperConfig,
   onUpdateDesktopConfig,
@@ -209,6 +211,12 @@ export function ChannelsTab({
   useEffect(() => {
     setBackupSlugsDraft(state.keeperConfig.fallbackChannels.join(', '));
   }, [state.keeperConfig.fallbackChannels]);
+
+  useEffect(() => {
+    if (!externalSearch) return;
+    if (externalSearch.platform) setUnifiedPlatform(externalSearch.platform);
+    setUnifiedQuery(externalSearch.query);
+  }, [externalSearch]);
 
   const activeCategoryLabel = (state.keeperConfig.fallbackCategory ?? categoryDraft).trim();
   const categoryScanSummary = useMemo(() => {

@@ -2,6 +2,15 @@
 
 All notable changes to Kick Tracker are documented here.
 
+## [0.4.8] - 2026-12-02
+
+### Improved
+- **Smarter Command Palette (`Ctrl+K` Search):**
+  - Added 1-edit typo tolerance (e.g. `drosp` → Drops, `twich` → Twitch) and `hint` matching.
+  - Indexed priority Kick/Twitch channels, active/upcoming Drop campaigns, cached Badge Radar entries, cached Collectibles/Emotes, and Settings sub-sections (`Kick`, `Twitch`, `App & Updates`) while typing.
+  - Added smart **Search Instead** fallback actions whenever no command matches your query — jump directly to live Kick lookup, Twitch channel search, Collectibles search, Badge Radar search, or all Settings with arrow keys + `Enter`.
+  - Fixed the Command Palette footer shortcut hint (`Alt + 1-8` tabs).
+
 ## [0.4.7] - 2026-12-02
 
 ### Fixed

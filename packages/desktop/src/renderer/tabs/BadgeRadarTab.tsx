@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { BadgeCostKind, BadgePlatform, ObtainableBadgeRecord } from '@kick-tracker/core';
 import type { BadgeRadarStatus, DesktopRendererAction } from '../../shared/ipc.js';
 import { EXTERNAL_LINK_REL, isHttpUrl, type DesktopActionOutcome } from '../desktopView.js';
@@ -7,6 +7,7 @@ import { KICK_THEME } from '../theme.js';
 export interface BadgeRadarTabProps {
   badgeRadar?: BadgeRadarStatus;
   hasDiscordConfigured: boolean;
+  externalSearch?: { query: string; nonce: number } | null;
   onDispatch: (action: DesktopRendererAction) => Promise<DesktopActionOutcome>;
   onOpenSettings?: () => void;
 }
@@ -86,6 +87,7 @@ function formatDateShort(iso: string | null): string | null {
 export function BadgeRadarTab({
   badgeRadar,
   hasDiscordConfigured,
+  externalSearch = null,
   onDispatch,
   onOpenSettings,
 }: BadgeRadarTabProps) {
@@ -94,6 +96,14 @@ export function BadgeRadarTab({
   const [activeOnly, setActiveOnly] = useState<boolean>(true);
   const [query, setQuery] = useState<string>('');
   const [busy, setBusy] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!externalSearch) return;
+    setCostFilter('all');
+    setPlatformFilter('all');
+    setActiveOnly(false);
+    setQuery(externalSearch.query);
+  }, [externalSearch]);
 
   const badges = badgeRadar?.badges ?? [];
   const scanning = badgeRadar?.scanning ?? false;

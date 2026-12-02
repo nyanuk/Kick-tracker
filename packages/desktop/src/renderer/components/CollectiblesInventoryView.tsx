@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   inferCollectibleCatalogSource,
   RARITY_META,
@@ -15,6 +15,7 @@ import { ModalPortal } from './ModalPortal.js';
 export interface CollectiblesInventoryViewProps {
   state: AppState;
   status?: DesktopRuntimeStatus;
+  externalSearch?: { query: string; includeDrops?: boolean; nonce: number } | null;
   onSyncAccountNow?: () => Promise<DesktopActionOutcome>;
   onDownloadCollectiblesLibrary?: () => Promise<DesktopActionOutcome>;
   onOpenCollectiblesPage?: () => Promise<DesktopActionOutcome>;
@@ -67,6 +68,7 @@ function matchesTypeFilter(
 export function CollectiblesInventoryView({
   state,
   status,
+  externalSearch = null,
   onSyncAccountNow,
   onDownloadCollectiblesLibrary,
   onOpenCollectiblesPage,
@@ -78,6 +80,17 @@ export function CollectiblesInventoryView({
   const [unlockFilter, setUnlockFilter] = useState<CollectiblesUnlockFilter>('all');
   const [typeFilter, setTypeFilter] = useState<CollectiblesTypeFilter>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+
+  useEffect(() => {
+    if (!externalSearch) return;
+    if (externalSearch.includeDrops) {
+      setViewMode('daily');
+      setIncludeDropsInDaily(true);
+    }
+    setUnlockFilter('all');
+    setTypeFilter('all');
+    setSearchQuery(externalSearch.query);
+  }, [externalSearch]);
   const [inspectItem, setInspectItem] = useState<{
     item: CollectibleCatalogItem;
     imageUrl: string | null;

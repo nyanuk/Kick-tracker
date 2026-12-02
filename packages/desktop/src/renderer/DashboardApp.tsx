@@ -25,7 +25,7 @@ import { CollectiblesInventoryView } from './components/CollectiblesInventoryVie
 import { DropsTab } from './tabs/DropsTab.js';
 import { OverviewTab } from './tabs/OverviewTab.js';
 import { RewardsTab, type ManualRewardPayload } from './tabs/RewardsTab.js';
-import { SettingsTab } from './tabs/SettingsTab.js';
+import { SettingsTab, type SettingsSectionFilter } from './tabs/SettingsTab.js';
 import { TwitchTab } from './tabs/TwitchTab.js';
 import { BadgeRadarTab } from './tabs/BadgeRadarTab.js';
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette.js';
@@ -146,6 +146,25 @@ export function DashboardApp({
   const menuRef = useRef<HTMLDetailsElement | null>(null);
   const [paletteOpen, setPaletteOpen] = useState<boolean>(false);
   const [showSignInSetup, setShowSignInSetup] = useState<boolean>(false);
+  const searchNonceRef = useRef(0);
+  const [channelsSearchPreset, setChannelsSearchPreset] = useState<{
+    query: string;
+    platform?: 'kick' | 'twitch';
+    nonce: number;
+  } | null>(null);
+  const [badgesSearchPreset, setBadgesSearchPreset] = useState<{
+    query: string;
+    nonce: number;
+  } | null>(null);
+  const [collectiblesSearchPreset, setCollectiblesSearchPreset] = useState<{
+    query: string;
+    includeDrops?: boolean;
+    nonce: number;
+  } | null>(null);
+  const [settingsSectionPreset, setSettingsSectionPreset] = useState<{
+    section: SettingsSectionFilter;
+    nonce: number;
+  } | null>(null);
   // Full-screen Active Session view. Tests pass `initialTab`, so they keep the tab view.
   const [focusViewOpen, setFocusViewOpen] = useState<boolean>(() =>
     Boolean(
@@ -493,13 +512,72 @@ export function DashboardApp({
   const twitchEnabled = Boolean(appState.twitch?.config.enabled);
   const liveEnabled = keeperEnabled || twitchEnabled;
   const autoDropsEnabled = appState.keeperConfig.autoDropsEnabled;
+
+  const jumpToChannelsSearch = (query: string, platform: 'kick' | 'twitch', runKickLookup = false): void => {
+    const clean = query.trim();
+    searchNonceRef.current += 1;
+    setChannelsSearchPreset({ query: clean, platform, nonce: searchNonceRef.current });
+    handleSelectTab('channels');
+    if (runKickLookup && platform === 'kick' && clean) {
+      const slug = clean
+        .toLowerCase()
+        .replace(/^https?:\/\/(www\.)?kick\.com\//, '')
+        .replace(/^@/, '')
+        .split(/[/?#]/)[0]
+        ?.trim();
+      if (slug && /^[a-z0-9_-]+$/.test(slug)) {
+        void runHeaderAction({ type: 'LOOKUP_KICK_CHANNEL', slug });
+      }
+    }
+  };
+
+  const jumpToBadgesSearch = (query: string): void => {
+    searchNonceRef.current += 1;
+    setBadgesSearchPreset({ query: query.trim(), nonce: searchNonceRef.current });
+    handleSelectTab('badges');
+  };
+
+  const jumpToCollectiblesSearch = (query: string, includeDrops = false): void => {
+    searchNonceRef.current += 1;
+    setCollectiblesSearchPreset({ query: query.trim(), includeDrops, nonce: searchNonceRef.current });
+    handleSelectTab('collectibles');
+  };
+
+  const jumpToSettingsSection = (section: SettingsSectionFilter): void => {
+    searchNonceRef.current += 1;
+    setSettingsSectionPreset({ section, nonce: searchNonceRef.current });
+    handleSelectTab('settings');
+  };
+
+  const tabKeywords = (id: DashboardTabId): string => {
+    switch (id) {
+      case 'overview':
+        return 'tab open page home xp eta level streak progress';
+      case 'drops':
+        return 'tab open page kick drops campaigns progress claim';
+      case 'twitch':
+        return 'tab open page twitch drops channel points 160p eco mute mature adult';
+      case 'rewards':
+        return 'tab open page daily case 3h watch cases unpacks history';
+      case 'collectibles':
+        return 'tab open page emotes badges library unlocked missing gallery';
+      case 'channels':
+        return 'tab open page streamer priority lookup search category backup';
+      case 'settings':
+        return 'tab open page config preferences discord token updates sign in cookie export import';
+      case 'badges':
+        return 'tab open page badge radar streamdatabase badgebase free paid alerts';
+    }
+  };
+
+  const twitchCfg = appState.twitch?.config;
   const paletteCommands: PaletteCommand[] = [
     ...TABS.map((tab, idx) => ({
       id: `nav-${tab.id}`,
       label: `Go to ${tab.label}`,
       group: 'Navigate',
       hint: `Alt+${idx + 1}`,
-      keywords: tab.id === 'twitch' ? 'tab open page twitch drops channel points' : 'tab open page',
+      keywords: tabKeywords(tab.id),
       run: () => handleSelectTab(tab.id),
     })),
     ...(liveEnabled
@@ -517,7 +595,7 @@ export function DashboardApp({
       id: 'player-toggle',
       label: keeperEnabled ? 'Stop Background Player' : 'Start Background Player',
       group: 'Player',
-      keywords: 'keeper worker play pause',
+      keywords: 'keeper worker play pause kick stream start stop',
       disabled: busyWorkerControl,
       run: () =>
         void runHeaderAction(
@@ -529,7 +607,7 @@ export function DashboardApp({
       id: 'kick-window',
       label: status.isKickWindowVisible ? 'Hide Kick Window' : 'Show Kick Window',
       group: 'Player',
-      keywords: 'preview stream',
+      keywords: 'preview stream kick window',
       disabled: busyWorkerControl,
       run: () => void runHeaderAction({ type: 'TOGGLE_KICK_WINDOW' }),
     },
@@ -537,13 +615,21 @@ export function DashboardApp({
       id: 'twitch-player-toggle',
       label: twitchEnabled ? 'Stop Twitch Player' : 'Start Twitch Player',
       group: 'Twitch',
-      keywords: 'twitch player worker play pause',
+      keywords: 'twitch player worker play pause start stop',
       disabled: busyWorkerControl,
       run: () =>
         void runHeaderAction(
           { type: twitchEnabled ? 'TWITCH_STOP' : 'TWITCH_START' },
           twitchEnabled ? 'Twitch player stopped' : 'Twitch player started',
         ),
+    },
+    {
+      id: 'twitch-window',
+      label: status.twitch?.isWindowVisible ? 'Hide Twitch Window' : 'Show Twitch Window',
+      group: 'Twitch',
+      keywords: 'preview stream twitch window login mature',
+      disabled: busyWorkerControl,
+      run: () => void runHeaderAction({ type: 'TWITCH_TOGGLE_WINDOW' }),
     },
     {
       id: 'twitch-scan-drops',
@@ -554,10 +640,43 @@ export function DashboardApp({
       run: () => void runHeaderAction({ type: 'TWITCH_SCAN_DROPS_NOW' }, 'Twitch drops scan complete'),
     },
     {
+      id: 'twitch-eco-toggle',
+      label: twitchCfg?.ecoMode160p ? 'Disable Twitch 160p Eco Mode' : 'Enable Twitch 160p Eco Mode',
+      group: 'Twitch',
+      keywords: 'twitch 160p quality eco low bandwidth cpu',
+      searchOnly: true,
+      disabled: busyWorkerControl,
+      run: () =>
+        void runHeaderAction(
+          { type: 'TWITCH_UPDATE_CONFIG', patch: { ecoMode160p: !twitchCfg?.ecoMode160p } },
+          twitchCfg?.ecoMode160p ? 'Twitch 160p Eco Mode off' : 'Twitch 160p Eco Mode on',
+        ),
+    },
+    {
+      id: 'twitch-points-toggle',
+      label: twitchCfg?.autoClaimChannelPointsEnabled
+        ? 'Disable Twitch Auto-Claim Channel Points'
+        : 'Enable Twitch Auto-Claim Channel Points',
+      group: 'Twitch',
+      keywords: 'twitch channel points chest bonus claim',
+      searchOnly: true,
+      disabled: busyWorkerControl,
+      run: () =>
+        void runHeaderAction(
+          {
+            type: 'TWITCH_UPDATE_CONFIG',
+            patch: { autoClaimChannelPointsEnabled: !twitchCfg?.autoClaimChannelPointsEnabled },
+          },
+          twitchCfg?.autoClaimChannelPointsEnabled
+            ? 'Twitch Channel Points auto-claim off'
+            : 'Twitch Channel Points auto-claim on',
+        ),
+    },
+    {
       id: 'auto-drops',
       label: autoDropsEnabled ? 'Disable Autonomous Drop Farming' : 'Enable Autonomous Drop Farming',
       group: 'Drops',
-      keywords: 'auto drops farm',
+      keywords: 'auto drops farm kick',
       disabled: busyWorkerControl,
       run: () =>
         void runHeaderAction(
@@ -569,25 +688,70 @@ export function DashboardApp({
       id: 'scan-drops',
       label: 'Scan Drops Now',
       group: 'Drops',
-      keywords: 'refresh campaigns',
+      keywords: 'refresh campaigns kick',
       disabled: busyWorkerControl,
       run: () => void runHeaderAction({ type: 'SCAN_DROPS_NOW' }, 'Drops scan complete'),
+    },
+    {
+      id: 'scan-badges',
+      label: 'Scan Badge Radar Now',
+      group: 'Badges',
+      keywords: 'badge radar streamdatabase badgebase scan free paid',
+      disabled: busyWorkerControl,
+      run: () => void runHeaderAction({ type: 'SCAN_BADGE_RADAR' }, 'Badge Radar scan complete'),
     },
     {
       id: 'claim-ready',
       label: 'Claim Ready Rewards Now',
       group: 'Rewards',
-      keywords: 'open cases claim drops',
+      keywords: 'open cases claim drops daily watch case',
       disabled: busyWorkerControl,
       run: () => void runHeaderAction({ type: 'CLAIM_READY_NOW' }, 'Claim attempt finished'),
+    },
+    {
+      id: 'download-collectibles',
+      label: 'Download Collectibles Library',
+      group: 'Collectibles',
+      keywords: 'emotes badges artwork cache download library',
+      searchOnly: true,
+      disabled: busyWorkerControl,
+      run: () =>
+        void runHeaderAction(
+          { type: 'DOWNLOAD_COLLECTIBLES_LIBRARY' },
+          'Collectibles library updated',
+        ),
     },
     {
       id: 'sync-account',
       label: 'Sync Account & Inventory',
       group: 'Account',
-      keywords: 'refresh profile backtrack',
+      keywords: 'refresh profile backtrack xp',
       disabled: busyWorkerControl,
       run: () => void runHeaderAction({ type: 'SYNC_ACCOUNT_NOW' }, 'Account & inventory synced'),
+    },
+    {
+      id: 'settings-kick',
+      label: 'Settings: Kick Settings',
+      group: 'Settings',
+      keywords: 'kick login cookie streak reset notifications discord',
+      searchOnly: true,
+      run: () => jumpToSettingsSection('kick'),
+    },
+    {
+      id: 'settings-twitch',
+      label: 'Settings: Twitch Settings',
+      group: 'Settings',
+      keywords: 'twitch login auth-token cookie eco 160p mute',
+      searchOnly: true,
+      run: () => jumpToSettingsSection('twitch'),
+    },
+    {
+      id: 'settings-app',
+      label: 'Settings: App & Updates',
+      group: 'Settings',
+      keywords: 'update version release github token backup import export',
+      searchOnly: true,
+      run: () => jumpToSettingsSection('app'),
     },
     {
       id: 'resource-saver',
@@ -627,7 +791,104 @@ export function DashboardApp({
           else if (!res.canceled) pushToast('success', 'Backup exported');
         }),
     },
+    // Dynamic searchable entries (shown only when typing in Ctrl+K)
+    ...appState.keeperConfig.priorityChannels.map((slug) => ({
+      id: `kick-ch-${slug}`,
+      label: `Kick Channel: #${slug}`,
+      group: 'Channels',
+      hint: 'Kick',
+      keywords: `streamer channel kick priority lookup ${slug}`,
+      searchOnly: true,
+      run: () => jumpToChannelsSearch(slug, 'kick', true),
+    })),
+    ...(appState.twitch?.config.priorityChannels ?? []).map((slug) => ({
+      id: `twitch-ch-${slug}`,
+      label: `Twitch Channel: #${slug}`,
+      group: 'Channels',
+      hint: 'Twitch',
+      keywords: `streamer channel twitch priority ${slug}`,
+      searchOnly: true,
+      run: () => jumpToChannelsSearch(slug, 'twitch'),
+    })),
+    ...(status.dropsCampaigns ?? []).map((c) => ({
+      id: `kick-drop-${c.id}`,
+      label: `Kick Drop: ${c.name}`,
+      group: 'Drops',
+      hint: c.categoryName,
+      keywords: `kick drop campaign ${c.categoryName} ${c.eligibleChannelSlugs.join(' ')}`,
+      searchOnly: true,
+      run: () => handleSelectTab('drops'),
+    })),
+    ...(status.twitch?.dropsCampaigns ?? appState.twitch?.dropsCampaigns ?? []).map((c) => ({
+      id: `twitch-drop-${c.id}`,
+      label: `Twitch Drop: ${c.name}`,
+      group: 'Twitch',
+      hint: c.categoryName,
+      keywords: `twitch drop campaign ${c.categoryName} ${c.eligibleChannelSlugs.join(' ')}`,
+      searchOnly: true,
+      run: () => handleSelectTab('twitch'),
+    })),
+    ...(status.badgeRadar?.badges ?? []).map((b) => ({
+      id: `badge-${b.id}`,
+      label: `Badge: ${b.title}`,
+      group: 'Badge Radar',
+      hint: b.costKind.toUpperCase(),
+      keywords: `badge ${b.platform} ${b.costKind} ${b.howToGet} ${b.sources.join(' ')}`,
+      searchOnly: true,
+      run: () => jumpToBadgesSearch(b.title),
+    })),
+    ...(appState.collectiblesCatalog ?? []).map((item) => ({
+      id: `collectible-${item.id}`,
+      label: `${item.itemCategory === 'badge' ? 'Badge' : 'Emote'}: ${item.name}`,
+      group: 'Collectibles',
+      hint: item.unlocked ? 'Unlocked' : 'Missing',
+      keywords: `collectible ${item.rarity} ${item.itemCategory} ${item.unlocked ? 'unlocked' : 'missing'} ${item.sourceLabel ?? ''}`,
+      searchOnly: true,
+      run: () => jumpToCollectiblesSearch(item.name, true),
+    })),
   ];
+
+  const buildFallbackCommands = (rawQuery: string): PaletteCommand[] => {
+    const q = rawQuery.trim();
+    if (!q) return [];
+    return [
+      {
+        id: 'fallback-kick-lookup',
+        label: `Look up "${q}" on Kick`,
+        group: 'Search Instead',
+        hint: 'Channels',
+        run: () => jumpToChannelsSearch(q, 'kick', true),
+      },
+      {
+        id: 'fallback-twitch-search',
+        label: `Search "${q}" on Twitch`,
+        group: 'Search Instead',
+        hint: 'Channels',
+        run: () => jumpToChannelsSearch(q, 'twitch'),
+      },
+      {
+        id: 'fallback-collectibles',
+        label: `Search "${q}" in Collectibles (Emotes & Badges)`,
+        group: 'Search Instead',
+        hint: 'Collectibles',
+        run: () => jumpToCollectiblesSearch(q, true),
+      },
+      {
+        id: 'fallback-badges',
+        label: `Search "${q}" in Badge Radar`,
+        group: 'Search Instead',
+        hint: 'Badge Radar',
+        run: () => jumpToBadgesSearch(q),
+      },
+      {
+        id: 'fallback-settings',
+        label: 'Browse All Settings',
+        group: 'Search Instead',
+        hint: 'Settings',
+        run: () => jumpToSettingsSection('all'),
+      },
+    ];
+  };
 
   return (
     <div className="kd-shell" style={{ background: KICK_THEME.bg, color: KICK_THEME.colors.text }}>
@@ -1274,6 +1535,7 @@ export function DashboardApp({
           <BadgeRadarTab
             badgeRadar={status.badgeRadar}
             hasDiscordConfigured={Boolean(desktopConfig.discordBotToken && desktopConfig.discordChannelId)}
+            externalSearch={badgesSearchPreset}
             onDispatch={dispatch}
             onOpenSettings={() => handleSelectTab('settings')}
           />
@@ -1304,6 +1566,7 @@ export function DashboardApp({
           <CollectiblesInventoryView
             state={appState}
             status={status}
+            externalSearch={collectiblesSearchPreset}
             showSyncButton
             onSyncAccountNow={() => dispatch({ type: 'SYNC_ACCOUNT_NOW' })}
             onDownloadCollectiblesLibrary={() =>
@@ -1323,6 +1586,7 @@ export function DashboardApp({
             dropsCampaigns={status.dropsCampaigns}
             activeDropCampaignId={status.activeDropCampaignId}
             dropsLastScannedAt={status.dropsLastScannedAt}
+            externalSearch={channelsSearchPreset}
             onDispatch={dispatch}
             onUpdateKeeperConfig={(patch) => dispatch({ type: 'KEEPER_UPDATE_CONFIG', patch })}
             onUpdateDesktopConfig={(patch: Partial<DesktopConfig>) =>
@@ -1341,6 +1605,7 @@ export function DashboardApp({
             state={appState}
             desktopConfig={desktopConfig}
             status={status}
+            externalSection={settingsSectionPreset}
             onDispatch={dispatch}
             onOpenInAppLogin={() => dispatch({ type: 'OPEN_IN_APP_LOGIN' })}
             onStartBrowserLogin={(browser) =>
@@ -1392,6 +1657,7 @@ export function DashboardApp({
       <CommandPalette
         open={paletteOpen}
         commands={paletteCommands}
+        fallbackCommands={buildFallbackCommands}
         onClose={() => setPaletteOpen(false)}
       />
       <ToastStack toasts={toasts} onDismiss={dismissToast} />

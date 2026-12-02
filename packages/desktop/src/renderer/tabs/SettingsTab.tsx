@@ -39,6 +39,7 @@ export interface SettingsTabProps {
   desktopConfig: DesktopConfig;
   status?: DesktopRuntimeStatus;
   initialSection?: SettingsSectionFilter;
+  externalSection?: { section: SettingsSectionFilter; nonce: number } | null;
   onDispatch?: (action: DesktopRendererAction) => Promise<DesktopActionOutcome>;
   onOpenInAppLogin?: () => Promise<DesktopActionOutcome>;
   onStartBrowserLogin?: (browser?: BrowserLoginTarget) => Promise<DesktopActionOutcome>;
@@ -94,6 +95,7 @@ export function SettingsTab({
   desktopConfig,
   status,
   initialSection,
+  externalSection = null,
   onDispatch,
   onOpenInAppLogin,
   onStartBrowserLogin,
@@ -147,6 +149,10 @@ export function SettingsTab({
   useEffect(() => {
     if (initialSection) setSection(initialSection);
   }, [initialSection]);
+
+  useEffect(() => {
+    if (externalSection) setSection(externalSection.section);
+  }, [externalSection]);
 
   const showKick = section === 'all' || section === 'kick';
   const showTwitch = section === 'all' || section === 'twitch';
