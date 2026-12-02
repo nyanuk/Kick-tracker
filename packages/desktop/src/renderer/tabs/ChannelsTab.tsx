@@ -12,7 +12,7 @@ import {
   type KeeperConfig,
 } from '@kick-tracker/core';
 import type { DesktopConfig, DesktopWorkerMode } from '../../shared/desktopConfig.js';
-import type { DesktopDialogResult } from '../../shared/ipc.js';
+import type { DesktopDialogResult, DesktopRendererAction } from '../../shared/ipc.js';
 import { KICK_THEME } from '../theme.js';
 import { CollapsibleSection } from '../components/CollapsibleSection.js';
 import {
@@ -29,10 +29,12 @@ export interface ChannelsTabProps {
   state: AppState;
   desktopConfig: DesktopConfig;
   liveChannels: Record<string, ChannelLiveInfo>;
+  twitchLiveChannels?: Record<string, ChannelLiveInfo>;
   lastChannelLookup?: ChannelLiveInfo | null;
   dropsCampaigns?: DropCampaignProgress[];
   activeDropCampaignId?: string | null;
   dropsLastScannedAt?: string | null;
+  onDispatch?: (action: DesktopRendererAction) => Promise<DesktopActionOutcome>;
   onUpdateKeeperConfig: (patch: Partial<KeeperConfig>) => Promise<DesktopActionOutcome>;
   onUpdateDesktopConfig: (patch: Partial<DesktopConfig>) => Promise<DesktopActionOutcome>;
   onLookupChannel?: (slug: string) => Promise<DesktopActionOutcome>;
@@ -156,10 +158,12 @@ export function ChannelsTab({
   state,
   desktopConfig,
   liveChannels,
+  twitchLiveChannels,
   lastChannelLookup = null,
   dropsCampaigns = [],
   activeDropCampaignId = null,
   dropsLastScannedAt = null,
+  onDispatch,
   onUpdateKeeperConfig,
   onUpdateDesktopConfig,
   onLookupChannel,
@@ -170,6 +174,8 @@ export function ChannelsTab({
 }: ChannelsTabProps) {
   const [newPrioritySlug, setNewPrioritySlug] = useState('');
   const [lookupSlugDraft, setLookupSlugDraft] = useState('');
+  const [unifiedPlatform, setUnifiedPlatform] = useState<'kick' | 'twitch'>('kick');
+  const [unifiedQuery, setUnifiedQuery] = useState('');
   const [categoryDraft, setCategoryDraft] = useState(
     state.keeperConfig.fallbackCategory ?? '',
   );
@@ -415,9 +421,161 @@ export function ChannelsTab({
     });
   };
 
+  const twitchPriority = state.twitch?.config.priorityChannels ?? [];
+  const cleanUnified = cleanChannelSlug(unifiedQuery);
+  const unifiedTwitchInfo = cleanUnified ? twitchLiveChannels?.[cleanUnified] : undefined;
+  const unifiedKickInfo = cleanUnified
+    ? (lastChannelLookup?.slug === cleanUnified ? lastChannelLookup : liveChannels[cleanUnified])
+    : undefined;
+
   return (
     <div className="kd-stack">
       {channelError && <div className="kd-alert">{channelError}</div>}
+
+      <section className="kd-card" style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}>
+        <div className="kd-row" style={{ flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+          <div>
+            <h2 className="kd-section-title">Unified Profile &amp; Channel Search</h2>
+            <p className="kd-muted kd-subtext">
+              Search, inspect live status, or add channels to Priority for either Kick or Twitch in one place.
+            </p>
+          </div>
+          <div className="kd-row" style={{ gap: '6px' }}>
+            <button
+              type="button"
+              className={unifiedPlatform === 'kick' ? 'kd-btn kd-btn-primary' : 'kd-btn'}
+              onClick={() => setUnifiedPlatform('kick')}
+            >
+              Kick
+            </button>
+            <button
+              type="button"
+              className={unifiedPlatform === 'twitch' ? 'kd-btn kd-btn-primary' : 'kd-btn'}
+              style={
+                unifiedPlatform === 'twitch'
+                  ? { background: '#9146FF', borderColor: '#9146FF', color: '#FFFFFF' }
+                  : undefined
+              }
+              onClick={() => setUnifiedPlatform('twitch')}
+            >
+              Twitch
+            </button>
+          </div>
+        </div>
+
+        <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+          <input
+            type="text"
+            className="kd-input kd-mono"
+            style={{ flex: '1 1 240px' }}
+            placeholder={
+              unifiedPlatform === 'kick'
+                ? 'Kick username or URL (e.g. xqc or https://kick.com/xqc)'
+                : 'Twitch username or URL (e.g. shroud or https://twitch.tv/shroud)'
+            }
+            value={unifiedQuery}
+            onChange={(e) => setUnifiedQuery(e.target.value)}
+          />
+          {unifiedPlatform === 'kick' ? (
+            <>
+              {onLookupChannel && (
+                <button
+                  type="button"
+                  className="kd-btn kd-btn-primary"
+                  disabled={busy || !cleanUnified}
+                  onClick={() => {
+                    if (!cleanUnified) return;
+                    setBusy(true);
+                    void onLookupChannel(cleanUnified).finally(() => setBusy(false));
+                  }}
+                >
+                  Search Kick
+                </button>
+              )}
+              <button
+                type="button"
+                className="kd-btn"
+                disabled={busy || !cleanUnified}
+                onClick={() => {
+                  if (!cleanUnified) return;
+                  void onUpdateKeeperConfig({
+                    priorityChannels: addChannelToList(state.keeperConfig.priorityChannels, cleanUnified),
+                  });
+                }}
+              >
+                + Kick Priority
+              </button>
+            </>
+          ) : (
+            onDispatch && (
+              <button
+                type="button"
+                className="kd-btn kd-btn-primary"
+                style={{ background: '#9146FF', borderColor: '#9146FF', color: '#FFFFFF' }}
+                disabled={busy || !cleanUnified}
+                onClick={() => {
+                  if (!cleanUnified) return;
+                  setBusy(true);
+                  void onDispatch({
+                    type: 'TWITCH_UPDATE_CONFIG',
+                    patch: { priorityChannels: addChannelToList(twitchPriority, cleanUnified) },
+                  }).finally(() => setBusy(false));
+                }}
+              >
+                + Twitch Priority
+              </button>
+            )
+          )}
+        </div>
+
+        {cleanUnified && (
+          <div className="kd-subcard" style={{ marginTop: '10px' }}>
+            {unifiedPlatform === 'kick' ? (
+              <div className="kd-row" style={{ flexWrap: 'wrap', gap: '8px' }}>
+                <span className="kd-mono">
+                  <strong>#{cleanUnified}</strong> •{' '}
+                  {unifiedKickInfo
+                    ? unifiedKickInfo.isLive
+                      ? `LIVE (${unifiedKickInfo.category || 'Live'})`
+                      : 'Offline'
+                    : 'Click Search Kick to fetch live info'}
+                </span>
+                <a
+                  href={`https://kick.com/${encodeURIComponent(cleanUnified)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="kd-btn"
+                  style={{ textDecoration: 'none', padding: '4px 9px', fontSize: '11px' }}
+                >
+                  Open Profile ↗
+                </a>
+              </div>
+            ) : (
+              <div className="kd-row" style={{ flexWrap: 'wrap', gap: '8px' }}>
+                <span className="kd-mono">
+                  <strong>#{cleanUnified}</strong> •{' '}
+                  {unifiedTwitchInfo
+                    ? unifiedTwitchInfo.isLive
+                      ? `LIVE (${unifiedTwitchInfo.category || 'Live'})`
+                      : 'Offline'
+                    : twitchPriority.includes(cleanUnified)
+                      ? 'In Twitch Priority list'
+                      : 'Ready to add to Twitch Priority'}
+                </span>
+                <a
+                  href={`https://www.twitch.tv/${encodeURIComponent(cleanUnified)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="kd-btn"
+                  style={{ textDecoration: 'none', padding: '4px 9px', fontSize: '11px' }}
+                >
+                  Open Profile ↗
+                </a>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
 
       <CollapsibleSection
         title="Quick Kick Channel Lookup"

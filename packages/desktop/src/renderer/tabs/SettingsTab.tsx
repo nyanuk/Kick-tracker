@@ -14,6 +14,7 @@ import type {
   BrowserLoginTarget,
   DesktopDialogResult,
   DesktopImportDialogResult,
+  DesktopRendererAction,
   DesktopRuntimeStatus,
   DesktopUpdateCheckResult,
 } from '../../shared/ipc.js';
@@ -31,10 +32,14 @@ import {
   type DesktopActionOutcome,
 } from '../desktopView.js';
 
+export type SettingsSectionFilter = 'all' | 'kick' | 'twitch' | 'app';
+
 export interface SettingsTabProps {
   state: AppState;
   desktopConfig: DesktopConfig;
   status?: DesktopRuntimeStatus;
+  initialSection?: SettingsSectionFilter;
+  onDispatch?: (action: DesktopRendererAction) => Promise<DesktopActionOutcome>;
   onOpenInAppLogin?: () => Promise<DesktopActionOutcome>;
   onStartBrowserLogin?: (browser?: BrowserLoginTarget) => Promise<DesktopActionOutcome>;
   onCancelBrowserLogin?: () => Promise<DesktopActionOutcome>;
@@ -88,6 +93,8 @@ export function SettingsTab({
   state,
   desktopConfig,
   status,
+  initialSection,
+  onDispatch,
   onOpenInAppLogin,
   onStartBrowserLogin,
   onCancelBrowserLogin,
@@ -134,6 +141,18 @@ export function SettingsTab({
   const [discordChannelDraft, setDiscordChannelDraft] = useState<string>(
     desktopConfig.discordChannelId ?? '',
   );
+  const [section, setSection] = useState<SettingsSectionFilter>(initialSection ?? 'all');
+  const [twitchCookieDraft, setTwitchCookieDraft] = useState<string>('');
+
+  useEffect(() => {
+    if (initialSection) setSection(initialSection);
+  }, [initialSection]);
+
+  const showKick = section === 'all' || section === 'kick';
+  const showTwitch = section === 'all' || section === 'twitch';
+  const showApp = section === 'all' || section === 'app';
+  const twitchState = state.twitch;
+  const twitchStatus = status?.twitch;
 
   useEffect(() => {
     setWarningHoursDraft(String(state.uiPrefs.notifications.streakWarningHoursBeforeReset));
@@ -464,6 +483,41 @@ export function SettingsTab({
 
   return (
     <div className="kd-stack">
+      <section className="kd-card" style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border, padding: '12px 16px' }}>
+        <div className="kd-row" style={{ flexWrap: 'wrap', gap: '8px', justifyContent: 'space-between' }}>
+          <div>
+            <strong style={{ fontSize: '14px' }}>Settings Category</strong>
+            <span className="kd-muted" style={{ fontSize: '12px', marginLeft: '10px' }}>
+              Kick, Twitch, and App settings are separated below.
+            </span>
+          </div>
+          <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap' }}>
+            {(
+              [
+                { id: 'kick', label: 'Kick Settings' },
+                { id: 'twitch', label: 'Twitch Settings' },
+                { id: 'app', label: 'App & Updates' },
+                { id: 'all', label: 'Show All' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={section === opt.id ? 'kd-btn kd-btn-primary' : 'kd-btn'}
+                style={
+                  section === opt.id && opt.id === 'twitch'
+                    ? { background: '#9146FF', borderColor: '#9146FF', color: '#FFFFFF' }
+                    : undefined
+                }
+                onClick={() => setSection(opt.id)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {settingsError && <div className="kd-alert">{settingsError}</div>}
       {syncFeedback && (
         <div className={`kd-alert ${syncFeedback.tone === 'success' ? 'kd-alert-success' : ''}`}>
@@ -471,6 +525,7 @@ export function SettingsTab({
         </div>
       )}
 
+      {showKick && (
       <CollapsibleSection
         title="Kick Account & Authentication"
         subtitle="Manage your Kick authentication state and session cookies for tracking and rewards."
@@ -791,7 +846,148 @@ export function SettingsTab({
           </details>
         </div>
       </CollapsibleSection>
+      )}
 
+      {showTwitch && (
+        <CollapsibleSection
+          title="Twitch Account & Automation Settings"
+          subtitle="Manage your Twitch session, Drops farming, Channel Points auto-claim, and 160p eco mode."
+          defaultOpen={true}
+          summaryRight={
+            <span
+              className="kd-badge kd-mono"
+              style={
+                twitchStatus?.hasSavedSessionCookie
+                  ? { color: '#C084FC', borderColor: 'rgba(145, 70, 255, 0.45)', background: 'rgba(145, 70, 255, 0.14)' }
+                  : undefined
+              }
+            >
+              {twitchState?.runtime.username
+                ? `@${twitchState.runtime.username}`
+                : twitchStatus?.hasSavedSessionCookie
+                  ? 'Signed in'
+                  : 'Not signed in'}
+            </span>
+          }
+        >
+          <div className="kd-stack" style={{ gap: '10px' }}>
+            {onDispatch && (
+              <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
+                <button
+                  type="button"
+                  className="kd-btn kd-btn-primary"
+                  style={{ background: '#9146FF', borderColor: '#9146FF', color: '#FFFFFF' }}
+                  disabled={busy}
+                  onClick={() => void onDispatch({ type: 'TWITCH_OPEN_LOGIN' })}
+                >
+                  Sign In to Twitch
+                </button>
+                <button
+                  type="button"
+                  className="kd-btn"
+                  disabled={busy}
+                  onClick={() => void onDispatch({ type: 'TWITCH_TOGGLE_WINDOW' })}
+                >
+                  {twitchStatus?.isWindowVisible ? 'Hide Twitch Window' : 'Open Twitch Window'}
+                </button>
+                <button
+                  type="button"
+                  className="kd-btn kd-btn-danger"
+                  disabled={busy}
+                  onClick={() => void onDispatch({ type: 'TWITCH_CLEAR_SESSION' })}
+                >
+                  Log Out Twitch
+                </button>
+              </div>
+            )}
+
+            {onDispatch && twitchState && (
+              <div className="kd-stack" style={{ gap: '8px' }}>
+                {(
+                  [
+                    {
+                      key: 'autoDropsEnabled',
+                      label: 'Auto-Farm Twitch Drops',
+                      desc: 'Follow the Twitch Drops queue and switch channels automatically.',
+                    },
+                    {
+                      key: 'autoClaimDropsEnabled',
+                      label: 'Auto-Claim Completed Twitch Drops',
+                      desc: 'Automatically claim completed Twitch drop rewards.',
+                    },
+                    {
+                      key: 'autoClaimChannelPointsEnabled',
+                      label: 'Auto-Claim Channel Points Chests',
+                      desc: 'Automatically click the Channel Points bonus chest when it appears.',
+                    },
+                    {
+                      key: 'ecoMode160p',
+                      label: 'Twitch Eco Mode (160p)',
+                      desc: 'Force lowest 160p stream quality to minimize CPU and bandwidth.',
+                    },
+                    {
+                      key: 'tabMute',
+                      label: 'Mute Twitch Audio',
+                      desc: 'Keep the background Twitch player muted.',
+                    },
+                  ] as const
+                ).map((item) => (
+                  <label key={item.key} className="kd-toggle-row">
+                    <div>
+                      <div style={{ fontWeight: 600 }}>{item.label}</div>
+                      <div className="kd-muted" style={{ fontSize: '11px' }}>
+                        {item.desc}
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(twitchState.config[item.key])}
+                      disabled={busy}
+                      onChange={(e) =>
+                        void onDispatch({
+                          type: 'TWITCH_UPDATE_CONFIG',
+                          patch: { [item.key]: e.target.checked },
+                        })
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
+
+            {onDispatch && (
+              <div className="kd-row" style={{ gap: '8px', flexWrap: 'nowrap' }}>
+                <input
+                  type="password"
+                  className="kd-input kd-mono"
+                  placeholder="Optional: paste Twitch auth-token cookie"
+                  value={twitchCookieDraft}
+                  onChange={(e) => setTwitchCookieDraft(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="kd-btn"
+                  disabled={busy || !twitchCookieDraft.trim()}
+                  onClick={() => {
+                    setBusy(true);
+                    void onDispatch({ type: 'TWITCH_IMPORT_COOKIE', cookieValue: twitchCookieDraft.trim() })
+                      .then((res) => {
+                        if (!res.ok) setSettingsError(res.error);
+                        else setTwitchCookieDraft('');
+                      })
+                      .finally(() => setBusy(false));
+                  }}
+                >
+                  Import Twitch Cookie
+                </button>
+              </div>
+            )}
+          </div>
+        </CollapsibleSection>
+      )}
+
+      {showApp && (
+      <>
       <CollapsibleSection
         title="Windows Notifications & Desktop Startup"
         subtitle="Configure Windows notification alerts, tray startup behavior, and XP stagnation thresholds."
@@ -1348,6 +1544,8 @@ export function SettingsTab({
           </div>
         </div>
       </CollapsibleSection>
+      </>
+      )}
     </div>
   );
 }

@@ -1353,10 +1353,12 @@ export function DashboardApp({
             state={appState}
             desktopConfig={desktopConfig}
             liveChannels={status.liveChannels}
+            twitchLiveChannels={status.twitch?.liveChannels}
             lastChannelLookup={status.lastChannelLookup}
             dropsCampaigns={status.dropsCampaigns}
             activeDropCampaignId={status.activeDropCampaignId}
             dropsLastScannedAt={status.dropsLastScannedAt}
+            onDispatch={dispatch}
             onUpdateKeeperConfig={(patch) => dispatch({ type: 'KEEPER_UPDATE_CONFIG', patch })}
             onUpdateDesktopConfig={(patch: Partial<DesktopConfig>) =>
               dispatch({ type: 'UPDATE_DESKTOP_CONFIG', patch })
@@ -1374,6 +1376,7 @@ export function DashboardApp({
             state={appState}
             desktopConfig={desktopConfig}
             status={status}
+            onDispatch={dispatch}
             onOpenInAppLogin={() => dispatch({ type: 'OPEN_IN_APP_LOGIN' })}
             onStartBrowserLogin={(browser) =>
               dispatch({ type: 'START_BROWSER_LOGIN', ...(browser ? { browser } : {}) })

@@ -2,6 +2,12 @@
 
 All notable changes to Kick Tracker are documented here.
 
+## [0.4.2] - 2026-12-02
+
+### Improved
+- **Separated Settings:** Divided `SettingsTab` into **Kick Settings**, **Twitch Settings**, **App & Updates**, and **Show All** sections so Kick and Twitch settings are cleanly isolated.
+- **Unified Profile & Channel Search:** Added a unified Kick + Twitch channel/profile search & priority card at the top of `ChannelsTab`.
+
 ## [0.4.1] - 2026-12-02
 
 ### Fixed
