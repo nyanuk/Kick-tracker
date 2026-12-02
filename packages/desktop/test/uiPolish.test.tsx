@@ -270,6 +270,49 @@ describe('Twitch tab & Twitch Live Focus', () => {
     expect(html).toContain('Stop Twitch Player');
   });
 
+  it('TwitchTab shows the drops queue summary strip', () => {
+    const snap = makeTwitchSnapshot({ kickEnabled: false, twitchEnabled: true });
+    const html = renderToStaticMarkup(
+      createElement(TwitchTab, {
+        snapshot: snap,
+        nowMs: NOW_MS,
+        onDispatch: async () => ({ ok: true as const }),
+      }),
+    ).replace(/<!-- -->/g, '');
+    expect(html).toContain('aria-label="Twitch drops summary"');
+    expect(html).toContain('Active Campaigns');
+    expect(html).toContain('Watch Time Needed');
+    expect(html).toContain('Live Channels Found');
+    expect(html).toContain('of 1 checked');
+    expect(html).toContain('Chests Claimed');
+    expect(html).toContain('>7<');
+    expect(html).toContain('+350 pts this session');
+    expect(html).not.toContain('Twitch sign-in needed.');
+  });
+
+  it('TwitchTab shows a sign-in alert when the Twitch session expired', () => {
+    const snap = makeTwitchSnapshot({ kickEnabled: false, twitchEnabled: true });
+    const twitch = snap.appState.twitch!;
+    const blocked = {
+      ...snap,
+      appState: {
+        ...snap.appState,
+        twitch: { ...twitch, runtime: { ...twitch.runtime, playbackState: 'auth_blocked' as const } },
+      },
+    };
+    const html = renderToStaticMarkup(
+      createElement(TwitchTab, {
+        snapshot: blocked,
+        nowMs: NOW_MS,
+        onDispatch: async () => ({ ok: true as const }),
+      }),
+    );
+    expect(html).toContain('class="kd-alert kd-row" role="alert"');
+    expect(html).toContain('Twitch sign-in needed.');
+    expect(html).toContain('Sign In Again');
+    expect(html).toContain('Player: sign-in needed');
+  });
+
   it('ActiveSessionOverlay renders Twitch session stats next to the Kick session', () => {
     const snap = makeTwitchSnapshot({ kickEnabled: true, twitchEnabled: true });
     const html = renderToStaticMarkup(

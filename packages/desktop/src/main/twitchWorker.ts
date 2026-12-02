@@ -18,6 +18,8 @@ export const TWITCH_WORKER_PARTITION = 'persist:twitch';
 export const TWITCH_HOME_URL = `${TWITCH_ORIGIN}/`;
 export const TWITCH_LOGIN_URL = `${TWITCH_ORIGIN}/login`;
 export const TWITCH_DROPS_INVENTORY_URL = `${TWITCH_ORIGIN}/drops/inventory`;
+/** Every currently available drop campaign (inventory only lists started ones). */
+export const TWITCH_DROPS_CAMPAIGNS_URL = `${TWITCH_ORIGIN}/drops/campaigns`;
 export const TWITCH_AUTH_COOKIE_NAME = 'auth-token';
 
 const LOGIN_POLL_INTERVAL_MS = 2_000;
@@ -113,6 +115,20 @@ export function isAllowedTwitchNavigationUrl(rawUrl: string): boolean {
     hostMatchesAny(hostname, TWITCH_CORE_DOMAINS) ||
     hostMatchesAny(hostname, TWITCH_AUTH_CHALLENGE_DOMAINS)
   );
+}
+
+/**
+ * Whether `rawUrl` is a Twitch sign-in page (www `/login` / `/signup`, or the
+ * id/passport auth hosts) — i.e. Twitch bounced the worker to log in again.
+ */
+export function isTwitchLoginUrl(rawUrl: string | null | undefined): boolean {
+  if (typeof rawUrl !== 'string' || !rawUrl) return false;
+  const parsed = parseHttpsUrl(rawUrl);
+  if (!parsed) return false;
+  const hostname = parsed.hostname.toLowerCase();
+  if (hostname === 'passport.twitch.tv' || hostname === 'id.twitch.tv') return true;
+  if (hostname !== 'twitch.tv' && hostname !== 'www.twitch.tv') return false;
+  return /^\/(login|signup)(\/|$)/i.test(parsed.pathname);
 }
 
 /**
@@ -357,6 +373,7 @@ export interface TwitchWorkerManager {
   clearSession(): Promise<void>;
   navigateToChannel(slug: string): Promise<TwitchNavigationResult>;
   navigateToDropsInventory(): Promise<TwitchNavigationResult>;
+  navigateToDropsCampaigns(): Promise<TwitchNavigationResult>;
   navigateToUrl(url: string): Promise<TwitchNavigationResult>;
   toggleWindow(visible?: boolean): Promise<{ visible: boolean; loadError?: string }>;
   syncDesktopConfig(nextConfig: DesktopConfig): Promise<void>;
@@ -754,6 +771,10 @@ export function createTwitchWorkerManager(options: TwitchWorkerManagerOptions): 
 
     navigateToDropsInventory(): Promise<TwitchNavigationResult> {
       return navigate(TWITCH_DROPS_INVENTORY_URL);
+    },
+
+    navigateToDropsCampaigns(): Promise<TwitchNavigationResult> {
+      return navigate(TWITCH_DROPS_CAMPAIGNS_URL);
     },
 
     navigateToUrl(url: string): Promise<TwitchNavigationResult> {

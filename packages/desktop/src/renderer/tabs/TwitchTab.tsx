@@ -86,6 +86,28 @@ function describeLiveAvailability(entry: DropCampaignScheduleEntry): {
   return { label: 'Live status unknown', pillClass: 'kd-pill-muted' };
 }
 
+function describePlayback(enabled: boolean, playback: string): { label: string; pillClass: string } {
+  if (playback === 'auth_blocked') return { label: 'Player: sign-in needed', pillClass: 'kd-pill-danger' };
+  if (!enabled) return { label: 'Player: stopped', pillClass: 'kd-pill-muted' };
+  if (playback === 'playing') return { label: 'Player: playing', pillClass: 'kd-pill-live' };
+  if (playback === 'stalled') return { label: 'Player: stalled', pillClass: 'kd-pill-tight' };
+  return { label: `Player: ${playback}`, pillClass: 'kd-pill-muted' };
+}
+
+function SummaryTile({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <div className="kd-subcard kd-summary-tile">
+      <div className="kd-muted kd-label">{label}</div>
+      <div className="kd-kpi-sm kd-mono">{value}</div>
+      {sub && (
+        <div className="kd-muted kd-mono" style={{ fontSize: '11px', marginTop: '2px' }}>
+          {sub}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ToggleRow({
   title,
   description,
@@ -162,6 +184,8 @@ export function TwitchTab({ snapshot, nowMs, busy: busyProp = false, onDispatch 
   const signedIn = Boolean(runtimeStatus?.hasSavedSessionCookie);
   const username = twitch.runtime.username;
   const playback = twitch.runtime.playbackState;
+  const authBlocked = playback === 'auth_blocked';
+  const playbackPill = describePlayback(config.enabled, playback);
 
   const handleImportCookie = async (): Promise<void> => {
     const trimmed = cookieDraft.trim();
@@ -222,6 +246,12 @@ export function TwitchTab({ snapshot, nowMs, busy: busyProp = false, onDispatch 
       ).length,
     0,
   );
+
+  // ---------- Queue summary ----------
+  const liveChannelCount = Object.values(liveChannels ?? {}).filter((ch) => ch?.isLive === true).length;
+  const knownChannelCount = Object.keys(liveChannels ?? {}).length;
+  const chestsClaimed = twitch.runtime.channelPointsClaimedCount ?? 0;
+  const sessionPoints = runtimeStatus?.activeSession?.channelPointsGained ?? 0;
 
   const toggleSkip = (campaignId: string): void => {
     const current = config.dropsExcludedCampaignIds ?? [];
@@ -384,10 +414,31 @@ export function TwitchTab({ snapshot, nowMs, busy: busyProp = false, onDispatch 
 
   return (
     <div className="kd-stack">
-      {error && <div className="kd-alert">{error}</div>}
+      {error && (
+        <div className="kd-alert" role="alert">
+          {error}
+        </div>
+      )}
       {notice && (
         <div className="kd-alert kd-alert-success" role="status">
           {notice}
+        </div>
+      )}
+      {authBlocked && (
+        <div className="kd-alert kd-row" role="alert" style={{ gap: '10px', flexWrap: 'wrap' }}>
+          <span>
+            <strong>Twitch sign-in needed.</strong> The session expired or was signed out, so drops
+            and Channel Points are paused. Sign in again and farming resumes automatically.
+          </span>
+          <button
+            type="button"
+            className="kd-btn kd-btn-primary"
+            style={COMPACT_BTN_STYLE}
+            disabled={busy}
+            onClick={() => void run({ type: 'TWITCH_OPEN_LOGIN' })}
+          >
+            Sign In Again
+          </button>
         </div>
       )}
 
@@ -408,17 +459,14 @@ export function TwitchTab({ snapshot, nowMs, busy: busyProp = false, onDispatch 
               {signedIn ? 'Connected' : 'Not signed in'}
             </span>
             {signedIn && username && <span className="kd-badge kd-mono">{`@${username}`}</span>}
-            <span
-              className={`kd-badge kd-mono ${config.enabled ? 'kd-pill-live' : 'kd-pill-muted'}`}
-              title="Twitch player"
-            >
-              {config.enabled ? `Player: ${playback}` : 'Player: stopped'}
+            <span className={`kd-badge kd-mono ${playbackPill.pillClass}`} title="Twitch player">
+              {playbackPill.label}
             </span>
           </div>
         </div>
 
         {runtimeStatus?.inAppLoginPending && (
-          <div className="kd-muted" style={{ fontSize: '12px', color: TWITCH_PURPLE, marginBottom: '10px' }}>
+          <div className="kd-alert kd-alert-success" role="status" style={{ marginBottom: '10px' }}>
             Twitch sign-in window is open — log in there and Kick Tracker picks up the session
             automatically.
           </div>
@@ -647,6 +695,31 @@ export function TwitchTab({ snapshot, nowMs, busy: busyProp = false, onDispatch 
           </div>
         </div>
 
+        <div className="kd-summary-strip" role="group" aria-label="Twitch drops summary">
+          <SummaryTile
+            label="Active Campaigns"
+            value={String(plan.totals.activeCount)}
+            sub={`${plan.totals.upcomingCount} upcoming`}
+          />
+          <SummaryTile
+            label="Watch Time Needed"
+            value={formatWatchMinutes(plan.totals.totalWatchMinutesNeeded)}
+            sub={
+              readyRewardsCount > 0 ? `${readyRewardsCount} ready to claim` : 'across active campaigns'
+            }
+          />
+          <SummaryTile
+            label="Live Channels Found"
+            value={String(liveChannelCount)}
+            sub={knownChannelCount > 0 ? `of ${knownChannelCount} checked` : 'none checked yet'}
+          />
+          <SummaryTile
+            label="Chests Claimed"
+            value={String(chestsClaimed)}
+            sub={sessionPoints > 0 ? `+${sessionPoints.toLocaleString()} pts this session` : 'Channel Points bonus'}
+          />
+        </div>
+
         {queueEntries.length > 0 && (
           <div className="kd-queue-toolbar">
             <div className="kd-filter-bar" role="tablist" aria-label="Twitch queue filter">
@@ -704,11 +777,21 @@ export function TwitchTab({ snapshot, nowMs, busy: busyProp = false, onDispatch 
 
         {queueEntries.length === 0 ? (
           <div className="kd-empty">
-            No Twitch drop campaigns yet. Sign in and click <strong>Scan Drops Now</strong>.
+            {signedIn && !authBlocked ? (
+              <>
+                No active Twitch drop campaigns right now. Click <strong>Scan Drops Now</strong> to
+                check your inventory and the campaigns directory.
+              </>
+            ) : (
+              <>
+                No Twitch drop campaigns yet. <strong>Sign in to Twitch</strong>, then click{' '}
+                <strong>Scan Drops Now</strong>.
+              </>
+            )}
           </div>
         ) : visibleQueueEntries.length === 0 ? (
           <div className="kd-empty">
-            {queueFilter === 'skipped' ? 'No skipped campaigns.' : 'Every campaign is skipped.'}
+            {queueFilter === 'skipped' ? 'No skipped campaigns.' : 'Every active campaign is skipped.'}
           </div>
         ) : (
           <div className="kd-stack" style={{ gap: '8px' }}>

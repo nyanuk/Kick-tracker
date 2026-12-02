@@ -10,9 +10,11 @@ import {
   buildTwitchWorkerWindowOptions,
   createTwitchWorkerManager,
   isAllowedTwitchNavigationUrl,
+  isTwitchLoginUrl,
   normalizeTwitchChannelSlug,
   parseTwitchAuthTokenInput,
   shouldBlockTwitchRequest,
+  TWITCH_DROPS_CAMPAIGNS_URL,
   TWITCH_DROPS_INVENTORY_URL,
   TWITCH_LOGIN_URL,
   TWITCH_WORKER_PARTITION,
@@ -143,6 +145,28 @@ describe('Twitch URL helpers', () => {
     expect(normalizeTwitchChannelSlug('  @Some_User ')).toBe('some_user');
     expect(normalizeTwitchChannelSlug('bad slug')).toBeNull();
     expect(normalizeTwitchChannelSlug(null)).toBeNull();
+  });
+
+  it('recognizes Twitch sign-in pages', () => {
+    expect(isTwitchLoginUrl('https://www.twitch.tv/login')).toBe(true);
+    expect(isTwitchLoginUrl('https://www.twitch.tv/login?redirect=%2Fdrops%2Finventory')).toBe(true);
+    expect(isTwitchLoginUrl('https://twitch.tv/signup')).toBe(true);
+    expect(isTwitchLoginUrl('https://passport.twitch.tv/login')).toBe(true);
+    expect(isTwitchLoginUrl('https://id.twitch.tv/oauth2/authorize')).toBe(true);
+
+    expect(isTwitchLoginUrl('https://www.twitch.tv/drops/inventory')).toBe(false);
+    expect(isTwitchLoginUrl('https://www.twitch.tv/loginchannel')).toBe(false);
+    expect(isTwitchLoginUrl('https://www.twitch.tv/somechannel/login')).toBe(false);
+    expect(isTwitchLoginUrl('http://www.twitch.tv/login')).toBe(false);
+    expect(isTwitchLoginUrl('https://evil.com/login')).toBe(false);
+    expect(isTwitchLoginUrl(null)).toBe(false);
+    expect(isTwitchLoginUrl('')).toBe(false);
+  });
+
+  it('exposes the drops campaigns directory as an allowed URL', () => {
+    expect(TWITCH_DROPS_CAMPAIGNS_URL).toBe('https://www.twitch.tv/drops/campaigns');
+    expect(isAllowedTwitchNavigationUrl(TWITCH_DROPS_CAMPAIGNS_URL)).toBe(true);
+    expect(extractTwitchChannelSlugFromUrl(TWITCH_DROPS_CAMPAIGNS_URL)).toBeNull();
   });
 });
 
@@ -367,6 +391,28 @@ describe('createTwitchWorkerManager', () => {
       ecoMode160p: true,
       muted: true,
     });
+  });
+
+  it('opens the drops campaigns directory in the same worker after the inventory', async () => {
+    const h = createHarness();
+    const manager = create(h);
+    await manager.navigateToDropsInventory();
+    const res = await manager.navigateToDropsCampaigns();
+    expect(res.ok).toBe(true);
+    expect(h.windows).toHaveLength(1);
+    expect(h.windows[0].loadedUrls).toEqual([TWITCH_DROPS_INVENTORY_URL, TWITCH_DROPS_CAMPAIGNS_URL]);
+    expect(manager.getCurrentUrl()).toBe(TWITCH_DROPS_CAMPAIGNS_URL);
+  });
+
+  it('reports auth cookie loss so the keeper can block farming', async () => {
+    const h = createHarness();
+    const authChanges: boolean[] = [];
+    const manager = create(h, { onAuthCookieChanged: (has) => authChanges.push(has) });
+    await manager.importAuthTokenCookie(TOKEN);
+    expect(authChanges).toEqual([true]);
+    await manager.clearSession();
+    expect(authChanges).toEqual([true, false]);
+    await expect(manager.hasAuthCookie()).resolves.toBe(false);
   });
 
   it('opens the in-app login window and confirms login once auth-token appears', async () => {

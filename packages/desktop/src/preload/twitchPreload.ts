@@ -13,7 +13,15 @@ import {
 
 const HEARTBEAT_INTERVAL_MS = 15_000;
 const POINTS_CHECK_INTERVAL_MS = 10_000;
-const POINTS_RECLAIM_COOLDOWN_MS = 15_000;
+/** Minimum gap between two bonus chest clicks (never double-click a chest). */
+export const TWITCH_BONUS_CLICK_COOLDOWN_MS = 15_000;
+/** Cheap `location.href` check that catches Twitch SPA (pushState) navigation. */
+const URL_WATCH_INTERVAL_MS = 2_000;
+/** Re-apply prefs after an SPA navigation once the new player has mounted. */
+const NAV_REAPPLY_DELAYS_MS: readonly number[] = [1_500, 5_000];
+const VIDEO_QUALITY_KEY = 'video-quality';
+const VIDEO_MUTED_KEY = 'video-muted';
+const ECO_QUALITY_VALUE = JSON.stringify({ default: '160p30' });
 const DROPS_CHECK_INTERVAL_MS = 5_000;
 const DROP_CLAIM_GAP_MIN_MS = 1_500;
 const DROP_CLAIM_GAP_MAX_MS = 3_500;
@@ -41,10 +49,11 @@ export const TWITCH_CHAT_SUPPRESSION_CSS = [
   '}',
 ].join('\n');
 
-const BONUS_SELECTORS: readonly string[] = [
+export const TWITCH_BONUS_SELECTORS: readonly string[] = [
   '[aria-label="Claim Bonus"]',
   '.claimable-bonus__icon',
   'button[aria-label*="Claim Bonus" i]',
+  '[data-test-selector="community-points-summary"] button[aria-label*="Bonus" i]',
 ];
 
 interface MainWorldGqlMessage {
@@ -109,7 +118,7 @@ function isDisabled(el: Element): boolean {
   return (el as HTMLButtonElement).disabled === true || el.getAttribute('aria-disabled') === 'true';
 }
 
-function queryAll(root: ParentNode, selector: string): Element[] {
+function queryAll(root: Pick<ParentNode, 'querySelectorAll'>, selector: string): Element[] {
   try {
     return Array.from(root.querySelectorAll(selector));
   } catch {
@@ -133,14 +142,35 @@ export function readTwitchHeartbeat(doc: Document, url: string, nowIso: string):
 }
 
 /** Find the clickable Channel Points "Claim Bonus" control, if shown. */
-export function findTwitchBonusClaimButton(doc: Document): HTMLElement | null {
-  for (const selector of BONUS_SELECTORS) {
+export function findTwitchBonusClaimButton(doc: Pick<Document, 'querySelectorAll'>): HTMLElement | null {
+  for (const selector of TWITCH_BONUS_SELECTORS) {
     for (const match of queryAll(doc, selector)) {
       const target = (match.closest('button') ?? match) as HTMLElement;
       if (!isDisabled(target)) return target;
     }
   }
   return null;
+}
+
+/**
+ * Click gate for the bonus chest: allows a click only when at least
+ * `cooldownMs` passed since the last allowed one, so overlapping triggers
+ * (interval, prefs push, SPA navigation) can never double-click a chest.
+ */
+export function createBonusClickThrottle(
+  cooldownMs: number = TWITCH_BONUS_CLICK_COOLDOWN_MS,
+  now: () => number = () => Date.now(),
+): { tryAcquire(): boolean } {
+  const gap = Math.max(10_000, cooldownMs);
+  let lastClickAt: number | null = null;
+  return {
+    tryAcquire(): boolean {
+      const t = now();
+      if (lastClickAt !== null && t - lastClickAt < gap) return false;
+      lastClickAt = t;
+      return true;
+    },
+  };
 }
 
 /** Find enabled "Claim Now" buttons on the Drops inventory page. */
@@ -171,35 +201,65 @@ function findDropRewardName(button: Element): string | null {
   return null;
 }
 
-/** Add/remove the chat/sidebar suppression stylesheet. */
+/**
+ * Add/remove the chat/sidebar suppression stylesheet. Idempotent: after an SPA
+ * navigation it re-attaches a detached tag and restores tampered CSS text.
+ */
 export function applyTwitchChatSuppressionCss(doc: Document, enabled: boolean): void {
   const existing = doc.getElementById(CHAT_STYLE_ELEMENT_ID);
   if (!enabled) {
     existing?.remove();
     return;
   }
-  if (existing) return;
+  const parent = doc.head ?? doc.documentElement;
+  if (existing) {
+    if (existing.textContent !== TWITCH_CHAT_SUPPRESSION_CSS) existing.textContent = TWITCH_CHAT_SUPPRESSION_CSS;
+    if (parent && existing.parentNode !== parent) parent.appendChild(existing);
+    return;
+  }
   const style = doc.createElement('style');
   style.id = CHAT_STYLE_ELEMENT_ID;
   style.textContent = TWITCH_CHAT_SUPPRESSION_CSS;
-  (doc.head ?? doc.documentElement)?.appendChild(style);
+  parent?.appendChild(style);
+}
+
+export type PlayerPrefsStorage = Pick<Storage, 'getItem' | 'setItem'> & Partial<Pick<Storage, 'removeItem'>>;
+
+/** `window.localStorage`, or null when the page denies storage access. */
+export function getTwitchStorageSafe(win: { readonly localStorage: Storage }): Storage | null {
+  try {
+    return win.localStorage ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /**
  * Persist Twitch player preferences in localStorage (read by the player on its
- * next init): muted state and 160p quality when eco mode is on.
+ * next init): muted state, and `video-quality = {"default":"160p30"}` while eco
+ * mode is on so the player starts at its lowest quality. Turning eco mode off
+ * removes only the value this app wrote. Each write is guarded separately.
  */
 export function applyTwitchPlayerPreferences(
-  storage: Pick<Storage, 'getItem' | 'setItem'>,
+  storage: PlayerPrefsStorage | null,
   prefs: Pick<TwitchWorkerPrefs, 'muted' | 'ecoMode160p'>,
 ): void {
+  if (!storage) return;
   try {
-    storage.setItem('video-muted', JSON.stringify({ default: prefs.muted }));
-    if (prefs.ecoMode160p) {
-      storage.setItem('video-quality', JSON.stringify({ default: '160p30' }));
-    }
+    storage.setItem(VIDEO_MUTED_KEY, JSON.stringify({ default: prefs.muted }));
   } catch {
     // Storage may be unavailable on error/challenge pages.
+  }
+  try {
+    if (prefs.ecoMode160p) {
+      if (storage.getItem(VIDEO_QUALITY_KEY) !== ECO_QUALITY_VALUE) {
+        storage.setItem(VIDEO_QUALITY_KEY, ECO_QUALITY_VALUE);
+      }
+    } else if (storage.getItem(VIDEO_QUALITY_KEY) === ECO_QUALITY_VALUE) {
+      storage.removeItem?.(VIDEO_QUALITY_KEY);
+    }
+  } catch {
+    // Quota / access errors: leave the player on its own quality choice.
   }
 }
 
@@ -219,10 +279,12 @@ function startTwitchPreload(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
   let prefs: TwitchWorkerPrefs | null = null;
-  let lastBonusClaimAt = 0;
+  const bonusThrottle = createBonusClickThrottle();
   let dropClaimInFlight = false;
   let claimDropsRequested = false;
+  let lastHref = window.location.href;
   const timers: Array<ReturnType<typeof setInterval>> = [];
+  const navTimeouts: Array<ReturnType<typeof setTimeout>> = [];
 
   const injectTap = (): void => {
     void webFrame.executeJavaScript(buildTwitchGqlTapScript()).catch(() => {});
@@ -247,7 +309,7 @@ function startTwitchPreload(): void {
   const applyPrefs = (): void => {
     if (!prefs) return;
     applyTwitchChatSuppressionCss(document, prefs.suppressChat);
-    applyTwitchPlayerPreferences(window.localStorage, prefs);
+    applyTwitchPlayerPreferences(getTwitchStorageSafe(window), prefs);
     enforceVideoMute();
   };
 
@@ -261,10 +323,8 @@ function startTwitchPreload(): void {
 
   const tryClaimBonus = (): void => {
     if (!prefs?.autoClaimChannelPoints) return;
-    if (Date.now() - lastBonusClaimAt < POINTS_RECLAIM_COOLDOWN_MS) return;
     const button = findTwitchBonusClaimButton(document);
-    if (!button) return;
-    lastBonusClaimAt = Date.now();
+    if (!button || !bonusThrottle.tryAcquire()) return;
     button.click();
     const msg: TwitchPointsClaimedPayload = {
       channelSlug: extractTwitchChannelSlugFromUrl(window.location.href),
@@ -312,11 +372,47 @@ function startTwitchPreload(): void {
     }
   });
 
+  /**
+   * Twitch is an SPA: channel switches use pushState, so the preload never
+   * reloads. On any URL change, re-apply chat CSS / mute / quality now and again
+   * once the new player mounts, and report a fresh heartbeat for the new URL.
+   */
+  const handleUrlChange = (): boolean => {
+    const href = window.location.href;
+    if (href === lastHref) return false;
+    lastHref = href;
+    for (const t of navTimeouts.splice(0)) clearTimeout(t);
+    injectTap();
+    applyPrefs();
+    emitHeartbeat();
+    for (const ms of NAV_REAPPLY_DELAYS_MS) {
+      navTimeouts.push(
+        setTimeout(() => {
+          applyPrefs();
+          tryClaimBonus();
+        }, ms),
+      );
+    }
+    return true;
+  };
+  const onHistoryEvent = (): void => {
+    handleUrlChange();
+  };
+
+  window.addEventListener('popstate', onHistoryEvent);
+  window.addEventListener('hashchange', onHistoryEvent);
+
   const start = (): void => {
     injectTap();
     applyPrefs();
     emitHeartbeat();
-    timers.push(setInterval(emitHeartbeat, HEARTBEAT_INTERVAL_MS));
+    timers.push(
+      setInterval(() => {
+        // A URL change already emitted a heartbeat for the new page.
+        if (!handleUrlChange()) emitHeartbeat();
+      }, HEARTBEAT_INTERVAL_MS),
+    );
+    timers.push(setInterval(onHistoryEvent, URL_WATCH_INTERVAL_MS));
     timers.push(setInterval(tryClaimBonus, POINTS_CHECK_INTERVAL_MS));
     timers.push(
       setInterval(() => {
@@ -335,6 +431,7 @@ function startTwitchPreload(): void {
     'beforeunload',
     () => {
       for (const t of timers.splice(0)) clearInterval(t);
+      for (const t of navTimeouts.splice(0)) clearTimeout(t);
     },
     { once: true },
   );

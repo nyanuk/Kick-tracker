@@ -7,8 +7,12 @@ import {
   createTwitchKeeper,
   createTwitchPreservingStore,
   extractTwitchChannelPointsBalance,
+  isTwitchLoggedOutPayload,
   sanitizeTwitchConfigPatch,
+  TWITCH_AUTH_BLOCKED_ERROR,
   TWITCH_BONUS_CHEST_POINTS,
+  TWITCH_INVENTORY_FALLBACK_MS,
+  TWITCH_SCAN_DWELL_MS,
   type TwitchKeeperWorker,
 } from '../src/main/twitchKeeper.js';
 
@@ -35,6 +39,8 @@ function createMemoryStore(initial: AppState = createDefaultAppState()): Desktop
 
 function createFakeWorker() {
   let url: string | null = null;
+  let hasCookie = true;
+  let inventoryRedirectUrl: string | null = null;
   const calls = {
     navigate: [] as string[],
     stop: 0,
@@ -45,7 +51,7 @@ function createFakeWorker() {
     getCurrentUrl: () => url,
     isWindowVisible: () => false,
     isLoginPending: () => false,
-    hasAuthCookie: async () => true,
+    hasAuthCookie: async () => hasCookie,
     openInAppLogin: async () => ({}),
     importAuthTokenCookie: async (raw) => (raw ? { ok: true } : { ok: false, error: 'empty' }),
     clearSession: async () => {},
@@ -55,7 +61,12 @@ function createFakeWorker() {
       return { ok: true };
     },
     navigateToDropsInventory: async () => {
-      url = 'https://www.twitch.tv/drops/inventory';
+      calls.navigate.push('https://www.twitch.tv/drops/inventory');
+      url = inventoryRedirectUrl ?? 'https://www.twitch.tv/drops/inventory';
+      return { ok: true };
+    },
+    navigateToDropsCampaigns: async () => {
+      url = 'https://www.twitch.tv/drops/campaigns';
       calls.navigate.push(url);
       return { ok: true };
     },
@@ -76,7 +87,19 @@ function createFakeWorker() {
       url = null;
     },
   };
-  return { worker, calls, setUrl: (u: string | null) => (url = u) };
+  return {
+    worker,
+    calls,
+    setUrl: (u: string | null) => (url = u),
+    setHasCookie: (v: boolean) => (hasCookie = v),
+    setInventoryRedirect: (u: string | null) => (inventoryRedirectUrl = u),
+  };
+}
+
+interface FakeTimer {
+  fn: () => void;
+  ms: number;
+  cancelled: boolean;
 }
 
 function setup(initial?: AppState) {
@@ -84,18 +107,34 @@ function setup(initial?: AppState) {
   const fake = createFakeWorker();
   let clock = NOW;
   const notify = vi.fn(async () => {});
+  const timers: FakeTimer[] = [];
   const keeper = createTwitchKeeper({
     store,
     worker: fake.worker,
     now: () => clock,
     notify,
-    setTimer: () => null,
-    clearTimer: () => {},
+    // Timers are captured, never auto-fired; tests run them explicitly.
+    setTimer: (fn, ms) => {
+      const timer: FakeTimer = { fn, ms, cancelled: false };
+      timers.push(timer);
+      return timer;
+    },
+    clearTimer: (handle) => {
+      if (handle) (handle as FakeTimer).cancelled = true;
+    },
   });
   return {
     store,
     keeper,
     notify,
+    timers,
+    /** Fire every pending (uncancelled) timer scheduled for exactly `ms`. */
+    fireTimers: (ms: number) => {
+      for (const timer of timers.filter((t) => !t.cancelled && t.ms === ms)) {
+        timer.cancelled = true;
+        timer.fn();
+      }
+    },
     ...fake,
     advance: (ms: number) => {
       clock += ms;
@@ -407,5 +446,213 @@ describe('createTwitchKeeper', () => {
     expect(snap.appState.twitch?.config.priorityChannels).toEqual(['alpha']);
     expect(snap.status.twitch).toBeDefined();
     expect(snap.status.twitch?.hasSavedSessionCookie).toBe(true);
+  });
+});
+
+describe('isTwitchLoggedOutPayload', () => {
+  it('flags an explicit top-level currentUser: null in an error-free response', () => {
+    expect(isTwitchLoggedOutPayload({ data: { currentUser: null } })).toBe(true);
+    expect(isTwitchLoggedOutPayload([{ data: { user: {} } }, { data: { currentUser: null } }])).toBe(true);
+  });
+
+  it('ignores signed-in, errored, nested or unrelated responses', () => {
+    expect(isTwitchLoggedOutPayload({ data: { currentUser: { login: 'me' } } })).toBe(false);
+    expect(
+      isTwitchLoggedOutPayload({ errors: [{ message: 'failed integrity check' }], data: { currentUser: null } }),
+    ).toBe(false);
+    expect(isTwitchLoggedOutPayload({ data: { channel: { currentUser: null } } })).toBe(false);
+    expect(isTwitchLoggedOutPayload({ data: {} })).toBe(false);
+    expect(isTwitchLoggedOutPayload(null)).toBe(false);
+  });
+});
+
+describe('Twitch keeper auth expiry', () => {
+  const hb = (at: number) => ({
+    url: 'https://www.twitch.tv/alpha',
+    isPlaying: true,
+    isPaused: false,
+    isMuted: true,
+    at: new Date(at).toISOString(),
+  });
+
+  async function startWatchingAlpha(t: ReturnType<typeof setup>): Promise<void> {
+    await t.keeper.init();
+    await t.keeper.handleGqlTap({ payload: liveUserPayload('alpha', true), capturedAt: t.nowIso() });
+    await t.keeper.handleAction({ type: 'TWITCH_UPDATE_CONFIG', patch: { priorityChannels: ['alpha'] } });
+    await t.keeper.handleAction({ type: 'TWITCH_START' });
+    await settle();
+  }
+
+  it('marks auth_blocked when a drops scan finds no session cookie, then recovers on sign-in', async () => {
+    const t = setup();
+    await t.keeper.init();
+    await t.keeper.handleAction({ type: 'TWITCH_START' });
+    await settle();
+    t.setHasCookie(false);
+
+    const res = await t.keeper.handleAction({ type: 'TWITCH_SCAN_DROPS_NOW' });
+    expect(res).toEqual({ ok: false, error: TWITCH_AUTH_BLOCKED_ERROR });
+    let saved = t.store.peek().twitch!;
+    expect(saved.runtime.playbackState).toBe('auth_blocked');
+    expect(saved.runtime.healthLog.at(-1)?.event).toBe('auth_blocked');
+    expect(t.keeper.getRuntimeStatus().hasSavedSessionCookie).toBe(false);
+    expect(t.notify).toHaveBeenCalledWith(expect.stringContaining('twitch-auth-blocked'), 'Twitch sign-in needed', expect.any(String));
+    // No campaigns-directory fallback while signed out.
+    expect(t.timers.some((tm) => tm.ms === TWITCH_INVENTORY_FALLBACK_MS)).toBe(false);
+
+    // While blocked, poll ticks don't navigate anywhere.
+    const navCount = t.calls.navigate.length;
+    t.advance(TWITCH_SCAN_DWELL_MS + 1);
+    await t.keeper.runPollTick();
+    expect(t.calls.navigate).toHaveLength(navCount);
+
+    t.setHasCookie(true);
+    await t.keeper.handleLoginDetected();
+    await settle();
+    saved = t.store.peek().twitch!;
+    expect(saved.runtime.playbackState).not.toBe('auth_blocked');
+    expect(saved.runtime.healthLog.map((e) => e.event)).toContain('account_synced');
+    expect(t.keeper.getRuntimeStatus().hasSavedSessionCookie).toBe(true);
+  });
+
+  it('marks auth_blocked when the inventory bounces to the login page', async () => {
+    const t = setup();
+    await t.keeper.init();
+    t.setInventoryRedirect('https://www.twitch.tv/login?redirect=drops');
+    const res = await t.keeper.handleAction({ type: 'TWITCH_SCAN_DROPS_NOW' });
+    expect(res.ok).toBe(false);
+    expect(t.store.peek().twitch?.runtime.playbackState).toBe('auth_blocked');
+  });
+
+  it('blocks on a GQL currentUser: null while holding a cookie and clears on a viewer login', async () => {
+    const t = setup();
+    await startWatchingAlpha(t);
+    await t.keeper.handleGqlTap({ payload: { data: { currentUser: null } }, capturedAt: t.nowIso() });
+    expect(t.store.peek().twitch?.runtime.playbackState).toBe('auth_blocked');
+
+    // Heartbeats while blocked are neither credited nor allowed to overwrite the state.
+    await t.keeper.handleHeartbeat(hb(NOW));
+    await t.keeper.handleHeartbeat(hb(NOW + 15_000));
+    let saved = t.store.peek().twitch!;
+    expect(saved.channelStats.alpha?.totalWatchSeconds ?? 0).toBe(0);
+    expect(saved.runtime.playbackState).toBe('auth_blocked');
+
+    await t.keeper.handleGqlTap({ payload: { data: { currentUser: { login: 'viewer_one' } } }, capturedAt: t.nowIso() });
+    saved = t.store.peek().twitch!;
+    expect(saved.runtime.playbackState).toBe('idle');
+    expect(saved.runtime.healthLog.at(-1)?.event).toBe('account_synced');
+  });
+
+  it('ignores currentUser: null when the user never signed in', async () => {
+    const t = setup();
+    t.setHasCookie(false);
+    await startWatchingAlpha(t);
+    await t.keeper.handleGqlTap({ payload: { data: { currentUser: null } }, capturedAt: t.nowIso() });
+    expect(t.store.peek().twitch?.runtime.playbackState).not.toBe('auth_blocked');
+  });
+
+  it('blocks when the auth cookie disappears and clears when it returns', async () => {
+    const t = setup();
+    await startWatchingAlpha(t);
+    t.keeper.handleAuthCookieChanged(false);
+    await settle();
+    expect(t.store.peek().twitch?.runtime.playbackState).toBe('auth_blocked');
+
+    t.keeper.handleAuthCookieChanged(true);
+    await settle();
+    expect(t.store.peek().twitch?.runtime.playbackState).toBe('idle');
+  });
+
+  it('does not raise the sign-in prompt for a deliberate Clear Session', async () => {
+    const t = setup();
+    await startWatchingAlpha(t);
+    t.worker.clearSession = async () => {
+      t.keeper.handleAuthCookieChanged(false);
+    };
+    await t.keeper.handleAction({ type: 'TWITCH_CLEAR_SESSION' });
+    await settle();
+    const saved = t.store.peek().twitch!;
+    expect(saved.runtime.playbackState).not.toBe('auth_blocked');
+    expect(saved.runtime.username).toBeNull();
+    expect(t.keeper.getRuntimeStatus().hasSavedSessionCookie).toBe(false);
+  });
+
+  it('keeps auth_blocked across TWITCH_STOP and refuses Claim Ready while blocked', async () => {
+    const t = setup();
+    await startWatchingAlpha(t);
+    t.keeper.handleAuthCookieChanged(false);
+    await settle();
+    await expect(t.keeper.handleAction({ type: 'TWITCH_CLAIM_READY_NOW' })).resolves.toEqual({
+      ok: false,
+      error: TWITCH_AUTH_BLOCKED_ERROR,
+    });
+    await t.keeper.handleAction({ type: 'TWITCH_STOP' });
+    expect(t.store.peek().twitch?.runtime.playbackState).toBe('auth_blocked');
+  });
+
+  it('detects a session that expired while the app was closed', async () => {
+    const initial = createDefaultAppState();
+    const twitch = createDefaultTwitchState();
+    twitch.config.enabled = true;
+    twitch.runtime.username = 'viewer_one';
+    initial.twitch = twitch;
+    const t = setup(initial);
+    t.setHasCookie(false);
+    await t.keeper.init();
+    expect(t.store.peek().twitch?.runtime.playbackState).toBe('auth_blocked');
+  });
+
+  it('clears a persisted auth_blocked at startup when a cookie is present', async () => {
+    const initial = createDefaultAppState();
+    const twitch = createDefaultTwitchState();
+    twitch.runtime.playbackState = 'auth_blocked';
+    initial.twitch = twitch;
+    const t = setup(initial);
+    await t.keeper.init();
+    expect(t.store.peek().twitch?.runtime.playbackState).toBe('idle');
+  });
+});
+
+describe('Twitch keeper drops campaigns fallback', () => {
+  it('falls back to /drops/campaigns when the inventory shows no active campaign', async () => {
+    const t = setup();
+    await t.keeper.init();
+    const res = await t.keeper.handleAction({ type: 'TWITCH_SCAN_DROPS_NOW' });
+    expect(res.ok).toBe(true);
+    expect(t.calls.navigate).toEqual(['https://www.twitch.tv/drops/inventory']);
+
+    t.fireTimers(TWITCH_INVENTORY_FALLBACK_MS);
+    await settle();
+    expect(t.calls.navigate).toEqual([
+      'https://www.twitch.tv/drops/inventory',
+      'https://www.twitch.tv/drops/campaigns',
+    ]);
+
+    // Campaigns captured on the directory page are ingested and stamp the scan.
+    t.advance(5_000);
+    await t.keeper.handleGqlTap({ payload: CAMPAIGN_PAYLOAD, capturedAt: t.nowIso() });
+    expect(t.keeper.getRuntimeStatus().dropsCampaigns.map((c) => c.id)).toEqual(['camp-1']);
+    expect(t.keeper.getRuntimeStatus().dropsLastScannedAt).toBe(t.nowIso());
+  });
+
+  it('stays on the inventory when it already lists an active campaign', async () => {
+    const t = setup();
+    await t.keeper.init();
+    await t.keeper.handleAction({ type: 'TWITCH_SCAN_DROPS_NOW' });
+    await t.keeper.handleGqlTap({ payload: CAMPAIGN_PAYLOAD, capturedAt: t.nowIso() });
+
+    t.fireTimers(TWITCH_INVENTORY_FALLBACK_MS);
+    await settle();
+    expect(t.calls.navigate).toEqual(['https://www.twitch.tv/drops/inventory']);
+  });
+
+  it('skips the fallback once the worker has left the drops pages', async () => {
+    const t = setup();
+    await t.keeper.init();
+    await t.keeper.handleAction({ type: 'TWITCH_SCAN_DROPS_NOW' });
+    t.setUrl('https://www.twitch.tv/alpha');
+    t.fireTimers(TWITCH_INVENTORY_FALLBACK_MS);
+    await settle();
+    expect(t.calls.navigate).not.toContain('https://www.twitch.tv/drops/campaigns');
   });
 });

@@ -2,6 +2,11 @@
 
 All notable changes to Kick Tracker are documented here.
 
+## [0.3.1] - 2026-12-02
+
+### Improved
+- **Twitch background player & auth resilience:** Enforced `160p30` `localStorage` quality in `twitchPreload`, re-applied chat/mute/quality settings on SPA navigation, added 10s cooldown on Channel Points chest clicks, added `auth_blocked` expiry/recovery handling, added `/drops/campaigns` fallback scanning, and added a summary strip to the Twitch Drops queue.
+
 ## [0.3.0] - 2026-12-02
 
 ### Added

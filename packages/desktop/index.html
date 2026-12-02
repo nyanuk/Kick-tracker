@@ -1595,6 +1595,25 @@
         border-color: rgba(249, 115, 22, 0.45);
       }
 
+      /* Twitch: drops queue summary strip */
+      .kd-summary-strip {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+
+      .kd-summary-tile {
+        padding: 10px 12px;
+        min-width: 0;
+      }
+
+      .kd-summary-tile .kd-kpi-sm {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
       /* Drops: queue filter bar + excluded games strip */
       .kd-queue-toolbar {
         display: flex;

@@ -29,7 +29,11 @@ import {
   type TwitchPointsClaimedPayload,
 } from '../shared/workerIpc.js';
 import type { DesktopFileStore } from './fileStore.js';
-import { normalizeTwitchChannelSlug, type TwitchWorkerManager } from './twitchWorker.js';
+import {
+  isTwitchLoginUrl,
+  normalizeTwitchChannelSlug,
+  type TwitchWorkerManager,
+} from './twitchWorker.js';
 
 /** How often the Drops inventory is re-read while auto drops is on. */
 export const TWITCH_DROPS_RESCAN_MS = 15 * 60_000;
@@ -38,6 +42,12 @@ export const TWITCH_PROBE_COOLDOWN_MS = 5 * 60_000;
 /** Time spent on an inventory/directory page before returning to the stream. */
 export const TWITCH_SCAN_DWELL_MS = 12_000;
 export const TWITCH_CLAIM_DWELL_MS = 20_000;
+/**
+ * Time on the Drops inventory before falling back to `/drops/campaigns` when
+ * the inventory showed no active campaign (it only lists started campaigns).
+ */
+export const TWITCH_INVENTORY_FALLBACK_MS = 8_000;
+export const TWITCH_AUTH_BLOCKED_ERROR = 'Twitch session expired or signed out. Sign in to Twitch again.';
 /** Base Channel Points granted by a bonus chest (before sub multipliers). */
 export const TWITCH_BONUS_CHEST_POINTS = 50;
 const CLAIM_COMMAND_DELAY_MS = 4_000;
@@ -60,6 +70,7 @@ export type TwitchKeeperWorker = Pick<
   | 'clearSession'
   | 'navigateToChannel'
   | 'navigateToDropsInventory'
+  | 'navigateToDropsCampaigns'
   | 'navigateToUrl'
   | 'toggleWindow'
   | 'syncWorkerPrefs'
@@ -197,6 +208,20 @@ export function extractTwitchChannelPointsBalance(payload: unknown, depth = 0): 
   return null;
 }
 
+/**
+ * Whether a GQL response says the viewer is signed out: a top-level
+ * `data.currentUser` that is explicitly `null` in an error-free response.
+ * (Failed / integrity-blocked responses carry `errors` and are ignored.)
+ */
+export function isTwitchLoggedOutPayload(payload: unknown): boolean {
+  const responses = Array.isArray(payload) ? payload : [payload];
+  return responses.some((res) => {
+    if (!isRecord(res) || !isRecord(res.data)) return false;
+    if (Array.isArray(res.errors) && res.errors.length > 0) return false;
+    return 'currentUser' in res.data && res.data.currentUser === null;
+  });
+}
+
 function rewardProgressSum(c: DropCampaignProgress): number {
   return c.rewards.reduce((sum, r) => sum + r.progressMinutes + (r.claimed ? 1e6 : 0), 0);
 }
@@ -290,6 +315,11 @@ export function createTwitchKeeper(options: TwitchKeeperOptions): TwitchKeeper {
   let awayUntilMs = 0;
   let returnTimer: unknown = null;
   let claimCommandTimer: unknown = null;
+  let scanFallbackTimer: unknown = null;
+  /** An active campaign was captured since the current drops scan started. */
+  let scanSawActiveCampaign = false;
+  /** Set while the user deliberately clears the session (not an auth loss). */
+  let clearingSession = false;
   let lastAutoClaimNavMs = 0;
   let pollInFlight = false;
 
@@ -365,12 +395,64 @@ export function createTwitchKeeper(options: TwitchKeeperOptions): TwitchKeeper {
     });
   }
 
+  function cancelScanFallback(): void {
+    if (scanFallbackTimer !== null) clearTimer(scanFallbackTimer);
+    scanFallbackTimer = null;
+  }
+
   function clearTimers(): void {
     if (returnTimer !== null) clearTimer(returnTimer);
     if (claimCommandTimer !== null) clearTimer(claimCommandTimer);
+    cancelScanFallback();
     returnTimer = null;
     claimCommandTimer = null;
     awayUntilMs = 0;
+  }
+
+  function isAuthBlocked(): boolean {
+    return twitch.runtime.playbackState === 'auth_blocked';
+  }
+
+  /** Park the keeper in `auth_blocked` until the user signs in again (idempotent). */
+  async function markAuthBlocked(detail: string): Promise<void> {
+    if (isAuthBlocked()) return;
+    lastPlayingHeartbeatMs = null;
+    lastPlayingAtMs = null;
+    cancelScanFallback();
+    if (claimCommandTimer !== null) clearTimer(claimCommandTimer);
+    claimCommandTimer = null;
+    const nowIso = new Date(now()).toISOString();
+    await persist((t) =>
+      log('auth_blocked', t.runtime.activeChannelSlug, detail)({
+        ...t,
+        runtime: { ...t.runtime, playbackState: 'auth_blocked' },
+      }),
+    );
+    options.logDiagnostic?.(`twitch-auth-blocked: ${detail}`);
+    if (twitch.config.enabled) {
+      void options
+        .notify?.(`twitch-auth-blocked:${nowIso}`, 'Twitch sign-in needed', detail)
+        .catch(() => {});
+    }
+    changed();
+  }
+
+  /** Leave `auth_blocked` once signed back in; `detail === null` skips the log entry. */
+  async function clearAuthBlocked(detail: string | null): Promise<void> {
+    if (!isAuthBlocked()) return;
+    await persist((t) => {
+      const next: TwitchState = { ...t, runtime: { ...t.runtime, playbackState: 'idle' } };
+      return detail ? log('account_synced', null, detail)(next) : next;
+    });
+    changed();
+  }
+
+  /** After opening a drops page: did Twitch bounce us to login or drop the cookie? */
+  async function detectLoggedOut(): Promise<boolean> {
+    if (isTwitchLoginUrl(worker.getCurrentUrl())) return true;
+    const has = await worker.hasAuthCookie().catch(() => hasSavedSessionCookie);
+    hasSavedSessionCookie = has;
+    return !has;
   }
 
   /** Leave the stream for `dwellMs` (inventory/directory), then re-run the poll. */
@@ -393,13 +475,42 @@ export function createTwitchKeeper(options: TwitchKeeperOptions): TwitchKeeper {
     // Stamp the scan up front so an empty inventory can't trigger a rescan every tick.
     const nowIso = new Date(now()).toISOString();
     await persist((t) => ({ ...t, dropsLastScannedAt: nowIso }));
+    cancelScanFallback();
+    scanSawActiveCampaign = false;
     const res = await worker.navigateToDropsInventory();
     scheduleReturn(TWITCH_SCAN_DWELL_MS);
+    if (!res.ok) {
+      changed();
+      return { ok: false, error: res.error ?? 'Failed to open Twitch Drops inventory.' };
+    }
+    if (await detectLoggedOut()) {
+      await markAuthBlocked('Twitch Drops scan found no signed-in session. Sign in to Twitch again.');
+      changed();
+      return { ok: false, error: TWITCH_AUTH_BLOCKED_ERROR };
+    }
+    // The inventory only lists campaigns already started; if it shows no active
+    // campaign, look at the full campaigns directory before returning to the stream.
+    scanFallbackTimer = setTimer(() => {
+      scanFallbackTimer = null;
+      void scanCampaignsDirectory().catch(() => {});
+    }, TWITCH_INVENTORY_FALLBACK_MS);
     changed();
-    return res.ok ? { ok: true } : { ok: false, error: res.error ?? 'Failed to open Twitch Drops inventory.' };
+    return { ok: true };
+  }
+
+  async function scanCampaignsDirectory(): Promise<void> {
+    if (scanSawActiveCampaign || isAuthBlocked() || !isOnDropsPage()) return;
+    const res = await worker.navigateToDropsCampaigns();
+    if (!res.ok) {
+      options.logDiagnostic?.(`twitch-campaigns-scan-failed err=${res.error ?? 'unknown'}`);
+      return;
+    }
+    scheduleReturn(TWITCH_SCAN_DWELL_MS);
+    changed();
   }
 
   async function claimReadyNow(): Promise<{ ok: boolean; error?: string }> {
+    if (isAuthBlocked()) return { ok: false, error: TWITCH_AUTH_BLOCKED_ERROR };
     lastAutoClaimNavMs = now();
     const res = await worker.navigateToDropsInventory();
     if (!res.ok) return { ok: false, error: res.error ?? 'Failed to open Twitch Drops inventory.' };
@@ -535,6 +646,9 @@ export function createTwitchKeeper(options: TwitchKeeperOptions): TwitchKeeper {
         await persist((t) => ({ ...t, dropsCampaigns: refreshed }));
       }
 
+      // Signed out / token expired: farming would earn nothing. Wait for sign-in.
+      if (isAuthBlocked()) return;
+
       const lastScanMs = twitch.dropsLastScannedAt ? Date.parse(twitch.dropsLastScannedAt) : NaN;
       if (
         twitch.config.autoDropsEnabled &&
@@ -594,7 +708,12 @@ export function createTwitchKeeper(options: TwitchKeeperOptions): TwitchKeeper {
           log('stopped', t.runtime.activeChannelSlug, 'Twitch keeper stopped')({
             ...t,
             config: { ...t.config, enabled: false },
-            runtime: { ...t.runtime, activeChannelSlug: null, playbackState: 'idle' },
+            runtime: {
+              ...t.runtime,
+              activeChannelSlug: null,
+              // Stopping does not fix a lost session; keep the sign-in prompt.
+              playbackState: t.runtime.playbackState === 'auth_blocked' ? 'auth_blocked' : 'idle',
+            },
           }),
         );
         worker.stop();
@@ -625,9 +744,22 @@ export function createTwitchKeeper(options: TwitchKeeperOptions): TwitchKeeper {
       }
 
       case 'TWITCH_CLEAR_SESSION': {
-        await worker.clearSession();
+        // A deliberate sign-out is not an auth loss: don't raise the sign-in prompt.
+        clearingSession = true;
+        try {
+          await worker.clearSession();
+        } finally {
+          clearingSession = false;
+        }
         hasSavedSessionCookie = false;
-        await persist((t) => ({ ...t, runtime: { ...t.runtime, username: null } }));
+        await persist((t) => ({
+          ...t,
+          runtime: {
+            ...t.runtime,
+            username: null,
+            playbackState: t.runtime.playbackState === 'auth_blocked' ? 'idle' : t.runtime.playbackState,
+          },
+        }));
         changed();
         return { ok: true };
       }
@@ -684,6 +816,11 @@ export function createTwitchKeeper(options: TwitchKeeperOptions): TwitchKeeper {
       }
     }
 
+    if (isOnDropsPage() && parsed.dropsCampaigns.some((c) => c.status === 'active')) {
+      scanSawActiveCampaign = true;
+      cancelScanFallback();
+    }
+
     if (parsed.dropsCampaigns.length > 0) {
       const byId = new Map(next.dropsCampaigns.map((c) => [c.id, c] as const));
       for (const camp of parsed.dropsCampaigns) byId.set(camp.id, mergeTwitchCampaign(byId.get(camp.id), camp));
@@ -706,9 +843,18 @@ export function createTwitchKeeper(options: TwitchKeeperOptions): TwitchKeeper {
     }
 
     if (stateChanged) await persist(() => next);
+
+    // Auth signals: a viewer login means the session works; an explicit
+    // `currentUser: null` while we still hold a cookie means the token expired.
+    if (parsed.username) {
+      await clearAuthBlocked(`Twitch session active again as ${parsed.username}`);
+    } else if (hasSavedSessionCookie && isTwitchLoggedOutPayload(data.payload)) {
+      await markAuthBlocked('Twitch reports this session as signed out (auth token expired). Sign in again.');
+    }
     changed();
 
     if (
+      !isAuthBlocked() &&
       twitch.config.enabled &&
       twitch.config.autoClaimDropsEnabled &&
       parsed.claimableDropInstances.length > 0 &&
@@ -728,7 +874,8 @@ export function createTwitchKeeper(options: TwitchKeeperOptions): TwitchKeeper {
     const nowMs = Number.isFinite(parsedAt) ? parsedAt : now();
     const nowIso = new Date(nowMs).toISOString();
     const slug = extractTwitchChannelSlugFromUrl(hb.url);
-    if (!twitch.config.enabled || !slug || slug !== twitch.runtime.activeChannelSlug) {
+    // Signed-out viewing earns no Twitch progress; keep the auth_blocked state.
+    if (!twitch.config.enabled || !slug || slug !== twitch.runtime.activeChannelSlug || isAuthBlocked()) {
       lastPlayingHeartbeatMs = null;
       return;
     }
@@ -850,6 +997,12 @@ export function createTwitchKeeper(options: TwitchKeeperOptions): TwitchKeeper {
       hasSavedSessionCookie = await worker.hasAuthCookie().catch(() => false);
       syncWorkerPrefs();
       if (twitch.config.enabled) startSession();
+      if (isAuthBlocked() && hasSavedSessionCookie) {
+        // Re-check with a fresh cookie; a GQL `currentUser: null` re-blocks if it's stale.
+        await clearAuthBlocked(null);
+      } else if (!hasSavedSessionCookie && twitch.runtime.username && twitch.config.enabled) {
+        await markAuthBlocked('Twitch sign-in expired while Kick Tracker was closed. Sign in again.');
+      }
     },
 
     isEnabled: () => twitch.config.enabled,
@@ -875,16 +1028,31 @@ export function createTwitchKeeper(options: TwitchKeeperOptions): TwitchKeeper {
 
     async handleLoginDetected(): Promise<void> {
       hasSavedSessionCookie = true;
-      await persist(log('account_synced', null, 'Signed in to Twitch'));
+      await persist((t) =>
+        log('account_synced', null, 'Signed in to Twitch')({
+          ...t,
+          runtime: {
+            ...t.runtime,
+            playbackState: t.runtime.playbackState === 'auth_blocked' ? 'idle' : t.runtime.playbackState,
+          },
+        }),
+      );
       changed();
       if (twitch.config.enabled && twitch.config.autoDropsEnabled) {
         await scanDrops();
+      } else if (twitch.config.enabled) {
+        void runPollTick().catch(() => {});
       }
     },
 
     handleAuthCookieChanged(hasAuthCookie: boolean): void {
       if (hasSavedSessionCookie === hasAuthCookie) return;
       hasSavedSessionCookie = hasAuthCookie;
+      if (!hasAuthCookie && !clearingSession) {
+        void markAuthBlocked('Twitch sign-in cookie was removed or expired. Sign in again.').catch(() => {});
+      } else if (hasAuthCookie) {
+        void clearAuthBlocked('Twitch sign-in cookie restored').catch(() => {});
+      }
       changed();
     },
 
