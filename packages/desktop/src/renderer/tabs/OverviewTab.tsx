@@ -9,6 +9,7 @@ import type { DesktopRendererAction, DesktopRuntimeStatus } from '../../shared/i
 import { KICK_THEME } from '../theme.js';
 import { CollapsibleSection } from '../components/CollapsibleSection.js';
 import {
+  EXTERNAL_LINK_REL,
   deriveDashboardMetrics,
   deriveWatchTimeRewardCalculations,
   formatClockTime,
@@ -18,8 +19,14 @@ import {
   formatMsCountdown,
   formatSlackLabel,
   formatWatchSeconds,
+  isHttpUrl,
+  kickChannelUrl,
+  twitchChannelUrl,
   type DesktopActionOutcome,
 } from '../desktopView.js';
+
+/** Compact button sizing shared by the Kick / Twitch command rows. */
+const ROW_BTN_STYLE = { padding: '5px 10px', fontSize: '12px' } as const;
 
 export interface OverviewTabProps {
   state: AppState;
@@ -215,15 +222,10 @@ export function OverviewTab({
         <div className="kd-stack" style={{ gap: '10px' }}>
           {/* Row 1: Kick */}
           <div
-            className="kd-subcard kd-queue-card"
-            style={{
-              padding: '12px 14px',
-              borderColor: kickActive ? 'rgba(83, 252, 24, 0.45)' : KICK_THEME.border,
-              background: kickActive ? 'rgba(83, 252, 24, 0.05)' : KICK_THEME.bg,
-            }}
+            className={`kd-subcard kd-queue-card kd-platform-row${kickActive ? ' is-active' : ''}`}
           >
-            <div className="kd-row" style={{ flexWrap: 'wrap', gap: '10px' }}>
-              <div className="kd-row" style={{ gap: '10px', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
+            <div className="kd-row kd-platform-row-inner">
+              <div className="kd-row kd-platform-row-info">
                 <span
                   className={kickActive ? 'kd-live-dot' : 'kd-live-dot kd-live-dot-idle'}
                   style={{
@@ -234,41 +236,45 @@ export function OverviewTab({
                     display: 'inline-block',
                   }}
                 />
-                <strong style={{ color: kickActive ? KICK_THEME.accent : KICK_THEME.colors.text }}>
+                <strong
+                  className="kd-platform-row-name"
+                  style={{ color: kickActive ? KICK_THEME.accent : KICK_THEME.colors.text }}
+                >
                   KICK
                 </strong>
-                <span className="kd-badge kd-mono">
-                  {state.keeperRuntime.activeChannelSlug
-                    ? `#${state.keeperRuntime.activeChannelSlug}`
-                    : kickActive
-                      ? 'Searching…'
-                      : 'Stopped'}
-                </span>
-                <span className="kd-muted kd-mono" style={{ fontSize: '12px' }}>
+                {state.keeperRuntime.activeChannelSlug ? (
+                  <a
+                    className="kd-badge kd-mono kd-badge-link"
+                    href={kickChannelUrl(state.keeperRuntime.activeChannelSlug)}
+                    target="_blank"
+                    rel={EXTERNAL_LINK_REL}
+                    title={`Open #${state.keeperRuntime.activeChannelSlug} on Kick`}
+                  >
+                    {`#${state.keeperRuntime.activeChannelSlug}`}
+                  </a>
+                ) : (
+                  <span className="kd-badge kd-mono">{kickActive ? 'Searching…' : 'Stopped'}</span>
+                )}
+                <span className="kd-muted kd-mono kd-platform-row-meta">
                   {state.profileProgress
                     ? `Lvl ${metrics.eta.currentLevel} (${Math.round(pct)}%)`
                     : 'Not synced'}
                   {status?.activeSession ? ` • +${status.activeSession.watchMinutesGained}m session` : ''}
                 </span>
               </div>
-              <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap' }}>
+              <div className="kd-row kd-platform-row-actions">
                 {onDispatch && (
                   <button
                     type="button"
                     className={kickActive ? 'kd-btn kd-btn-danger' : 'kd-btn kd-btn-primary'}
-                    style={{ padding: '5px 10px', fontSize: '12px' }}
+                    style={ROW_BTN_STYLE}
                     onClick={() => void onDispatch({ type: kickActive ? 'KEEPER_STOP' : 'KEEPER_START' })}
                   >
                     {kickActive ? 'Stop Kick' : 'Start Kick'}
                   </button>
                 )}
                 {kickActive && onOpenLiveFocus && (
-                  <button
-                    type="button"
-                    className="kd-btn"
-                    style={{ padding: '5px 10px', fontSize: '12px' }}
-                    onClick={onOpenLiveFocus}
-                  >
+                  <button type="button" className="kd-btn" style={ROW_BTN_STYLE} onClick={onOpenLiveFocus}>
                     Live Focus
                   </button>
                 )}
@@ -277,7 +283,8 @@ export function OverviewTab({
                     <button
                       type="button"
                       className="kd-btn"
-                      style={{ padding: '5px 10px', fontSize: '12px' }}
+                      style={ROW_BTN_STYLE}
+                      title="Drops (Alt+2)"
                       onClick={() => onNavigateTab('drops')}
                     >
                       Drops
@@ -285,7 +292,8 @@ export function OverviewTab({
                     <button
                       type="button"
                       className="kd-btn"
-                      style={{ padding: '5px 10px', fontSize: '12px' }}
+                      style={ROW_BTN_STYLE}
+                      title="Settings (Alt+7)"
                       onClick={() => onNavigateTab('settings')}
                     >
                       Settings
@@ -298,15 +306,10 @@ export function OverviewTab({
 
           {/* Row 2: Twitch */}
           <div
-            className="kd-subcard kd-queue-card"
-            style={{
-              padding: '12px 14px',
-              borderColor: twitchActive ? 'rgba(145, 70, 255, 0.55)' : KICK_THEME.border,
-              background: twitchActive ? 'rgba(145, 70, 255, 0.06)' : KICK_THEME.bg,
-            }}
+            className={`kd-subcard kd-queue-card kd-queue-card-twitch kd-platform-row${twitchActive ? ' is-active' : ''}`}
           >
-            <div className="kd-row" style={{ flexWrap: 'wrap', gap: '10px' }}>
-              <div className="kd-row" style={{ gap: '10px', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
+            <div className="kd-row kd-platform-row-inner">
+              <div className="kd-row kd-platform-row-info">
                 <span
                   className={twitchActive ? 'kd-live-dot' : 'kd-live-dot kd-live-dot-idle'}
                   style={{
@@ -317,41 +320,45 @@ export function OverviewTab({
                     display: 'inline-block',
                   }}
                 />
-                <strong style={{ color: twitchActive ? '#C084FC' : KICK_THEME.colors.text }}>
+                <strong
+                  className="kd-platform-row-name"
+                  style={{ color: twitchActive ? '#C084FC' : KICK_THEME.colors.text }}
+                >
                   TWITCH
                 </strong>
-                <span className="kd-badge kd-mono">
-                  {twitchState?.runtime.activeChannelSlug
-                    ? `#${twitchState.runtime.activeChannelSlug}`
-                    : twitchActive
-                      ? 'Searching…'
-                      : 'Stopped'}
-                </span>
-                <span className="kd-muted kd-mono" style={{ fontSize: '12px' }}>
+                {twitchState?.runtime.activeChannelSlug ? (
+                  <a
+                    className="kd-badge kd-mono kd-badge-link kd-badge-link-twitch"
+                    href={twitchChannelUrl(twitchState.runtime.activeChannelSlug)}
+                    target="_blank"
+                    rel={EXTERNAL_LINK_REL}
+                    title={`Open #${twitchState.runtime.activeChannelSlug} on Twitch`}
+                  >
+                    {`#${twitchState.runtime.activeChannelSlug}`}
+                  </a>
+                ) : (
+                  <span className="kd-badge kd-mono">{twitchActive ? 'Searching…' : 'Stopped'}</span>
+                )}
+                <span className="kd-muted kd-mono kd-platform-row-meta">
                   {twitchState?.runtime.username ? `@${twitchState.runtime.username}` : twitchStatus?.hasSavedSessionCookie ? 'Signed in' : 'Not signed in'}
                   {twitchStatus?.activeSession
                     ? ` • +${twitchStatus.activeSession.watchMinutesGained}m • +${twitchStatus.activeSession.channelPointsGained ?? 0} pts`
                     : ''}
                 </span>
               </div>
-              <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap' }}>
+              <div className="kd-row kd-platform-row-actions">
                 {onDispatch && (
                   <button
                     type="button"
-                    className={twitchActive ? 'kd-btn kd-btn-danger' : 'kd-btn kd-btn-primary'}
-                    style={{ padding: '5px 10px', fontSize: '12px' }}
+                    className={twitchActive ? 'kd-btn kd-btn-danger' : 'kd-btn kd-btn-twitch-primary'}
+                    style={ROW_BTN_STYLE}
                     onClick={() => void onDispatch({ type: twitchActive ? 'TWITCH_STOP' : 'TWITCH_START' })}
                   >
                     {twitchActive ? 'Stop Twitch' : 'Start Twitch'}
                   </button>
                 )}
                 {twitchActive && onOpenLiveFocus && (
-                  <button
-                    type="button"
-                    className="kd-btn"
-                    style={{ padding: '5px 10px', fontSize: '12px' }}
-                    onClick={onOpenLiveFocus}
-                  >
+                  <button type="button" className="kd-btn" style={ROW_BTN_STYLE} onClick={onOpenLiveFocus}>
                     Live Focus
                   </button>
                 )}
@@ -359,8 +366,9 @@ export function OverviewTab({
                   <>
                     <button
                       type="button"
-                      className="kd-btn"
-                      style={{ padding: '5px 10px', fontSize: '12px' }}
+                      className="kd-btn kd-btn-twitch"
+                      style={ROW_BTN_STYLE}
+                      title="Twitch (Alt+3)"
                       onClick={() => onNavigateTab('twitch')}
                     >
                       Twitch Page
@@ -368,7 +376,8 @@ export function OverviewTab({
                     <button
                       type="button"
                       className="kd-btn"
-                      style={{ padding: '5px 10px', fontSize: '12px' }}
+                      style={ROW_BTN_STYLE}
+                      title="Settings (Alt+7)"
                       onClick={() => onNavigateTab('settings')}
                     >
                       Settings
@@ -381,14 +390,28 @@ export function OverviewTab({
 
           {/* Recent Badge News strip */}
           <div className="kd-row" style={{ flexWrap: 'wrap', gap: '8px', paddingTop: '2px' }}>
-            <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
+            <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-start', minWidth: 0 }}>
               <span className="kd-muted kd-label">Recent Free Badges:</span>
               {recentFreeBadges.length > 0 ? (
-                recentFreeBadges.map((b) => (
-                  <span key={b.id} className="kd-badge kd-mono" style={{ fontSize: '11px' }}>
-                    {b.isNew ? 'NEW • ' : ''}{b.title}
-                  </span>
-                ))
+                recentFreeBadges.map((b) =>
+                  isHttpUrl(b.sourceUrl) ? (
+                    <a
+                      key={b.id}
+                      className="kd-badge kd-mono kd-badge-link"
+                      style={{ fontSize: '11px' }}
+                      href={b.sourceUrl}
+                      target="_blank"
+                      rel={EXTERNAL_LINK_REL}
+                      title={`Open ${b.title} source`}
+                    >
+                      {b.isNew ? 'NEW • ' : ''}{b.title}
+                    </a>
+                  ) : (
+                    <span key={b.id} className="kd-badge kd-mono" style={{ fontSize: '11px' }}>
+                      {b.isNew ? 'NEW • ' : ''}{b.title}
+                    </span>
+                  ),
+                )
               ) : (
                 <span className="kd-muted" style={{ fontSize: '12px' }}>
                   Open Badge Radar to scan StreamDatabase &amp; BadgeBase
@@ -400,6 +423,7 @@ export function OverviewTab({
                 type="button"
                 className="kd-btn"
                 style={{ padding: '4px 10px', fontSize: '11px' }}
+                title="Badge Radar (Alt+8)"
                 onClick={() => onNavigateTab('badges')}
               >
                 Recent News / Badges →

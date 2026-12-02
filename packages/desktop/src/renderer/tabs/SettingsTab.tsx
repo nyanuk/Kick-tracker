@@ -429,7 +429,11 @@ export function SettingsTab({
 
   const handleOpenReleases = async (): Promise<void> => {
     const api = getKickDesktopApi();
-    if (!api) return;
+    if (!api) {
+      setUpdateError('Desktop IPC bridge is unavailable.');
+      return;
+    }
+    setUpdateError(null);
     try {
       await api.openReleasesPage();
     } catch (err) {
@@ -503,12 +507,14 @@ export function SettingsTab({
               <button
                 key={opt.id}
                 type="button"
-                className={section === opt.id ? 'kd-btn kd-btn-primary' : 'kd-btn'}
-                style={
-                  section === opt.id && opt.id === 'twitch'
-                    ? { background: '#9146FF', borderColor: '#9146FF', color: '#FFFFFF' }
-                    : undefined
+                className={
+                  section === opt.id
+                    ? opt.id === 'twitch'
+                      ? 'kd-btn kd-btn-twitch-primary'
+                      : 'kd-btn kd-btn-primary'
+                    : 'kd-btn'
                 }
+                aria-pressed={section === opt.id}
                 onClick={() => setSection(opt.id)}
               >
                 {opt.label}
@@ -875,8 +881,7 @@ export function SettingsTab({
               <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
                 <button
                   type="button"
-                  className="kd-btn kd-btn-primary"
-                  style={{ background: '#9146FF', borderColor: '#9146FF', color: '#FFFFFF' }}
+                  className="kd-btn kd-btn-twitch-primary"
                   disabled={busy}
                   onClick={() => void onDispatch({ type: 'TWITCH_OPEN_LOGIN' })}
                 >
@@ -1353,7 +1358,7 @@ export function SettingsTab({
                 <span>Switch tabs</span>
                 <span>
                   <kbd className="kd-kbd">Alt</kbd> + <kbd className="kd-kbd">1</kbd>–
-                  <kbd className="kd-kbd">7</kbd>
+                  <kbd className="kd-kbd">8</kbd>
                 </span>
               </div>
               <div className="kd-row">
@@ -1376,8 +1381,13 @@ export function SettingsTab({
               >
                 {updateBusy === 'checking' ? 'Checking…' : 'Check for Updates'}
               </button>
-              <button type="button" className="kd-btn" onClick={() => void handleOpenReleases()}>
-                Open Releases
+              <button
+                type="button"
+                className="kd-btn"
+                title="Opens the GitHub releases page in your default browser"
+                onClick={() => void handleOpenReleases()}
+              >
+                Open Releases ↗
               </button>
             </div>
           </div>

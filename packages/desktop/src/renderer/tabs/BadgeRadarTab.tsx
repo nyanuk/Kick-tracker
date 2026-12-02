@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { BadgeCostKind, BadgePlatform, ObtainableBadgeRecord } from '@kick-tracker/core';
 import type { BadgeRadarStatus, DesktopRendererAction } from '../../shared/ipc.js';
-import type { DesktopActionOutcome } from '../desktopView.js';
+import { EXTERNAL_LINK_REL, isHttpUrl, type DesktopActionOutcome } from '../desktopView.js';
 import { KICK_THEME } from '../theme.js';
 
 export interface BadgeRadarTabProps {
@@ -208,7 +208,14 @@ export function BadgeRadarTab({
               <button
                 key={plat}
                 type="button"
-                className={platformFilter === plat ? 'kd-btn kd-btn-primary' : 'kd-btn'}
+                className={
+                  platformFilter === plat
+                    ? plat === 'twitch'
+                      ? 'kd-btn kd-btn-twitch-primary'
+                      : 'kd-btn kd-btn-primary'
+                    : 'kd-btn'
+                }
+                aria-pressed={platformFilter === plat}
                 onClick={() => setPlatformFilter(plat)}
               >
                 {plat === 'all' ? 'All Platforms' : plat === 'twitch' ? 'Twitch' : 'Kick'}
@@ -217,10 +224,11 @@ export function BadgeRadarTab({
             <input
               type="search"
               className="kd-input"
+              aria-label="Search badges"
               placeholder="Search badges, cost, steps..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              style={{ width: '210px' }}
+              style={{ width: '210px', maxWidth: '100%' }}
             />
           </div>
         </div>
@@ -270,8 +278,16 @@ export function BadgeRadarTab({
             const endStr = formatDateShort(badge.endsAt);
             const startStr = formatDateShort(badge.startsAt);
             return (
-              <div key={badge.id} className="kd-subcard kd-queue-card" style={{ padding: '12px 14px' }}>
-                <div className="kd-row" style={{ gap: '12px', alignItems: 'flex-start', flexWrap: 'wrap' }}>
+              <div
+                key={badge.id}
+                className={
+                  badge.platform === 'twitch'
+                    ? 'kd-subcard kd-queue-card kd-queue-card-twitch'
+                    : 'kd-subcard kd-queue-card'
+                }
+                style={{ padding: '12px 14px', opacity: badge.isActive ? 1 : 0.72 }}
+              >
+                <div className="kd-row" style={{ gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
                   <div className="kd-row" style={{ gap: '12px', alignItems: 'center', flex: '1 1 320px', minWidth: 0 }}>
                     {badge.imageUrl ? (
                       <img
@@ -310,7 +326,7 @@ export function BadgeRadarTab({
                     )}
                     <div style={{ minWidth: 0 }}>
                       <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
-                        <strong>{badge.title}</strong>
+                        <strong style={{ overflowWrap: 'anywhere' }}>{badge.title}</strong>
                         <span className="kd-badge kd-mono" style={platformBadgeStyle(badge.platform)}>
                           {badge.platform.toUpperCase()}
                         </span>
@@ -345,13 +361,14 @@ export function BadgeRadarTab({
                       </div>
                     </div>
                   </div>
-                  {badge.sourceUrl && /^https?:\/\//i.test(badge.sourceUrl) && (
+                  {isHttpUrl(badge.sourceUrl) && (
                     <a
                       href={badge.sourceUrl}
                       target="_blank"
-                      rel="noreferrer"
-                      className="kd-btn"
-                      style={{ textDecoration: 'none' }}
+                      rel={EXTERNAL_LINK_REL}
+                      className={badge.platform === 'twitch' ? 'kd-btn kd-btn-twitch' : 'kd-btn'}
+                      style={{ flexShrink: 0 }}
+                      title={`Open ${badge.title} on ${formatSourceLabel(badge.sources[0] ?? 'source')}`}
                     >
                       Open Source ↗
                     </a>

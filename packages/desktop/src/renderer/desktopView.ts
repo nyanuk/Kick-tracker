@@ -110,6 +110,24 @@ export function cleanChannelSlug(raw: string): string {
     .toLowerCase();
 }
 
+/** `rel` for every external `<a target="_blank">` (the main process opens it in the default browser). */
+export const EXTERNAL_LINK_REL = 'noopener noreferrer';
+
+/** True for absolute `http://` / `https://` URLs (the only ones the main process will open). */
+export function isHttpUrl(url: string | null | undefined): url is string {
+  return typeof url === 'string' && /^https?:\/\/[^\s]+$/i.test(url.trim());
+}
+
+/** Public Kick channel page for a slug. */
+export function kickChannelUrl(slug: string): string {
+  return `https://kick.com/${encodeURIComponent(slug)}`;
+}
+
+/** Public Twitch channel page for a login. */
+export function twitchChannelUrl(login: string): string {
+  return `https://www.twitch.tv/${encodeURIComponent(login)}`;
+}
+
 /**
  * Format fractional hours as `Xh Ym` (or `Ym` under 1 hour).
  */

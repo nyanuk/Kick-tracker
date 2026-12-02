@@ -11,9 +11,11 @@ import {
 import type { DesktopRendererAction, DesktopStateSnapshot } from '../../shared/ipc.js';
 import { KICK_THEME } from '../theme.js';
 import {
+  EXTERNAL_LINK_REL,
   formatDateTimeCompact,
   formatMinutesCompact,
   formatSlackLabel,
+  twitchChannelUrl,
   type DesktopActionOutcome,
 } from '../desktopView.js';
 import { computeScheduledBufferMinutes, describeDropQueueState } from './DropsTab.js';
@@ -28,6 +30,7 @@ export interface TwitchTabProps {
 type QueueFilter = 'all' | 'active' | 'skipped';
 
 const TWITCH_PURPLE = '#A970FF';
+const TWITCH_BRAND = '#9146FF';
 const TIGHT_BUFFER_MINUTES = 12 * 60;
 const COMPACT_BTN_STYLE = { padding: '4px 8px', fontSize: '11px' } as const;
 const ARROW_BTN_STYLE = { padding: '4px 7px', fontSize: '11px', lineHeight: 1 } as const;
@@ -38,9 +41,10 @@ export function normalizeTwitchSlugInput(raw: string): string | null {
   const trimmed = raw
     .trim()
     .toLowerCase()
-    .replace(/^https?:\/\/(www\.)?twitch\.tv\//, '')
+    // Accept full URLs, bare `twitch.tv/name`, and the mobile `m.twitch.tv` host.
+    .replace(/^(?:https?:\/\/)?(?:www\.|m\.)?twitch\.tv\//, '')
     .replace(/^@/, '')
-    .replace(/\/.*$/, '');
+    .replace(/[/?#].*$/, '');
   return /^[a-z0-9_]{2,25}$/.test(trimmed) ? trimmed : null;
 }
 
@@ -56,9 +60,9 @@ function stepBadgeStyle(active: boolean) {
     fontSize: '12px',
     fontWeight: 800,
     flexShrink: 0,
-    background: active ? KICK_THEME.accent : KICK_THEME.bg,
-    border: `1px solid ${active ? KICK_THEME.accent : KICK_THEME.border}`,
-    color: active ? KICK_THEME.bg : KICK_THEME.mutedText,
+    background: active ? TWITCH_BRAND : KICK_THEME.bg,
+    border: `1px solid ${active ? TWITCH_BRAND : KICK_THEME.border}`,
+    color: active ? '#FFFFFF' : KICK_THEME.mutedText,
   } as const;
 }
 
@@ -382,7 +386,7 @@ export function TwitchTab({ snapshot, nowMs, busy: busyProp = false, onDispatch 
         </div>
         <button
           type="button"
-          className={isPinned ? 'kd-btn kd-btn-primary' : 'kd-btn'}
+          className={isPinned ? 'kd-btn kd-btn-twitch-primary' : 'kd-btn'}
           style={COMPACT_BTN_STYLE}
           disabled={busy || isExcluded || isGameExcluded || entry.campaign.status === 'upcoming'}
           onClick={() => togglePin(id)}
@@ -432,7 +436,7 @@ export function TwitchTab({ snapshot, nowMs, busy: busyProp = false, onDispatch 
           </span>
           <button
             type="button"
-            className="kd-btn kd-btn-primary"
+            className="kd-btn kd-btn-twitch-primary"
             style={COMPACT_BTN_STYLE}
             disabled={busy}
             onClick={() => void run({ type: 'TWITCH_OPEN_LOGIN' })}
@@ -475,7 +479,7 @@ export function TwitchTab({ snapshot, nowMs, busy: busyProp = false, onDispatch 
         <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
           <button
             type="button"
-            className={signedIn ? 'kd-btn' : 'kd-btn kd-btn-primary'}
+            className={signedIn ? 'kd-btn kd-btn-twitch' : 'kd-btn kd-btn-twitch-primary'}
             disabled={busy}
             onClick={() => void run({ type: 'TWITCH_OPEN_LOGIN' })}
           >
@@ -491,7 +495,7 @@ export function TwitchTab({ snapshot, nowMs, busy: busyProp = false, onDispatch 
           </button>
           <button
             type="button"
-            className={config.enabled ? 'kd-btn kd-btn-danger' : 'kd-btn kd-btn-primary'}
+            className={config.enabled ? 'kd-btn kd-btn-danger' : 'kd-btn kd-btn-twitch-primary'}
             disabled={busy}
             onClick={() => void run({ type: config.enabled ? 'TWITCH_STOP' : 'TWITCH_START' })}
           >
@@ -551,7 +555,7 @@ export function TwitchTab({ snapshot, nowMs, busy: busyProp = false, onDispatch 
               />
               <button
                 type="button"
-                className="kd-btn kd-btn-primary"
+                className="kd-btn kd-btn-twitch-primary"
                 disabled={busy || !cookieDraft.trim()}
                 onClick={() => void handleImportCookie()}
               >
@@ -627,7 +631,7 @@ export function TwitchTab({ snapshot, nowMs, busy: busyProp = false, onDispatch 
           />
           <button
             type="button"
-            className="kd-btn kd-btn-primary"
+            className="kd-btn kd-btn-twitch-primary"
             disabled={busy || !channelDraft.trim()}
             onClick={addChannel}
           >
@@ -651,9 +655,19 @@ export function TwitchTab({ snapshot, nowMs, busy: busyProp = false, onDispatch 
                   : 'Offline';
               return (
                 <div key={slug} className="kd-subcard kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
-                  <div className="kd-row" style={{ gap: '8px', justifyContent: 'flex-start', flexWrap: 'wrap' }}>
+                  <div className="kd-row" style={{ gap: '8px', justifyContent: 'flex-start', flexWrap: 'wrap', minWidth: 0 }}>
                     <span style={stepBadgeStyle(isActive)}>#{idx + 1}</span>
-                    <strong className="kd-mono">{slug}</strong>
+                    <strong className="kd-mono">
+                      <a
+                        className="kd-channel-link kd-channel-link-twitch"
+                        href={twitchChannelUrl(slug)}
+                        target="_blank"
+                        rel={EXTERNAL_LINK_REL}
+                        title={`Open ${slug} on Twitch`}
+                      >
+                        {slug}
+                      </a>
+                    </strong>
                     <span className={`kd-badge kd-mono ${info?.isLive ? 'kd-pill-live' : 'kd-pill-muted'}`}>
                       {liveLabel}
                     </span>
@@ -810,7 +824,7 @@ export function TwitchTab({ snapshot, nowMs, busy: busyProp = false, onDispatch 
               return (
                 <details
                   key={camp.id}
-                  className={`kd-subcard kd-disclosure kd-queue-card${isActive ? ' is-active' : ''}`}
+                  className={`kd-subcard kd-disclosure kd-queue-card kd-queue-card-twitch${isActive ? ' is-active' : ''}`}
                   open={isActive}
                   style={{ opacity: entry.state === 'excluded' ? 0.6 : 1 }}
                 >

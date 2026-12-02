@@ -244,7 +244,7 @@ export function DashboardApp({
         setPaletteOpen((open) => !open);
         return;
       }
-      if (event.altKey && !event.ctrlKey && !event.metaKey && /^[1-7]$/.test(event.key)) {
+      if (event.altKey && !event.ctrlKey && !event.metaKey && /^[1-8]$/.test(event.key)) {
         const tab = TABS[Number(event.key) - 1];
         if (tab) {
           event.preventDefault();
@@ -854,11 +854,7 @@ export function DashboardApp({
                   ? 'kd-tab kd-tab-active'
                   : 'kd-tab'
               }
-              style={
-                activeTab !== 'twitch' && activeTab !== 'badges' && activeTab !== 'settings'
-                  ? { color: KICK_THEME.bg, background: KICK_THEME.accent, borderColor: KICK_THEME.accent }
-                  : { color: KICK_THEME.mutedText, background: KICK_THEME.bg, borderColor: KICK_THEME.border }
-              }
+              title="Kick dashboard (Alt+1)"
               onClick={() => {
                 if (activeTab === 'twitch' || activeTab === 'badges' || activeTab === 'settings') {
                   handleSelectTab('overview');
@@ -871,12 +867,7 @@ export function DashboardApp({
               type="button"
               role="tab"
               aria-selected={activeTab === 'twitch'}
-              className={activeTab === 'twitch' ? 'kd-tab kd-tab-active' : 'kd-tab'}
-              style={
-                activeTab === 'twitch'
-                  ? { color: '#FFFFFF', background: '#9146FF', borderColor: '#9146FF' }
-                  : { color: KICK_THEME.mutedText, background: KICK_THEME.bg, borderColor: KICK_THEME.border }
-              }
+              className={activeTab === 'twitch' ? 'kd-tab kd-tab-twitch kd-tab-active' : 'kd-tab kd-tab-twitch'}
               title="Twitch (Alt+3)"
               onClick={() => handleSelectTab('twitch')}
             >
@@ -887,11 +878,7 @@ export function DashboardApp({
               role="tab"
               aria-selected={activeTab === 'badges'}
               className={activeTab === 'badges' ? 'kd-tab kd-tab-active' : 'kd-tab'}
-              style={
-                activeTab === 'badges'
-                  ? { color: KICK_THEME.bg, background: KICK_THEME.accent, borderColor: KICK_THEME.accent }
-                  : { color: KICK_THEME.mutedText, background: KICK_THEME.bg, borderColor: KICK_THEME.border }
-              }
+              title="Badge Radar (Alt+8)"
               onClick={() => handleSelectTab('badges')}
             >
               Badge Radar
@@ -904,11 +891,6 @@ export function DashboardApp({
               role="tab"
               aria-selected={activeTab === 'settings'}
               className={activeTab === 'settings' ? 'kd-tab kd-tab-active' : 'kd-tab'}
-              style={
-                activeTab === 'settings'
-                  ? { color: KICK_THEME.bg, background: KICK_THEME.accent, borderColor: KICK_THEME.accent }
-                  : { color: KICK_THEME.mutedText, background: KICK_THEME.bg, borderColor: KICK_THEME.border }
-              }
               title="Settings (Alt+7)"
               onClick={() => handleSelectTab('settings')}
             >
@@ -925,24 +907,7 @@ export function DashboardApp({
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    className={active ? 'kd-tab kd-tab-active' : 'kd-tab'}
-                    style={
-                      active
-                        ? {
-                            color: KICK_THEME.bg,
-                            background: KICK_THEME.accent,
-                            borderColor: KICK_THEME.accent,
-                            padding: '5px 10px',
-                            fontSize: '12px',
-                          }
-                        : {
-                            color: KICK_THEME.mutedText,
-                            background: KICK_THEME.bg,
-                            borderColor: KICK_THEME.border,
-                            padding: '5px 10px',
-                            fontSize: '12px',
-                          }
-                    }
+                    className={active ? 'kd-tab kd-tab-sm kd-tab-active' : 'kd-tab kd-tab-sm'}
                     title={`${tab.label} (${tab.shortcut})`}
                     onClick={() => handleSelectTab(tab.id)}
                   >

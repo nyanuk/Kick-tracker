@@ -2,6 +2,17 @@
 
 All notable changes to Kick Tracker are documented here.
 
+## [0.4.6] - 2026-12-02
+
+### Improved
+- **Visual & Twitch theme polish:** Removed inline tab styles that blocked CSS hover highlights, added dedicated Twitch purple hover/active/primary/focus styling across Overview, Twitch, Badge Radar, Channels, and Settings, and added `:focus-visible` + hover/active polish for external links.
+- **Clickable channel & badge links:** Active `#channel` badges in Overview and Live Focus, priority channels in Twitch & Channels, category preview `#slug` pills, and recent free badge chips in Overview now open directly in your default browser.
+- **Keyboard shortcuts:** Fixed `Alt+8` to switch to Badge Radar and updated tab tooltip & Settings shortcut hints (`Alt 1–8`).
+
+### Fixed
+- **Unified search Twitch URL parsing:** Pasting a `https://twitch.tv/...` URL into Unified Profile & Channel Search no longer resolves the slug to `https:`; each platform now uses its own slug rules and rejects invalid Kick slugs.
+- **Settings Releases feedback:** **Open Releases ↗** now displays an explicit error message if the desktop bridge is unavailable instead of failing silently.
+
 ## [0.4.5] - 2026-12-02
 
 ### Fixed

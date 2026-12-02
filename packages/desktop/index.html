@@ -841,7 +841,7 @@
         transition: border-color var(--kd-med) ease, box-shadow var(--kd-med) ease;
       }
 
-      :where(button, summary, input, select, textarea, [tabindex]):focus-visible {
+      :where(a[href], button, summary, input, select, textarea, [tabindex]):focus-visible {
         outline: 2px solid rgba(83, 252, 24, 0.7);
         outline-offset: 2px;
       }
@@ -2020,6 +2020,220 @@
         border-color: rgba(169, 112, 255, 0.45);
       }
 
+      .kd-btn-twitch:not(:disabled):hover {
+        color: #C084FC;
+        border-color: rgba(169, 112, 255, 0.8);
+        background: rgba(145, 70, 255, 0.1);
+      }
+
+      /* Twitch primary action: brand purple fill, white text (4.6:1), darker on hover */
+      .kd-btn-twitch-primary {
+        background: #9146FF;
+        border-color: #9146FF;
+        color: #FFFFFF;
+      }
+
+      .kd-btn-twitch-primary:not(:disabled):hover {
+        background: #772CE8;
+        border-color: #A970FF;
+        transform: translateY(-1px);
+        box-shadow: 0 0 0 3px rgba(145, 70, 255, 0.22), 0 6px 18px rgba(145, 70, 255, 0.22);
+      }
+
+      .kd-btn-twitch-primary:not(:disabled):active {
+        transform: scale(0.97);
+      }
+
+      /* Platform tabs: colors live here (not inline) so hover states apply */
+      .kd-tab-sm {
+        padding: 5px 10px;
+        font-size: 12px;
+      }
+
+      .kd-tab-twitch.kd-tab-active {
+        background: #9146FF;
+        border-color: #9146FF;
+        color: #FFFFFF;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 14px rgba(145, 70, 255, 0.3);
+      }
+
+      .kd-tab-twitch:not(.kd-tab-active):hover {
+        border-color: rgba(169, 112, 255, 0.55);
+        background: rgba(145, 70, 255, 0.08);
+        color: #C084FC;
+      }
+
+      /* Twitch-flavoured focus rings */
+      .kd-btn-twitch:focus-visible,
+      .kd-btn-twitch-primary:focus-visible,
+      .kd-tab-twitch:focus-visible,
+      .kd-channel-link-twitch:focus-visible,
+      .kd-badge-link-twitch:focus-visible,
+      .kd-session-chip-link-twitch:focus-visible,
+      .kd-queue-card-twitch summary:focus-visible {
+        outline-color: rgba(169, 112, 255, 0.85);
+      }
+
+      /* External links (the main process opens http(s) links in the default browser) */
+      a {
+        color: inherit;
+        text-underline-offset: 2px;
+        border-radius: 4px;
+      }
+
+      a:not([class]) {
+        color: #86EFAC;
+        text-decoration: underline;
+      }
+
+      a:not([class]):hover {
+        color: var(--kd-accent);
+      }
+
+      a.kd-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        line-height: normal;
+        text-decoration: none;
+      }
+
+      .kd-channel-link {
+        color: inherit;
+        text-decoration: underline;
+        text-decoration-color: transparent;
+        text-decoration-thickness: 1px;
+        transition: color var(--kd-fast) ease, text-decoration-color var(--kd-fast) ease;
+      }
+
+      .kd-channel-link:hover {
+        color: var(--kd-accent);
+        text-decoration-color: currentColor;
+      }
+
+      .kd-channel-link-twitch:hover {
+        color: #C084FC;
+      }
+
+      .kd-channel-link:active {
+        opacity: 0.8;
+      }
+
+      a.kd-badge-link {
+        color: #E5E7EB;
+        text-decoration: none;
+        cursor: pointer;
+      }
+
+      a.kd-badge-link:hover,
+      .kd-queue-card a.kd-badge-link:hover {
+        color: var(--kd-accent);
+        border-color: rgba(83, 252, 24, 0.45);
+        background: rgba(83, 252, 24, 0.08);
+        filter: none;
+      }
+
+      a.kd-badge-link-twitch:hover,
+      .kd-queue-card a.kd-badge-link-twitch:hover {
+        color: #C084FC;
+        border-color: rgba(169, 112, 255, 0.55);
+        background: rgba(145, 70, 255, 0.12);
+      }
+
+      a.kd-badge-link:active {
+        transform: scale(0.97);
+      }
+
+      a.kd-session-chip-link {
+        text-decoration: none;
+        transition: color var(--kd-fast) ease, border-color var(--kd-fast) ease, background-color var(--kd-fast) ease;
+      }
+
+      a.kd-session-chip-link:hover {
+        color: var(--kd-accent);
+        border-color: rgba(83, 252, 24, 0.45);
+        background: var(--kd-accent-soft);
+      }
+
+      a.kd-session-chip-link-twitch:hover {
+        color: #C084FC;
+        border-color: rgba(169, 112, 255, 0.55);
+        background: rgba(145, 70, 255, 0.12);
+      }
+
+      .kd-truncate {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      /* Twitch queue cards glow Twitch purple instead of Kick green */
+      .kd-queue-card-twitch.is-active {
+        border-color: rgba(145, 70, 255, 0.55);
+      }
+
+      .kd-queue-card-twitch:hover {
+        border-color: rgba(169, 112, 255, 0.4);
+        box-shadow:
+          inset 0 1px 0 rgba(255, 255, 255, 0.03),
+          0 0 0 1px rgba(145, 70, 255, 0.14),
+          0 8px 22px rgba(0, 0, 0, 0.35);
+      }
+
+      .kd-queue-card-twitch.is-active:hover {
+        border-color: rgba(169, 112, 255, 0.75);
+        box-shadow:
+          inset 0 1px 0 rgba(255, 255, 255, 0.03),
+          0 0 0 1px rgba(145, 70, 255, 0.22),
+          0 0 18px rgba(145, 70, 255, 0.16),
+          0 8px 22px rgba(0, 0, 0, 0.35);
+      }
+
+      /* Overview: Kick + Twitch command rows */
+      .kd-platform-row {
+        padding: 12px 14px;
+      }
+
+      .kd-platform-row.is-active {
+        background: rgba(83, 252, 24, 0.045);
+      }
+
+      .kd-platform-row.kd-queue-card-twitch.is-active {
+        background: rgba(145, 70, 255, 0.06);
+      }
+
+      .kd-platform-row-inner {
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+
+      .kd-platform-row-info {
+        flex: 1 1 320px;
+        min-width: 0;
+        gap: 10px;
+        flex-wrap: wrap;
+        justify-content: flex-start;
+      }
+
+      .kd-platform-row-name {
+        min-width: 60px;
+        font-size: 13px;
+        letter-spacing: 0.06em;
+      }
+
+      .kd-platform-row-meta {
+        font-size: 12px;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+
+      .kd-platform-row-actions {
+        gap: 6px;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+      }
+
       .kd-live-focus-btn {
         display: inline-flex;
         align-items: center;
@@ -2117,6 +2331,8 @@
         }
 
         .kd-btn-primary:not(:disabled):hover,
+        .kd-btn-twitch-primary:not(:disabled):hover,
+        a.kd-badge-link:active,
         .kd-collectible-card:hover,
         .kd-queue-card:hover,
         .kd-queue-card .kd-badge:hover,

@@ -5,7 +5,13 @@ import type {
   DesktopRuntimeStatus,
   DesktopUpdateCheckResult,
 } from '../../shared/ipc.js';
-import { formatDateTimeCompact, formatMinutesCompact } from '../desktopView.js';
+import {
+  EXTERNAL_LINK_REL,
+  formatDateTimeCompact,
+  formatMinutesCompact,
+  kickChannelUrl,
+  twitchChannelUrl,
+} from '../desktopView.js';
 
 export interface ActiveSessionOverlayProps {
   appState: AppState;
@@ -174,9 +180,21 @@ function TwitchSessionSection({
           />
           TWITCH LIVE
         </span>
-        <span className="kd-session-chip kd-mono" title="Active Twitch channel">
-          {slug ? `#${slug}` : '#searching…'}
-        </span>
+        {slug ? (
+          <a
+            className="kd-session-chip kd-session-chip-link kd-session-chip-link-twitch kd-mono"
+            href={twitchChannelUrl(slug)}
+            target="_blank"
+            rel={EXTERNAL_LINK_REL}
+            title={`Open #${slug} on Twitch`}
+          >
+            {`#${slug}`}
+          </a>
+        ) : (
+          <span className="kd-session-chip kd-mono" title="Active Twitch channel">
+            #searching…
+          </span>
+        )}
         {username && (
           <span className="kd-session-chip kd-mono" title="Twitch account">
             {`@${username}`}
@@ -341,9 +359,21 @@ export function ActiveSessionOverlay({
                 />
                 LIVE SESSION
               </span>
-              <span className="kd-session-chip kd-mono" title="Active channel">
-                {channelSlug ? `#${channelSlug}` : '#searching…'}
-              </span>
+              {channelSlug ? (
+                <a
+                  className="kd-session-chip kd-session-chip-link kd-mono"
+                  href={kickChannelUrl(channelSlug)}
+                  target="_blank"
+                  rel={EXTERNAL_LINK_REL}
+                  title={`Open #${channelSlug} on Kick`}
+                >
+                  {`#${channelSlug}`}
+                </a>
+              ) : (
+                <span className="kd-session-chip kd-mono" title="Active channel">
+                  #searching…
+                </span>
+              )}
               <span className="kd-session-chip kd-mono" title="Background Kick worker memory">
                 {memoryText}
               </span>

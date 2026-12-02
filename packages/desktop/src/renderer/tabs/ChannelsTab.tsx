@@ -16,12 +16,19 @@ import type { DesktopDialogResult, DesktopRendererAction } from '../../shared/ip
 import { KICK_THEME } from '../theme.js';
 import { CollapsibleSection } from '../components/CollapsibleSection.js';
 import {
+  EXTERNAL_LINK_REL,
   cleanChannelSlug,
   formatDateTimeCompact,
   formatWatchSeconds,
+  kickChannelUrl,
+  twitchChannelUrl,
   WORKER_MODE_OPTIONS,
   type DesktopActionOutcome,
 } from '../desktopView.js';
+import { normalizeTwitchSlugInput } from './TwitchTab.js';
+
+/** Kick slugs are lowercase letters, digits, `_` and `-` (rejects pasted non-Kick URLs). */
+const KICK_SLUG_RE = /^[a-z0-9_-]+$/;
 
 export { cleanChannelSlug };
 
@@ -422,7 +429,14 @@ export function ChannelsTab({
   };
 
   const twitchPriority = state.twitch?.config.priorityChannels ?? [];
-  const cleanUnified = cleanChannelSlug(unifiedQuery);
+  // Each platform has its own slug rules: a pasted twitch.tv URL must not become a "https:" Kick slug.
+  const kickUnified = cleanChannelSlug(unifiedQuery);
+  const cleanUnified =
+    unifiedPlatform === 'twitch'
+      ? (normalizeTwitchSlugInput(unifiedQuery) ?? '')
+      : KICK_SLUG_RE.test(kickUnified)
+        ? kickUnified
+        : '';
   const unifiedTwitchInfo = cleanUnified ? twitchLiveChannels?.[cleanUnified] : undefined;
   const unifiedKickInfo = cleanUnified
     ? (lastChannelLookup?.slug === cleanUnified ? lastChannelLookup : liveChannels[cleanUnified])
@@ -440,22 +454,19 @@ export function ChannelsTab({
               Search, inspect live status, or add channels to Priority for either Kick or Twitch in one place.
             </p>
           </div>
-          <div className="kd-row" style={{ gap: '6px' }}>
+          <div className="kd-row" style={{ gap: '6px' }} role="group" aria-label="Search platform">
             <button
               type="button"
               className={unifiedPlatform === 'kick' ? 'kd-btn kd-btn-primary' : 'kd-btn'}
+              aria-pressed={unifiedPlatform === 'kick'}
               onClick={() => setUnifiedPlatform('kick')}
             >
               Kick
             </button>
             <button
               type="button"
-              className={unifiedPlatform === 'twitch' ? 'kd-btn kd-btn-primary' : 'kd-btn'}
-              style={
-                unifiedPlatform === 'twitch'
-                  ? { background: '#9146FF', borderColor: '#9146FF', color: '#FFFFFF' }
-                  : undefined
-              }
+              className={unifiedPlatform === 'twitch' ? 'kd-btn kd-btn-twitch-primary' : 'kd-btn kd-btn-twitch'}
+              aria-pressed={unifiedPlatform === 'twitch'}
               onClick={() => setUnifiedPlatform('twitch')}
             >
               Twitch
@@ -473,6 +484,7 @@ export function ChannelsTab({
                 ? 'Kick username or URL (e.g. xqc or https://kick.com/xqc)'
                 : 'Twitch username or URL (e.g. shroud or https://twitch.tv/shroud)'
             }
+            aria-label={unifiedPlatform === 'kick' ? 'Kick username or URL' : 'Twitch username or URL'}
             value={unifiedQuery}
             onChange={(e) => setUnifiedQuery(e.target.value)}
           />
@@ -510,8 +522,7 @@ export function ChannelsTab({
             onDispatch && (
               <button
                 type="button"
-                className="kd-btn kd-btn-primary"
-                style={{ background: '#9146FF', borderColor: '#9146FF', color: '#FFFFFF' }}
+                className="kd-btn kd-btn-twitch-primary"
                 disabled={busy || !cleanUnified}
                 onClick={() => {
                   if (!cleanUnified) return;
@@ -541,11 +552,11 @@ export function ChannelsTab({
                     : 'Click Search Kick to fetch live info'}
                 </span>
                 <a
-                  href={`https://kick.com/${encodeURIComponent(cleanUnified)}`}
+                  href={kickChannelUrl(cleanUnified)}
                   target="_blank"
-                  rel="noreferrer"
-                  className="kd-btn"
-                  style={{ textDecoration: 'none', padding: '4px 9px', fontSize: '11px' }}
+                  rel={EXTERNAL_LINK_REL}
+                  className="kd-btn kd-btn-sm"
+                  title={`Open ${cleanUnified} on Kick`}
                 >
                   Open Profile ↗
                 </a>
@@ -563,11 +574,11 @@ export function ChannelsTab({
                       : 'Ready to add to Twitch Priority'}
                 </span>
                 <a
-                  href={`https://www.twitch.tv/${encodeURIComponent(cleanUnified)}`}
+                  href={twitchChannelUrl(cleanUnified)}
                   target="_blank"
-                  rel="noreferrer"
-                  className="kd-btn"
-                  style={{ textDecoration: 'none', padding: '4px 9px', fontSize: '11px' }}
+                  rel={EXTERNAL_LINK_REL}
+                  className="kd-btn kd-btn-sm kd-btn-twitch"
+                  title={`Open ${cleanUnified} on Twitch`}
                 >
                   Open Profile ↗
                 </a>
@@ -621,7 +632,15 @@ export function ChannelsTab({
                 <div style={{ flex: '1 1 260px' }}>
                   <div className="kd-row" style={{ justifyContent: 'flex-start', gap: '8px', flexWrap: 'wrap' }}>
                     <strong className="kd-mono">
-                      {lastChannelLookup.displayName || lastChannelLookup.slug}
+                      <a
+                        className="kd-channel-link"
+                        href={kickChannelUrl(lastChannelLookup.slug)}
+                        target="_blank"
+                        rel={EXTERNAL_LINK_REL}
+                        title={`Open ${lastChannelLookup.slug} on Kick`}
+                      >
+                        {lastChannelLookup.displayName || lastChannelLookup.slug}
+                      </a>
                     </strong>
                     <span
                       className="kd-badge kd-mono"
@@ -961,14 +980,24 @@ export function ChannelsTab({
                 const live = liveChannels[slug];
                 return (
                   <li key={slug} className="kd-list-item">
-                    <div className="kd-row" style={{ gap: '8px' }}>
+                    <div className="kd-row" style={{ gap: '8px', minWidth: 0 }}>
                       <span
                         className="kd-mono"
                         style={{ color: KICK_THEME.accent, fontWeight: 700, minWidth: '28px' }}
                       >
                         #{idx + 1}
                       </span>
-                      <strong className="kd-mono">{slug}</strong>
+                      <strong className="kd-mono kd-truncate">
+                        <a
+                          className="kd-channel-link"
+                          href={kickChannelUrl(slug)}
+                          target="_blank"
+                          rel={EXTERNAL_LINK_REL}
+                          title={`Open ${slug} on Kick`}
+                        >
+                          {slug}
+                        </a>
+                      </strong>
                       <span
                         className="kd-badge kd-mono"
                         style={{
@@ -1226,7 +1255,17 @@ export function ChannelsTab({
                           className="kd-row"
                           style={{ gap: '8px', flexWrap: 'wrap', fontSize: '11px' }}
                         >
-                          <strong className="kd-mono">#{info.slug}</strong>
+                          <strong className="kd-mono">
+                            <a
+                              className="kd-channel-link"
+                              href={kickChannelUrl(info.slug)}
+                              target="_blank"
+                              rel={EXTERNAL_LINK_REL}
+                              title={`Open ${info.slug} on Kick`}
+                            >
+                              {`#${info.slug}`}
+                            </a>
+                          </strong>
                           {isMatch && (
                             <span
                               className="kd-badge kd-mono"
