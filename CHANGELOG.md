@@ -2,6 +2,11 @@
 
 All notable changes to Kick Tracker are documented here.
 
+## [0.4.3] - 2026-12-02
+
+### Fixed
+- **Windows metadata:** Added `description` and `author` to `packages/desktop/package.json` so packaged `.exe` metadata shows **Kick Tracker** / `nyanuk` instead of `GitHub, Inc.` / `Electron`.
+
 ## [0.4.2] - 2026-12-02
 
 ### Improved
