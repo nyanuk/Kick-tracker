@@ -605,6 +605,13 @@ export function createTwitchKeeper(options: TwitchKeeperOptions): TwitchKeeper {
 
     const probe = priorities.find((slug) => !isFresh(slug) && slug !== current);
     if (probe) return { kind: 'channel', slug: probe, reason: 'switched_fallback' };
+    if (cfg.autoDropsEnabled && !isFresh('directory:drops')) {
+      return {
+        kind: 'discover',
+        key: 'directory:drops',
+        url: `${TWITCH_ORIGIN}/directory?filter=drops`,
+      };
+    }
     return { kind: 'none' };
   }
 

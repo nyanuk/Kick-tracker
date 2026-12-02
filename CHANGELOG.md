@@ -2,6 +2,12 @@
 
 All notable changes to Kick Tracker are documented here.
 
+## [0.4.4] - 2026-12-02
+
+### Added
+- **Twitch mature content auto-accept:** Automatically clicks Twitch's **"Start Watching"** mature/adult content gate after a 1-second delay so streams don't stay paused.
+- **Twitch automatic drops discovery:** Starting Twitch with no priority channels now auto-enables Drops farming and discovers live Drops streams from `twitch.tv/directory?filter=drops`.
+
 ## [0.4.3] - 2026-12-02
 
 ### Fixed

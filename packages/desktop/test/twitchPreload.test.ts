@@ -14,6 +14,7 @@ import {
   applyTwitchPlayerPreferences,
   createBonusClickThrottle,
   findTwitchBonusClaimButton,
+  findTwitchMatureAcceptButton,
   getTwitchStorageSafe,
   TWITCH_BONUS_CLICK_COOLDOWN_MS,
   TWITCH_BONUS_SELECTORS,
@@ -164,5 +165,21 @@ describe('getTwitchStorageSafe', () => {
     expect(getTwitchStorageSafe(denied)).toBeNull();
     const storage = memoryStorage() as unknown as Storage;
     expect(getTwitchStorageSafe({ localStorage: storage })).toBe(storage);
+  });
+});
+
+describe('findTwitchMatureAcceptButton', () => {
+  it('finds Twitch mature content Start Watching button by data-a-target or label', () => {
+    const btn = { disabled: false, getAttribute: () => null, textContent: 'Start Watching', closest: () => null };
+    const doc = {
+      querySelectorAll: (sel: string) =>
+        sel === '[data-a-target="player-overlay-mature-accept"]' ? [btn] : [],
+    };
+    expect(findTwitchMatureAcceptButton(doc as unknown as Document)).toBe(btn);
+
+    const textDoc = {
+      querySelectorAll: (sel: string) => (sel === 'button' ? [btn] : []),
+    };
+    expect(findTwitchMatureAcceptButton(textDoc as unknown as Document)).toBe(btn);
   });
 });

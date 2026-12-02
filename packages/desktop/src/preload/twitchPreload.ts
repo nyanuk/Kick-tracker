@@ -152,6 +152,32 @@ export function findTwitchBonusClaimButton(doc: Pick<Document, 'querySelectorAll
   return null;
 }
 
+const TWITCH_MATURE_ACCEPT_SELECTORS: readonly string[] = [
+  '[data-a-target="player-overlay-mature-accept"]',
+  '[data-a-target="content-classification-gate-overlay"] button',
+  '.content-classification-gate-overlay button',
+];
+
+/**
+ * Find Twitch's "Start Watching" / mature content gate button, if currently shown.
+ */
+export function findTwitchMatureAcceptButton(doc: Pick<Document, 'querySelectorAll'>): HTMLElement | null {
+  for (const selector of TWITCH_MATURE_ACCEPT_SELECTORS) {
+    for (const match of queryAll(doc, selector)) {
+      const target = (match.closest('button') ?? match) as HTMLElement;
+      if (!isDisabled(target)) return target;
+    }
+  }
+  for (const btn of queryAll(doc, 'button')) {
+    if (isDisabled(btn)) continue;
+    const text = btn.textContent?.trim() ?? '';
+    if (/^start watching$/i.test(text)) {
+      return btn as HTMLElement;
+    }
+  }
+  return null;
+}
+
 /**
  * Click gate for the bonus chest: allows a click only when at least
  * `cooldownMs` passed since the last allowed one, so overlapping triggers
@@ -282,6 +308,8 @@ function startTwitchPreload(): void {
   const bonusThrottle = createBonusClickThrottle();
   let dropClaimInFlight = false;
   let claimDropsRequested = false;
+  let matureClickTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastMatureClickAt = 0;
   let lastHref = window.location.href;
   const timers: Array<ReturnType<typeof setInterval>> = [];
   const navTimeouts: Array<ReturnType<typeof setTimeout>> = [];
@@ -331,6 +359,20 @@ function startTwitchPreload(): void {
       at: new Date().toISOString(),
     };
     ipcRenderer.send(TWITCH_WORKER_IPC_CHANNELS.POINTS_CLAIMED, msg);
+  };
+
+  const scheduleMatureAccept = (): void => {
+    if (matureClickTimer !== null) return;
+    if (Date.now() - lastMatureClickAt < 10_000) return;
+    if (!findTwitchMatureAcceptButton(document)) return;
+    matureClickTimer = setTimeout(() => {
+      matureClickTimer = null;
+      const btn = findTwitchMatureAcceptButton(document);
+      if (btn) {
+        lastMatureClickAt = Date.now();
+        btn.click();
+      }
+    }, 1_000);
   };
 
   const tryClaimDrops = async (): Promise<void> => {
@@ -390,6 +432,7 @@ function startTwitchPreload(): void {
         setTimeout(() => {
           applyPrefs();
           tryClaimBonus();
+          scheduleMatureAccept();
         }, ms),
       );
     }
@@ -410,6 +453,7 @@ function startTwitchPreload(): void {
       setInterval(() => {
         // A URL change already emitted a heartbeat for the new page.
         if (!handleUrlChange()) emitHeartbeat();
+        scheduleMatureAccept();
       }, HEARTBEAT_INTERVAL_MS),
     );
     timers.push(setInterval(onHistoryEvent, URL_WATCH_INTERVAL_MS));
