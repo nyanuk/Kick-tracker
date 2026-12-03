@@ -611,6 +611,31 @@ describe('Twitch keeper auth expiry', () => {
     await t.keeper.init();
     expect(t.store.peek().twitch?.runtime.playbackState).toBe('idle');
   });
+
+  it('uses a stable 6-hour key for Twitch sign-in notifications and suppresses them while login is pending', async () => {
+    const t = setup();
+    await startWatchingAlpha(t);
+
+    t.keeper.handleAuthCookieChanged(false);
+    await settle();
+    t.keeper.handleAuthCookieChanged(true);
+    await settle();
+    t.keeper.handleAuthCookieChanged(false);
+    await settle();
+
+    expect(t.notify).toHaveBeenCalledTimes(2);
+    const notifyCalls = t.notify.mock.calls as unknown as Array<[string, string, string]>;
+    expect(notifyCalls[0]?.[0]).toBe(notifyCalls[1]?.[0]);
+
+    // While the in-app login window is open, auth-cookie removal does not block or notify.
+    t.keeper.handleAuthCookieChanged(true);
+    await settle();
+    t.notify.mockClear();
+    t.worker.isLoginPending = () => true;
+    t.keeper.handleAuthCookieChanged(false);
+    await settle();
+    expect(t.notify).not.toHaveBeenCalled();
+  });
 });
 
 describe('Twitch keeper drops campaigns fallback', () => {

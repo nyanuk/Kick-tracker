@@ -2,6 +2,14 @@
 
 All notable changes to Kick Tracker are documented here.
 
+## [0.4.10] - 2026-12-03
+
+### Fixed
+- **Twitch sign-in notification spam & login window auto-close:**
+  - Ignored transient `overwrite` / `expired_overwrite` `cookies.on('changed')` removals in `twitchWorker` and debounced/verified actual cookie removal, eliminating the repeated *"Twitch sign-in needed — cookie was removed or expired"* Windows popup loop whenever Twitch refreshed `auth-token`.
+  - Fixed `openInAppLogin()` closing immediately when an existing `auth-token` cookie was already present: the sign-in window now stays open until `auth-token` changes or login redirects off `/login`.
+  - Deduplicated Twitch sign-in notifications with a 6-hour bucket key and suppressed them while the Twitch sign-in window is open.
+
 ## [0.4.9] - 2026-12-02
 
 ### Added

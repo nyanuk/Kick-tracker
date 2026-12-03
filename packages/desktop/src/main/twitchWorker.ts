@@ -31,6 +31,7 @@ const TWITCH_CORE_DOMAINS: readonly string[] = [
   'gql.twitch.tv',
   'id.twitch.tv',
   'passport.twitch.tv',
+  'twitchsvc.net',
 ];
 
 const TWITCH_VIDEO_DOMAINS: readonly string[] = ['ttvnw.net'];
@@ -38,6 +39,7 @@ const TWITCH_VIDEO_DOMAINS: readonly string[] = ['ttvnw.net'];
 const TWITCH_AUTH_CHALLENGE_DOMAINS: readonly string[] = [
   'challenges.cloudflare.com',
   'arkoselabs.com',
+  'funcaptcha.com',
   'hcaptcha.com',
   'recaptcha.net',
 ];
@@ -413,7 +415,9 @@ export function createTwitchWorkerManager(options: TwitchWorkerManagerOptions): 
   let workerWindow: TwitchManagedWindow | null = null;
   let loginWindow: TwitchManagedWindow | null = null;
   let loginPollTimer: ReturnType<typeof setInterval> | null = null;
+  let cookieRemovalTimer: ReturnType<typeof setTimeout> | null = null;
   let loginPending = false;
+  let loginInitialAuthToken: string | null = null;
   let sessionPrepared = false;
   let currentUrl: string | null = null;
   let lastKnownAuthCookie: boolean | null = null;
@@ -451,18 +455,31 @@ export function createTwitchWorkerManager(options: TwitchWorkerManagerOptions): 
     win.webContents.send(TWITCH_WORKER_IPC_CHANNELS.SET_PREFS, effective);
   }
 
-  async function readAuthCookie(): Promise<boolean> {
+  async function readAuthCookieValue(): Promise<string | null> {
     const ses = getSessionImpl();
-    if (!ses.cookies?.get) return false;
+    if (!ses.cookies?.get) return null;
     try {
       const cookies = await ses.cookies.get({ url: TWITCH_ORIGIN, name: TWITCH_AUTH_COOKIE_NAME });
-      return cookies.some((c) => typeof c.value === 'string' && c.value.trim().length > 0);
+      const found = cookies.find((c) => typeof c.value === 'string' && c.value.trim().length > 0);
+      return found ? found.value.trim() : null;
     } catch {
-      return false;
+      return null;
+    }
+  }
+
+  async function readAuthCookie(): Promise<boolean> {
+    return (await readAuthCookieValue()) !== null;
+  }
+
+  function cancelPendingCookieRemoval(): void {
+    if (cookieRemovalTimer !== null) {
+      clearTimeout(cookieRemovalTimer);
+      cookieRemovalTimer = null;
     }
   }
 
   function publishAuthCookie(has: boolean): void {
+    if (has) cancelPendingCookieRemoval();
     if (lastKnownAuthCookie === has) return;
     lastKnownAuthCookie = has;
     options.onAuthCookieChanged?.(has);
@@ -478,6 +495,7 @@ export function createTwitchWorkerManager(options: TwitchWorkerManagerOptions): 
   function completeLogin(): void {
     if (!loginPending) return;
     loginPending = false;
+    loginInitialAuthToken = null;
     stopLoginPolling();
     const win = loginWindow;
     loginWindow = null;
@@ -486,9 +504,22 @@ export function createTwitchWorkerManager(options: TwitchWorkerManagerOptions): 
   }
 
   async function checkLoginNow(): Promise<boolean> {
-    const has = await readAuthCookie();
+    const token = await readAuthCookieValue();
+    const has = token !== null;
     publishAuthCookie(has);
-    if (has && loginPending) completeLogin();
+    if (has && loginPending) {
+      const currentLoginUrl =
+        loginWindow && !loginWindow.isDestroyed() ? loginWindow.webContents.getURL() : '';
+      const tokenChanged = loginInitialAuthToken === null || token !== loginInitialAuthToken;
+      const leftLoginFlow = Boolean(
+        currentLoginUrl &&
+          currentLoginUrl !== 'about:blank' &&
+          !isTwitchLoginUrl(currentLoginUrl),
+      );
+      if (tokenChanged || leftLoginFlow) {
+        completeLogin();
+      }
+    }
     return has;
   }
 
@@ -509,14 +540,25 @@ export function createTwitchWorkerManager(options: TwitchWorkerManagerOptions): 
     });
     ses.cookies?.on?.(
       'changed',
-      (_event: unknown, cookie: { name?: string; domain?: string }, _cause: unknown, removed: boolean) => {
+      (_event: unknown, cookie: { name?: string; domain?: string }, cause: unknown, removed: boolean) => {
         if (suppressCookieEvents || cookie?.name !== TWITCH_AUTH_COOKIE_NAME) return;
         const domain = (cookie.domain ?? '').toLowerCase();
         if (!hostMatches(domain.replace(/^\./, ''), 'twitch.tv')) return;
         if (removed) {
-          publishAuthCookie(false);
+          // Chromium fires removed=true with cause='overwrite' / 'expired_overwrite'
+          // milliseconds before writing the replacement cookie; ignore transient swaps.
+          if (cause === 'overwrite' || cause === 'expired_overwrite') return;
+          cancelPendingCookieRemoval();
+          cookieRemovalTimer = setTimeout(() => {
+            cookieRemovalTimer = null;
+            void readAuthCookie().then((stillPresent) => {
+              if (!stillPresent) publishAuthCookie(false);
+            });
+          }, 150);
+          (cookieRemovalTimer as { unref?: () => void }).unref?.();
           return;
         }
+        cancelPendingCookieRemoval();
         void checkLoginNow();
       },
     );
@@ -679,6 +721,7 @@ export function createTwitchWorkerManager(options: TwitchWorkerManagerOptions): 
         loginWindow.focus();
         return {};
       }
+      loginInitialAuthToken = await readAuthCookieValue();
       loginPending = true;
       const win = createWindowImpl(buildTwitchWorkerWindowOptions(config, options.preloadPath, 'login'));
       loginWindow = win;
@@ -693,6 +736,7 @@ export function createTwitchWorkerManager(options: TwitchWorkerManagerOptions): 
         if (loginWindow === win) loginWindow = null;
         if (loginPending) {
           loginPending = false;
+          loginInitialAuthToken = null;
           stopLoginPolling();
           options.onLoginWindowClosed?.();
         }
@@ -873,7 +917,9 @@ export function createTwitchWorkerManager(options: TwitchWorkerManagerOptions): 
 
     destroy(): void {
       stopLoginPolling();
+      cancelPendingCookieRemoval();
       loginPending = false;
+      loginInitialAuthToken = null;
       void getSessionImpl().cookies?.flushStore?.().catch(() => {});
       for (const win of [workerWindow, loginWindow]) {
         if (win && !win.isDestroyed()) win.destroy();

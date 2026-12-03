@@ -421,7 +421,7 @@ export function createTwitchKeeper(options: TwitchKeeperOptions): TwitchKeeper {
     cancelScanFallback();
     if (claimCommandTimer !== null) clearTimer(claimCommandTimer);
     claimCommandTimer = null;
-    const nowIso = new Date(now()).toISOString();
+    const notifyBucket = Math.floor(now() / (6 * 3_600_000));
     await persist((t) =>
       log('auth_blocked', t.runtime.activeChannelSlug, detail)({
         ...t,
@@ -429,9 +429,9 @@ export function createTwitchKeeper(options: TwitchKeeperOptions): TwitchKeeper {
       }),
     );
     options.logDiagnostic?.(`twitch-auth-blocked: ${detail}`);
-    if (twitch.config.enabled) {
+    if (twitch.config.enabled && !worker.isLoginPending()) {
       void options
-        .notify?.(`twitch-auth-blocked:${nowIso}`, 'Twitch sign-in needed', detail)
+        .notify?.(`twitch-auth-blocked:${notifyBucket}`, 'Twitch sign-in needed', detail)
         .catch(() => {});
     }
     changed();
@@ -1055,7 +1055,7 @@ export function createTwitchKeeper(options: TwitchKeeperOptions): TwitchKeeper {
     handleAuthCookieChanged(hasAuthCookie: boolean): void {
       if (hasSavedSessionCookie === hasAuthCookie) return;
       hasSavedSessionCookie = hasAuthCookie;
-      if (!hasAuthCookie && !clearingSession) {
+      if (!hasAuthCookie && !clearingSession && !worker.isLoginPending()) {
         void markAuthBlocked('Twitch sign-in cookie was removed or expired. Sign in again.').catch(() => {});
       } else if (hasAuthCookie) {
         void clearAuthBlocked('Twitch sign-in cookie restored').catch(() => {});

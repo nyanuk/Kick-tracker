@@ -327,8 +327,18 @@ function createHarness() {
       return cancel;
     },
     addCookie: (c: StoredCookie) => {
+      cookies = cookies.filter((existing) => existing.name !== c.name);
       cookies.push(c);
       cookieChanged?.({}, c, 'explicit', false);
+    },
+    emitCookieChange: (c: StoredCookie, cause: string, removed: boolean) => {
+      if (removed) {
+        cookies = cookies.filter((existing) => existing.name !== c.name);
+      } else {
+        cookies = cookies.filter((existing) => existing.name !== c.name);
+        cookies.push(c);
+      }
+      cookieChanged?.({}, c, cause, removed);
     },
     getUserAgent: () => userAgent,
   };
@@ -453,6 +463,41 @@ describe('createTwitchWorkerManager', () => {
     h.windows[0].emitWindow('closed');
     expect(manager.isLoginPending()).toBe(false);
     expect(closed).toBe(1);
+    manager.destroy();
+  });
+
+  it('ignores transient overwrite cookie removals and keeps login window open until token changes', async () => {
+    const h = createHarness();
+    const authChanges: boolean[] = [];
+    let detected = 0;
+    const manager = create(h, {
+      onLoginDetected: () => (detected += 1),
+      onAuthCookieChanged: (has) => authChanges.push(has),
+      loginPollIntervalMs: 60_000,
+    });
+
+    h.addCookie({ name: 'auth-token', value: TOKEN, domain: '.twitch.tv' });
+    await expect(manager.hasAuthCookie()).resolves.toBe(true);
+
+    // Chromium fires removed=true with cause='overwrite' milliseconds before writing the new cookie.
+    h.emitCookieChange({ name: 'auth-token', value: TOKEN, domain: '.twitch.tv' }, 'overwrite', true);
+    h.emitCookieChange({ name: 'auth-token', value: TOKEN, domain: '.twitch.tv' }, 'explicit', false);
+    await flush();
+    expect(authChanges).toEqual([true]);
+
+    // Opening login when an existing cookie is already present should NOT close immediately.
+    await manager.openInAppLogin();
+    const loginWin = h.windows[0];
+    expect(manager.isLoginPending()).toBe(true);
+    expect(loginWin.destroyCount).toBe(0);
+
+    // Once Twitch issues a fresh auth-token, login completes cleanly.
+    const nextToken = `${TOKEN}_rotated`;
+    h.addCookie({ name: 'auth-token', value: nextToken, domain: '.twitch.tv' });
+    await flush();
+    expect(detected).toBe(1);
+    expect(manager.isLoginPending()).toBe(false);
+    expect(loginWin.destroyCount).toBe(1);
     manager.destroy();
   });
 
