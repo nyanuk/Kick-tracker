@@ -1790,21 +1790,38 @@
         50% { text-shadow: 0 0 34px rgba(83, 252, 24, 0.5); }
       }
 
+      /* Burn-in guard: ambient glow anchor, set inline by ActiveSessionOverlay. */
+      @property --kd-glow-x {
+        syntax: '<percentage>';
+        inherits: false;
+        initial-value: 50%;
+      }
+
+      @property --kd-glow-y {
+        syntax: '<percentage>';
+        inherits: false;
+        initial-value: 0%;
+      }
+
       .kd-session-overlay {
         position: fixed;
         inset: 0;
         z-index: 60;
         overflow-y: auto;
+        overflow-x: hidden;
         display: flex;
         justify-content: center;
         align-items: flex-start;
         padding: 32px 20px;
         background:
-          radial-gradient(ellipse 70% 45% at 50% 0%, rgba(83, 252, 24, 0.13), transparent 70%),
-          radial-gradient(ellipse 60% 40% at 50% 100%, rgba(83, 252, 24, 0.06), transparent 70%),
+          radial-gradient(ellipse 70% 45% at var(--kd-glow-x) var(--kd-glow-y), rgba(83, 252, 24, 0.13), transparent 70%),
+          radial-gradient(ellipse 60% 40% at calc(100% - var(--kd-glow-x)) calc(100% - var(--kd-glow-y)), rgba(83, 252, 24, 0.06), transparent 70%),
           rgba(8, 10, 11, 0.97);
         backdrop-filter: blur(10px);
         animation: kd-session-in 260ms var(--kd-ease) both;
+        transition:
+          --kd-glow-x 2.4s cubic-bezier(0.22, 1, 0.36, 1),
+          --kd-glow-y 2.4s cubic-bezier(0.22, 1, 0.36, 1);
       }
 
       .kd-session-inner {
@@ -1814,6 +1831,7 @@
         display: flex;
         flex-direction: column;
         gap: 22px;
+        transition: transform 2.4s cubic-bezier(0.22, 1, 0.36, 1);
       }
 
       .kd-session-status {
@@ -1863,6 +1881,10 @@
 
       .kd-session-timer-wrap {
         text-align: center;
+        /* Shrink to the clock so its burn-in orbit stays inside the layout. */
+        align-self: center;
+        max-width: 100%;
+        transition: transform 2.4s cubic-bezier(0.22, 1, 0.36, 1);
       }
 
       .kd-session-timer {
@@ -1989,6 +2011,31 @@
         justify-content: center;
         gap: 10px;
         padding-top: 4px;
+      }
+
+      .kd-btn-burnin {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        color: #9CA3AF;
+      }
+
+      .kd-btn-burnin-on {
+        color: #D1D5DB;
+        border-color: rgba(83, 252, 24, 0.3);
+      }
+
+      .kd-burnin-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #4B5563;
+        transition: background var(--kd-fast) ease, box-shadow var(--kd-fast) ease;
+      }
+
+      .kd-btn-burnin-on .kd-burnin-dot {
+        background: var(--kd-accent);
+        box-shadow: 0 0 8px rgba(83, 252, 24, 0.6);
       }
 
       /* Twitch half of the Live Focus overlay */
@@ -2676,6 +2723,17 @@
         .kd-queue-card .kd-badge:hover,
         .kd-session-kpi:hover {
           transform: none;
+        }
+
+        /* Burn-in guard still moves things, but as a slow, barely noticeable creep. */
+        .kd-session-overlay .kd-session-inner,
+        .kd-session-overlay .kd-session-timer-wrap {
+          transition: transform 12s linear !important;
+        }
+
+        .kd-session-overlay {
+          transition-duration: 12s !important;
+          transition-timing-function: linear !important;
         }
       }
     </style>

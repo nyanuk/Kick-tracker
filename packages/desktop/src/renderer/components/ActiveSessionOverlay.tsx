@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import type { AppState, DropCampaignProgress } from '@kick-tracker/core';
 import type {
   ActiveSessionTelemetry,
@@ -53,6 +53,73 @@ export function formatGainedMinutes(minutes: number): string {
 function clampPct(value: number | null | undefined): number {
   if (value === null || value === undefined || !Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(100, value));
+}
+
+/** Pixel offset applied by the burn-in guard. */
+export interface BurnInShift {
+  x: number;
+  y: number;
+}
+
+// Irrational, mutually incommensurate frequencies: the orbit never closes, so the
+// drifting elements never come back to rest on exactly the same set of pixels.
+const BURN_IN_FREQ_X1 = 0.618034; // golden ratio conjugate
+const BURN_IN_FREQ_X2 = 1.324718; // plastic number
+const BURN_IN_FREQ_Y1 = 0.414214; // sqrt(2) - 1
+const BURN_IN_FREQ_Y2 = 0.866025; // sqrt(3) / 2
+
+/**
+ * Smooth Lissajous-style burn-in offset for `step` (any finite number), bounded to
+ * whole pixels within `[-maxX, maxX]` x `[-maxY, maxY]`. `step = 0` is `(0, 0)`.
+ */
+export function computeBurnInShift(step: number, maxX: number, maxY: number): BurnInShift {
+  const s = Number.isFinite(step) ? step : 0;
+  const limitX = Number.isFinite(maxX) ? Math.max(0, Math.floor(maxX)) : 0;
+  const limitY = Number.isFinite(maxY) ? Math.max(0, Math.floor(maxY)) : 0;
+  // Weights sum to 1, so each axis stays within [-1, 1] before scaling.
+  const ux = 0.7 * Math.sin(s * BURN_IN_FREQ_X1) + 0.3 * Math.sin(s * BURN_IN_FREQ_X2);
+  const uy = 0.7 * Math.sin(s * BURN_IN_FREQ_Y1) + 0.3 * Math.sin(s * BURN_IN_FREQ_Y2);
+  const fit = (unit: number, limit: number): number =>
+    Math.max(-limit, Math.min(limit, Math.round(unit * limit))) || 0; // `|| 0` drops -0
+  return { x: fit(ux, limitX), y: fit(uy, limitY) };
+}
+
+/** How often the burn-in guard moves things (the CSS transition makes each move a 2.4 s glide). */
+const BURN_IN_STEP_MS = 40_000;
+const BURN_IN_STORAGE_KEY = 'kickTracker.burnInGuard';
+const NO_SHIFT: BurnInShift = { x: 0, y: 0 };
+
+function readBurnInPreference(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(BURN_IN_STORAGE_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+function writeBurnInPreference(on: boolean): void {
+  try {
+    globalThis.localStorage?.setItem(BURN_IN_STORAGE_KEY, on ? 'on' : 'off');
+  } catch {
+    // Storage unavailable: the toggle still works for this session.
+  }
+}
+
+/** Calm step counter for the burn-in orbit; only advances while `active` and visible. */
+function useBurnInStep(active: boolean): number {
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'hidden') setStep((s) => s + 1);
+    }, BURN_IN_STEP_MS);
+    return () => clearInterval(timer);
+  }, [active]);
+  return step;
+}
+
+function shiftStyle(shift: BurnInShift): CSSProperties {
+  return { transform: `translate3d(${shift.x}px, ${shift.y}px, 0)` };
 }
 
 /** Seconds-precision clock that only ticks while the window is visible. */
@@ -140,12 +207,15 @@ function TwitchSessionSection({
   nowMs,
   fallbackStartMs,
   compact,
+  clockShift,
 }: {
   appState: AppState;
   status: DesktopRuntimeStatus;
   nowMs: number;
   fallbackStartMs: number;
   compact: boolean;
+  /** Burn-in guard offset for the clock; `null` leaves it in place. */
+  clockShift: BurnInShift | null;
 }) {
   const twitch = appState.twitch;
   const session = status.twitch?.activeSession ?? null;
@@ -202,7 +272,7 @@ function TwitchSessionSection({
         )}
       </div>
 
-      <div className="kd-session-timer-wrap">
+      <div className="kd-session-timer-wrap" style={clockShift ? shiftStyle(clockShift) : undefined}>
         <div className="kd-session-label">Twitch session time</div>
         <div
           className={compact ? 'kd-session-timer kd-session-timer-sm kd-mono' : 'kd-session-timer kd-mono'}
@@ -321,9 +391,33 @@ export function ActiveSessionOverlay({
   const showTwitch = Boolean(appState.twitch?.config.enabled);
   const showKick = appState.keeperConfig.enabled || !showTwitch;
 
+  // Burn-in guard: drift the whole layout gently and the big clocks on wider orbits.
+  // Static renders (nowMsOverride) stay put so markup is deterministic.
+  const [burnInGuard, setBurnInGuard] = useState<boolean>(readBurnInPreference);
+  const burnInLive = burnInGuard && nowMsOverride === undefined;
+  const burnInStep = useBurnInStep(burnInLive);
+  const innerShift = burnInLive ? computeBurnInShift(burnInStep, 18, 12) : NO_SHIFT;
+  const kickClockShift = burnInLive ? computeBurnInShift(burnInStep * 1.7, 42, 14) : NO_SHIFT;
+  const twitchClockShift = burnInLive
+    ? computeBurnInShift(burnInStep * 1.7 + 3, showKick ? 24 : 42, showKick ? 8 : 14)
+    : NO_SHIFT;
+  const ambientShift = burnInLive ? computeBurnInShift(burnInStep * 0.8, 10, 6) : NO_SHIFT;
+  const overlayStyle = burnInLive
+    ? ({
+        '--kd-glow-x': `${50 + ambientShift.x}%`,
+        '--kd-glow-y': `${ambientShift.y}%`,
+      } as CSSProperties)
+    : undefined;
+  const toggleBurnInGuard = (): void => {
+    setBurnInGuard((on) => {
+      writeBurnInPreference(!on);
+      return !on;
+    });
+  };
+
   return (
-    <div className="kd-session-overlay" role="region" aria-label="Active session">
-      <div className="kd-session-inner">
+    <div className="kd-session-overlay" role="region" aria-label="Active session" style={overlayStyle}>
+      <div className="kd-session-inner" style={burnInLive ? shiftStyle(innerShift) : undefined}>
         {availableUpdate && (
           <div className="kd-update-banner kd-update-banner-compact" role="status">
             <div className="kd-update-banner-text">
@@ -379,7 +473,10 @@ export function ActiveSessionOverlay({
               </span>
             </div>
 
-            <div className="kd-session-timer-wrap">
+            <div
+              className="kd-session-timer-wrap"
+              style={burnInLive ? shiftStyle(kickClockShift) : undefined}
+            >
               <div className="kd-session-label">Session time</div>
               <div className="kd-session-timer kd-mono" role="timer" aria-live="off">
                 {elapsed}
@@ -467,6 +564,7 @@ export function ActiveSessionOverlay({
             nowMs={nowMs}
             fallbackStartMs={mountedAtMs}
             compact={showKick}
+            clockShift={burnInLive ? twitchClockShift : null}
           />
         )}
 
@@ -504,6 +602,16 @@ export function ActiveSessionOverlay({
               </button>
             </>
           )}
+          <button
+            type="button"
+            className={burnInGuard ? 'kd-btn kd-btn-burnin kd-btn-burnin-on' : 'kd-btn kd-btn-burnin'}
+            aria-pressed={burnInGuard}
+            title="Gently drifts the clock and cards a few pixels every ~40 seconds so nothing sits on the same pixels for hours. Prevents monitor / OLED burn-in."
+            onClick={toggleBurnInGuard}
+          >
+            <span className="kd-burnin-dot" aria-hidden="true" />
+            {`Burn-In Guard: ${burnInGuard ? 'ON' : 'OFF'}`}
+          </button>
         </div>
       </div>
     </div>

@@ -2,6 +2,13 @@
 
 All notable changes to Kick Tracker are documented here.
 
+## [0.4.12] - 2026-12-03
+
+### Added
+- **Focus Mode Burn-In Guard (built with Claude Code):**
+  - Gently shifts the Focus Mode layout (`±18px` X, `±12px` Y) and ambient background glow every 40 seconds with a smooth 2.4s glide, while moving the large Kick & Twitch session clocks on a wider non-repeating orbit (`±42px` X, `±14px` Y) so fullscreen viewing never leaves static text or borders on the same pixels.
+  - Added a persisted **Burn-In Guard: ON/OFF** toggle in Focus Mode controls (defaults to ON, pauses when hidden, and softens to a slow 12s creep under Windows `prefers-reduced-motion`).
+
 ## [0.4.11] - 2026-12-03
 
 ### Improved

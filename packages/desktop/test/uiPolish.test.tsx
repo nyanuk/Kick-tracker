@@ -13,6 +13,7 @@ import {
 import { ToastStack } from '../src/renderer/components/ToastStack.js';
 import {
   ActiveSessionOverlay,
+  computeBurnInShift,
   formatElapsedClock,
   formatGainedMinutes,
 } from '../src/renderer/components/ActiveSessionOverlay.js';
@@ -531,6 +532,46 @@ describe('Command palette, toasts & render performance helpers', () => {
     expect(html).toContain('Show Full Dashboard');
     expect(html).toContain('Preview Kick Window');
     expect(html).toContain('Stop Background Player');
+  });
+
+  it('computeBurnInShift drifts within bounds and never sits still', () => {
+    expect(computeBurnInShift(0, 18, 12)).toEqual({ x: 0, y: 0 });
+    expect(computeBurnInShift(Number.NaN, 18, 12)).toEqual({ x: 0, y: 0 });
+    expect(computeBurnInShift(5, 0, -4)).toEqual({ x: 0, y: 0 });
+
+    const key = (p: { x: number; y: number }): string => `${p.x},${p.y}`;
+    for (let step = 0; step < 3; step += 1) {
+      expect(key(computeBurnInShift(step + 1, 18, 12))).not.toBe(key(computeBurnInShift(step, 18, 12)));
+    }
+
+    const seen = new Set<string>();
+    for (let step = 0; step < 500; step += 1) {
+      for (const [maxX, maxY] of [[18, 12], [42, 14]] as const) {
+        const p = computeBurnInShift(step * 1.7, maxX, maxY);
+        expect(Math.abs(p.x)).toBeLessThanOrEqual(maxX);
+        expect(Math.abs(p.y)).toBeLessThanOrEqual(maxY);
+      }
+      if (step < 60) seen.add(key(computeBurnInShift(step, 18, 12)));
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(30);
+  });
+
+  it('ActiveSessionOverlay renders the Burn-In Guard toggle and stays static in deterministic renders', () => {
+    const snap = makeActiveSnapshot();
+    const html = renderToStaticMarkup(
+      createElement(ActiveSessionOverlay, {
+        appState: snap.appState,
+        status: snap.status,
+        nowMsOverride: NOW_MS,
+        onShowDashboard: () => undefined,
+        onPreviewKickWindow: () => undefined,
+        onStopPlayer: () => undefined,
+      }),
+    );
+    expect(html).toContain('Burn-In Guard: ON');
+    expect(html).toContain('kd-btn kd-btn-burnin kd-btn-burnin-on');
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).not.toContain('translate3d');
   });
 
   it('ActiveSessionOverlay hides the drop target and recent gains when there are none', () => {
