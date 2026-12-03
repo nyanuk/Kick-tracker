@@ -788,10 +788,11 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
       },
     });
 
+    // Kick account settings live in the Kick workspace's "Kick Settings" subfolder.
     const settingsHtml = renderToStaticMarkup(
       createElement(DashboardApp, {
         initialSnapshot: savedCookieSnapshot,
-        initialTab: 'settings',
+        initialTab: 'kick-settings',
         nowMsOverride: NOW_MS,
       }),
     );

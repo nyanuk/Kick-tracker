@@ -41,6 +41,11 @@ export interface SettingsTabProps {
   desktopConfig: DesktopConfig;
   status?: DesktopRuntimeStatus;
   initialSection?: SettingsSectionFilter;
+  /**
+   * Locks the tab to one group and hides the category switcher. Used by the Kick
+   * workspace's "Kick Settings" subfolder (`forcedSection="kick"`).
+   */
+  forcedSection?: Exclude<SettingsSectionFilter, 'all'>;
   externalSection?: { section: SettingsSectionFilter; nonce: number } | null;
   onDispatch?: (action: DesktopRendererAction) => Promise<DesktopActionOutcome>;
   onOpenInAppLogin?: () => Promise<DesktopActionOutcome>;
@@ -97,6 +102,7 @@ export function SettingsTab({
   desktopConfig,
   status,
   initialSection,
+  forcedSection,
   externalSection = null,
   onDispatch,
   onOpenInAppLogin,
@@ -159,9 +165,10 @@ export function SettingsTab({
     if (externalSection) setSection(externalSection.section);
   }, [externalSection]);
 
-  const showKick = section === 'all' || section === 'kick';
-  const showTwitch = section === 'all' || section === 'twitch';
-  const showApp = section === 'all' || section === 'app';
+  const activeSection: SettingsSectionFilter = forcedSection ?? section;
+  const showKick = activeSection === 'all' || activeSection === 'kick';
+  const showTwitch = activeSection === 'all' || activeSection === 'twitch';
+  const showApp = activeSection === 'all' || activeSection === 'app';
   const twitchState = state.twitch;
   const twitchStatus = status?.twitch;
 
@@ -522,42 +529,33 @@ export function SettingsTab({
 
   return (
     <div className="kd-stack">
-      <section className="kd-card" style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border, padding: '12px 16px' }}>
-        <div className="kd-row" style={{ flexWrap: 'wrap', gap: '8px', justifyContent: 'space-between' }}>
-          <div>
-            <strong style={{ fontSize: '14px' }}>Settings Category</strong>
-            <span className="kd-muted" style={{ fontSize: '12px', marginLeft: '10px' }}>
-              Kick, Twitch, and App settings are separated below.
-            </span>
-          </div>
-          <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap' }}>
-            {(
-              [
-                { id: 'kick', label: 'Kick Settings' },
-                { id: 'twitch', label: 'Twitch Settings' },
-                { id: 'app', label: 'App & Updates' },
-                { id: 'all', label: 'Show All' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                className={
-                  section === opt.id
-                    ? opt.id === 'twitch'
-                      ? 'kd-btn kd-btn-twitch-primary'
-                      : 'kd-btn kd-btn-primary'
-                    : 'kd-btn'
-                }
-                aria-pressed={section === opt.id}
-                onClick={() => setSection(opt.id)}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+      {!forcedSection && (
+        <div className="kd-folder-bar" role="tablist" aria-label="Settings category">
+          {(
+            [
+              { id: 'app', label: 'App & Updates' },
+              { id: 'kick', label: 'Kick' },
+              { id: 'twitch', label: 'Twitch' },
+              { id: 'all', label: 'Show All' },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              role="tab"
+              aria-selected={section === opt.id}
+              className={section === opt.id ? 'kd-folder-tab is-active' : 'kd-folder-tab'}
+              onClick={() => setSection(opt.id)}
+            >
+              {opt.label}
+            </button>
+          ))}
+          <span className="kd-folder-spacer" />
+          <span className="kd-meta-sm" style={{ paddingRight: '8px' }}>
+            Kick &amp; Twitch settings also live inside their workspaces.
+          </span>
         </div>
-      </section>
+      )}
 
       {settingsError && <div className="kd-alert">{settingsError}</div>}
       {syncFeedback && (
@@ -627,16 +625,7 @@ export function SettingsTab({
         }
       >
 
-        <div
-          className="kd-stack"
-          style={{
-            gap: '10px',
-            padding: '12px',
-            background: '#0B0E0F',
-            borderRadius: '8px',
-            border: `1px solid ${KICK_THEME.border}`,
-          }}
-        >
+        <div className="kd-subcard kd-stack" style={{ gap: '10px' }}>
           <div className="kd-row" style={{ flexWrap: 'wrap', gap: '10px' }}>
             <div style={{ flex: '1 1 300px' }}>
               <div style={{ fontSize: '13px', fontWeight: 700, marginBottom: '4px' }}>
@@ -889,6 +878,294 @@ export function SettingsTab({
       </CollapsibleSection>
       )}
 
+      {showKick && (
+        <CollapsibleSection
+          title="Auto-Claim & Daily Streak"
+          subtitle="Disabled by default. Opt-in case & drop claiming, claim cutoff hour, and streak reset timing."
+          defaultOpen={Boolean(forcedSection)}
+          summaryRight={
+            <span
+              className={
+                state.keeperConfig.autoClaimEnabled
+                  ? 'kd-badge kd-pill-live kd-mono'
+                  : 'kd-badge kd-pill-muted kd-mono'
+              }
+            >
+              Auto-Claim: {state.keeperConfig.autoClaimEnabled ? 'ON' : 'OFF'}
+            </span>
+          }
+        >
+          <div className="kd-stack" style={{ gap: '10px' }}>
+            <div className="kd-alert kd-alert-warn">
+              <strong>Risk &amp; Safety Notice (Disabled by default):</strong> Automated clicking
+              carries UI-change and account-policy risks. Auto-Claim NEVER attempts to bypass login
+              walls, Cloudflare challenges, or CAPTCHAs — if any verification challenge appears,
+              Keeper immediately aborts, disables Auto-Claim, halts reloads/switching, and notifies
+              Action Needed.
+            </div>
+
+            <label className="kd-toggle-row">
+              <div>
+                <div style={{ fontWeight: 600 }}>
+                  Enable Opt-In Auto-Claim ({state.keeperConfig.autoClaimEnabled ? 'ON' : 'OFF'})
+                </div>
+                <div className="kd-meta-sm">
+                  Automatically claims/opens Daily &amp; Watch cases via Kick&apos;s API (with safe
+                  DOM button fallback) when available.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={state.keeperConfig.autoClaimEnabled}
+                onChange={(e) => void handleAutoClaimToggle(e.target.checked)}
+              />
+            </label>
+
+            <label className="kd-toggle-row">
+              <div>
+                <div style={{ fontWeight: 600 }}>
+                  Auto-Claim Completed Drops (
+                  {state.keeperConfig.autoClaimDropsEnabled ? 'ON' : 'OFF'})
+                </div>
+                <div className="kd-meta-sm">
+                  Automatically claims finished Kick Drops rewards as soon as they reach 100%.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(state.keeperConfig.autoClaimDropsEnabled)}
+                onChange={(e) => void handleAutoClaimDropsToggle(e.target.checked)}
+              />
+            </label>
+
+            <div className="kd-subcard">
+              <label className="kd-field">
+                <span style={{ fontWeight: 600 }}>
+                  Auto-Claim Cutoff Hour (0–23 Local, e.g. 23 = 11:00 PM)
+                </span>
+                <p className="kd-muted kd-subtext" style={{ margin: '0 0 6px' }}>
+                  When set to 23 (11:00 PM), Auto-Claim stays dormant during the day so you can claim
+                  cases manually, and automatically claims ready cases (Sunset &amp; Daily) if
+                  unclaimed by 11:00 PM. Leave empty to claim anytime.
+                </p>
+                <div className="kd-row" style={{ justifyContent: 'flex-start', flexWrap: 'wrap' }}>
+                  <input
+                    type="number"
+                    min={0}
+                    max={23}
+                    step={1}
+                    className="kd-input kd-mono"
+                    style={{ maxWidth: '140px' }}
+                    placeholder="23 (11:00 PM)"
+                    value={cutoffHourDraft}
+                    onChange={(e) => void handleCutoffHourChange(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="kd-btn kd-btn-sm"
+                    onClick={() => void handleCutoffHourChange(cutoffHourDraft === '23' ? '' : '23')}
+                  >
+                    {cutoffHourDraft === '23' ? 'Clear (Claim Anytime)' : 'Default: 11 PM (23:00)'}
+                  </button>
+                </div>
+              </label>
+            </div>
+
+            <div className="kd-grid-2" style={{ gap: '12px' }}>
+              <label className="kd-field">
+                <span>Streak Warning (Hours Before Reset)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={24}
+                  step={1}
+                  className="kd-input kd-mono"
+                  value={warningHoursDraft}
+                  onChange={(e) => void handleWarningHoursChange(e.target.value)}
+                />
+              </label>
+
+              <label className="kd-field">
+                <span>Fallback Streak Reset Hour (0–23 UTC)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={23}
+                  step={1}
+                  className="kd-input kd-mono"
+                  value={resetHourDraft}
+                  onChange={(e) => void handleResetHourChange(e.target.value)}
+                />
+              </label>
+            </div>
+          </div>
+        </CollapsibleSection>
+      )}
+
+      {showKick && (
+        <CollapsibleSection
+          title="Badge Radar & Discord Alerts"
+          subtitle="Optional Discord Bot Token + Channel ID to scan a Discord badge-alert channel alongside StreamDatabase and BadgeBase."
+          defaultOpen={false}
+          summaryRight={
+            <span className="kd-badge kd-mono">
+              {desktopConfig.discordBotToken && desktopConfig.discordChannelId ? 'Discord Connected' : 'Web Only'}
+            </span>
+          }
+        >
+          <div className="kd-stack" style={{ gap: '10px' }}>
+            <div className="kd-grid-2" style={{ gap: '12px' }}>
+              <label className="kd-field">
+                <span>Discord Bot Token</span>
+                <input
+                  type="password"
+                  className="kd-input kd-mono"
+                  autoComplete="off"
+                  placeholder={
+                    desktopConfig.discordBotToken
+                      ? 'Bot token saved — enter a new one to replace it'
+                      : 'Paste Discord Bot Token (read-only channel history)'
+                  }
+                  value={discordTokenDraft}
+                  onChange={(e) => setDiscordTokenDraft(e.target.value)}
+                />
+              </label>
+              <label className="kd-field">
+                <span>Discord Channel ID</span>
+                <input
+                  type="text"
+                  className="kd-input kd-mono"
+                  placeholder="e.g. 123456789012345678"
+                  value={discordChannelDraft}
+                  onChange={(e) => setDiscordChannelDraft(e.target.value)}
+                />
+              </label>
+            </div>
+            <div className="kd-row" style={{ justifyContent: 'flex-start', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="kd-btn kd-btn-primary"
+                disabled={busy || (!discordTokenDraft.trim() && !discordChannelDraft.trim())}
+                onClick={() => {
+                  setSettingsError(null);
+                  const nextToken = discordTokenDraft.trim() || desktopConfig.discordBotToken;
+                  const nextChannel = discordChannelDraft.trim() || null;
+                  setBusy(true);
+                  void onUpdateDesktopConfig({
+                    discordBotToken: nextToken ?? null,
+                    discordChannelId: nextChannel,
+                  })
+                    .then((res) => {
+                      if (!res.ok) setSettingsError(res.error);
+                      else setDiscordTokenDraft('');
+                    })
+                    .finally(() => setBusy(false));
+                }}
+              >
+                Save Discord Source
+              </button>
+              {(desktopConfig.discordBotToken || desktopConfig.discordChannelId) && (
+                <button
+                  type="button"
+                  className="kd-btn kd-btn-danger"
+                  disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    void onUpdateDesktopConfig({ discordBotToken: null, discordChannelId: null })
+                      .then((res) => {
+                        if (!res.ok) setSettingsError(res.error);
+                        else {
+                          setDiscordTokenDraft('');
+                          setDiscordChannelDraft('');
+                        }
+                      })
+                      .finally(() => setBusy(false));
+                  }}
+                >
+                  Clear Discord Source
+                </button>
+              )}
+            </div>
+          </div>
+        </CollapsibleSection>
+      )}
+
+      {showKick && (
+        <CollapsibleSection
+          title="Backup & Export"
+          subtitle="Extension sync & data portability: full JSON backups plus rewards / channels CSV."
+          defaultOpen={false}
+          summaryRight={<span className="kd-badge kd-mono">JSON • CSV</span>}
+        >
+          <div className="kd-stack" style={{ gap: '12px' }}>
+            <div className="kd-row" style={{ justifyContent: 'flex-start', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="kd-btn kd-btn-primary"
+                disabled={busy}
+                onClick={() => void handleExportJson()}
+              >
+                Export Full JSON
+              </button>
+              <button
+                type="button"
+                className="kd-btn"
+                disabled={busy}
+                onClick={() => void handleExportCsv('rewards')}
+              >
+                Export Rewards CSV
+              </button>
+              <button
+                type="button"
+                className="kd-btn"
+                disabled={busy}
+                onClick={() => void handleExportCsv('channels')}
+              >
+                Export Channels CSV
+              </button>
+            </div>
+
+            <div className="kd-subcard">
+              <div className="kd-row" style={{ marginBottom: '10px', flexWrap: 'wrap' }}>
+                <strong>Import Extension / Desktop JSON Backup</strong>
+                <div className="kd-row" style={{ gap: '6px' }}>
+                  <button
+                    type="button"
+                    className={importMode === 'merge' ? 'kd-seg kd-seg-active' : 'kd-seg'}
+                    onClick={() => setImportMode('merge')}
+                  >
+                    Merge
+                  </button>
+                  <button
+                    type="button"
+                    className={importMode === 'replace' ? 'kd-seg kd-seg-active' : 'kd-seg'}
+                    onClick={() => setImportMode('replace')}
+                  >
+                    Replace
+                  </button>
+                </div>
+              </div>
+
+              <div className="kd-row" style={{ flexWrap: 'wrap' }}>
+                <span className="kd-meta">
+                  {importMode === 'merge'
+                    ? 'Merge deduplicates & preserves existing history.'
+                    : 'Replace overwrites current desktop state with the backup.'}
+                </span>
+                <button
+                  type="button"
+                  className="kd-btn"
+                  disabled={busy}
+                  onClick={() => void handleImportJson(importMode)}
+                >
+                  Import JSON ({importMode === 'merge' ? 'Merge' : 'Replace'})
+                </button>
+              </div>
+            </div>
+          </div>
+        </CollapsibleSection>
+      )}
+
       {showTwitch && (
         <CollapsibleSection
           title="Twitch Account & Automation Settings"
@@ -1087,7 +1364,7 @@ export function SettingsTab({
             </label>
           </div>
 
-          <div className="kd-grid-4">
+          <div className="kd-grid-2" style={{ gap: '12px' }}>
             <label className="kd-field">
               <span>PC Idle Auto-Start (min)</span>
               <input
@@ -1099,31 +1376,6 @@ export function SettingsTab({
                 className="kd-input kd-mono"
                 value={idleMinutesDraft}
                 onChange={(e) => void handleIdleMinutesChange(e.target.value)}
-              />
-            </label>
-            <label className="kd-field">
-              <span>Streak Warning (Hours Before Reset)</span>
-              <input
-                type="number"
-                min={0}
-                max={24}
-                step={1}
-                className="kd-input kd-mono"
-                value={warningHoursDraft}
-                onChange={(e) => void handleWarningHoursChange(e.target.value)}
-              />
-            </label>
-
-            <label className="kd-field">
-              <span>Fallback Reset Hour (0–23 UTC)</span>
-              <input
-                type="number"
-                min={0}
-                max={23}
-                step={1}
-                className="kd-input kd-mono"
-                value={resetHourDraft}
-                onChange={(e) => void handleResetHourChange(e.target.value)}
               />
             </label>
 
@@ -1139,192 +1391,6 @@ export function SettingsTab({
                 onChange={(e) => void handleStagnationMinutesChange(e.target.value)}
               />
             </label>
-          </div>
-        </CollapsibleSection>
-
-        <CollapsibleSection
-          title="Opt-In Auto-Claim & Backup / Export"
-          subtitle="Disabled by default. Only interacts with visible reward claim buttons inside the background Kick worker."
-          defaultOpen={false}
-          summaryRight={
-            <span
-              className={
-                state.keeperConfig.autoClaimEnabled
-                  ? 'kd-badge kd-pill-live kd-mono'
-                  : 'kd-badge kd-pill-muted kd-mono'
-              }
-            >
-              Auto-Claim: {state.keeperConfig.autoClaimEnabled ? 'ON' : 'OFF'}
-            </span>
-          }
-        >
-
-          <div
-            className="kd-alert"
-            style={{
-              background: 'rgba(245, 158, 11, 0.12)',
-              borderColor: 'rgba(245, 158, 11, 0.45)',
-              color: '#FDE68A',
-              marginBottom: '12px',
-            }}
-          >
-            <strong>Risk &amp; Safety Notice (Disabled by default):</strong> Automated clicking
-            carries UI-change and account-policy risks. Auto-Claim NEVER attempts to bypass login
-            walls, Cloudflare challenges, or CAPTCHAs — if any verification challenge appears,
-            Keeper immediately aborts, disables Auto-Claim, halts reloads/switching, and notifies
-            Action Needed.
-          </div>
-
-          <label className="kd-toggle-row" style={{ marginBottom: '10px' }}>
-            <div>
-              <div style={{ fontWeight: 700 }}>
-                Enable Opt-In Auto-Claim ({state.keeperConfig.autoClaimEnabled ? 'ON' : 'OFF'})
-              </div>
-              <div className="kd-muted" style={{ fontSize: '11px' }}>
-                Automatically claims/opens Daily &amp; Watch cases via Kick&apos;s API (with safe
-                DOM button fallback) when available.
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={state.keeperConfig.autoClaimEnabled}
-              onChange={(e) => void handleAutoClaimToggle(e.target.checked)}
-            />
-          </label>
-
-          <label className="kd-toggle-row" style={{ marginBottom: '16px' }}>
-            <div>
-              <div style={{ fontWeight: 700 }}>
-                Auto-Claim Completed Drops (
-                {state.keeperConfig.autoClaimDropsEnabled ? 'ON' : 'OFF'})
-              </div>
-              <div className="kd-muted" style={{ fontSize: '11px' }}>
-                Automatically claims finished Kick Drops rewards as soon as they reach 100%.
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={Boolean(state.keeperConfig.autoClaimDropsEnabled)}
-              onChange={(e) => void handleAutoClaimDropsToggle(e.target.checked)}
-            />
-          </label>
-
-          <div className="kd-stack" style={{ gap: '6px', marginBottom: '16px', padding: '10px 12px', background: '#0B0E0F', borderRadius: '8px', border: `1px solid ${KICK_THEME.border}` }}>
-            <label className="kd-field">
-              <span style={{ fontWeight: 600 }}>Auto-Claim Cutoff Hour (0–23 Local, e.g. 23 = 11:00 PM)</span>
-              <p className="kd-muted kd-subtext" style={{ margin: '2px 0 6px' }}>
-                When set to 23 (11:00 PM), Auto-Claim stays dormant during the day so you can claim cases manually, and automatically claims ready cases (Sunset &amp; Daily) if unclaimed by 11:00 PM. Leave empty to claim anytime.
-              </p>
-              <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
-                <input
-                  type="number"
-                  min={0}
-                  max={23}
-                  step={1}
-                  className="kd-input kd-mono"
-                  style={{ maxWidth: '140px' }}
-                  placeholder="23 (11:00 PM)"
-                  value={cutoffHourDraft}
-                  onChange={(e) => void handleCutoffHourChange(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="kd-btn"
-                  style={{ fontSize: '11px', padding: '6px 10px' }}
-                  onClick={() => void handleCutoffHourChange(cutoffHourDraft === '23' ? '' : '23')}
-                >
-                  {cutoffHourDraft === '23' ? 'Clear (Claim Anytime)' : 'Default: 11 PM (23:00)'}
-                </button>
-              </div>
-            </label>
-          </div>
-
-          <div style={{ borderTop: `1px solid ${KICK_THEME.border}`, paddingTop: '12px' }}>
-            <h3 className="kd-section-title" style={{ fontSize: '14px', marginBottom: '6px' }}>
-              Extension Sync &amp; Data Portability (JSON &amp; CSV)
-            </h3>
-            <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap', marginBottom: '12px' }}>
-              <button
-                type="button"
-                className="kd-btn kd-btn-primary"
-                disabled={busy}
-                onClick={() => void handleExportJson()}
-              >
-                Export Full JSON
-              </button>
-              <button
-                type="button"
-                className="kd-btn"
-                disabled={busy}
-                onClick={() => void handleExportCsv('rewards')}
-              >
-                Export Rewards CSV
-              </button>
-              <button
-                type="button"
-                className="kd-btn"
-                disabled={busy}
-                onClick={() => void handleExportCsv('channels')}
-              >
-                Export Channels CSV
-              </button>
-            </div>
-
-            <div className="kd-subcard">
-              <div className="kd-row" style={{ marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
-                <strong style={{ fontSize: '13px' }}>Import Extension / Desktop JSON Backup</strong>
-                <div className="kd-row" style={{ gap: '6px' }}>
-                  <button
-                    type="button"
-                    className={importMode === 'merge' ? 'kd-seg kd-seg-active' : 'kd-seg'}
-                    onClick={() => setImportMode('merge')}
-                  >
-                    Merge
-                  </button>
-                  <button
-                    type="button"
-                    className={importMode === 'replace' ? 'kd-seg kd-seg-active' : 'kd-seg'}
-                    onClick={() => setImportMode('replace')}
-                  >
-                    Replace
-                  </button>
-                </div>
-              </div>
-
-              <div className="kd-row" style={{ flexWrap: 'wrap', gap: '8px' }}>
-                <span className="kd-muted" style={{ fontSize: '12px' }}>
-                  {importMode === 'merge'
-                    ? 'Merge deduplicates & preserves existing history.'
-                    : 'Replace overwrites current desktop state with the backup.'}
-                </span>
-                <button
-                  type="button"
-                  className="kd-btn"
-                  disabled={busy}
-                  onClick={() => void handleImportJson(importMode)}
-                >
-                  Import JSON ({importMode === 'merge' ? 'Merge' : 'Replace'})
-                </button>
-              </div>
-
-              {syncFeedback && (
-                <div
-                  className="kd-alert"
-                  style={
-                    syncFeedback.tone === 'success'
-                      ? {
-                          marginTop: '8px',
-                          background: 'rgba(83, 252, 24, 0.12)',
-                          borderColor: 'rgba(83, 252, 24, 0.35)',
-                          color: KICK_THEME.accent,
-                        }
-                      : { marginTop: '8px' }
-                  }
-                >
-                  {syncFeedback.message}
-                </div>
-              )}
-            </div>
           </div>
         </CollapsibleSection>
 
@@ -1532,90 +1598,6 @@ export function SettingsTab({
               )}
             </div>
           </label>
-        </div>
-      </CollapsibleSection>
-
-      <CollapsibleSection
-        title="Badge Radar & Discord Bot"
-        subtitle="Optional Discord Bot Token + Channel ID to scan a Discord badge-alert channel alongside StreamDatabase and BadgeBase."
-        defaultOpen={false}
-        summaryRight={
-          <span className="kd-badge kd-mono">
-            {desktopConfig.discordBotToken && desktopConfig.discordChannelId ? 'Discord Connected' : 'Web Only'}
-          </span>
-        }
-      >
-        <div className="kd-stack" style={{ gap: '10px' }}>
-          <label className="kd-field">
-            <span>Discord Bot Token</span>
-            <input
-              type="password"
-              className="kd-input kd-mono"
-              autoComplete="off"
-              placeholder={
-                desktopConfig.discordBotToken
-                  ? 'Bot token saved — enter a new one to replace it'
-                  : 'Paste Discord Bot Token (read-only channel history)'
-              }
-              value={discordTokenDraft}
-              onChange={(e) => setDiscordTokenDraft(e.target.value)}
-            />
-          </label>
-          <label className="kd-field">
-            <span>Discord Channel ID</span>
-            <input
-              type="text"
-              className="kd-input kd-mono"
-              placeholder="e.g. 123456789012345678"
-              value={discordChannelDraft}
-              onChange={(e) => setDiscordChannelDraft(e.target.value)}
-            />
-          </label>
-          <div className="kd-row" style={{ gap: '8px', justifyContent: 'flex-start', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="kd-btn kd-btn-primary"
-              disabled={busy || (!discordTokenDraft.trim() && !discordChannelDraft.trim())}
-              onClick={() => {
-                setSettingsError(null);
-                const nextToken = discordTokenDraft.trim() || desktopConfig.discordBotToken;
-                const nextChannel = discordChannelDraft.trim() || null;
-                setBusy(true);
-                void onUpdateDesktopConfig({
-                  discordBotToken: nextToken ?? null,
-                  discordChannelId: nextChannel,
-                })
-                  .then((res) => {
-                    if (!res.ok) setSettingsError(res.error);
-                    else setDiscordTokenDraft('');
-                  })
-                  .finally(() => setBusy(false));
-              }}
-            >
-              Save Discord Source
-            </button>
-            {(desktopConfig.discordBotToken || desktopConfig.discordChannelId) && (
-              <button
-                type="button"
-                className="kd-btn kd-btn-danger"
-                disabled={busy}
-                onClick={() => {
-                  setBusy(true);
-                  void onUpdateDesktopConfig({ discordBotToken: null, discordChannelId: null })
-                    .then((res) => {
-                      if (!res.ok) setSettingsError(res.error);
-                      else {
-                        setDiscordTokenDraft('');
-                        setDiscordChannelDraft('');
-                      }
-                    })
-                    .finally(() => setBusy(false));
-                }}
-              >
-                Clear Discord Source
-              </button>
-            )}
-          </div>
         </div>
       </CollapsibleSection>
       </>

@@ -823,8 +823,7 @@ export function RewardsTab({
             {onNavigateTab && (
               <button
                 type="button"
-                className="kd-btn"
-                style={{ padding: '4px 8px', fontSize: '11px' }}
+                className="kd-btn kd-btn-sm"
                 onClick={(e) => {
                   e.preventDefault();
                   e.stopPropagation();

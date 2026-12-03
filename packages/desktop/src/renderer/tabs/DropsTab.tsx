@@ -67,8 +67,6 @@ function stepBadgeStyle(active: boolean) {
 }
 const FLASH_WINDOW_MINUTES = 24 * 60;
 const TIGHT_BUFFER_MINUTES = 12 * 60;
-const COMPACT_BTN_STYLE = { padding: '4px 8px', fontSize: '11px' } as const;
-const ARROW_BTN_STYLE = { padding: '4px 7px', fontSize: '11px', lineHeight: 1 } as const;
 
 type QueueFilter = 'all' | 'active' | 'skipped';
 
@@ -451,8 +449,7 @@ export function DropsTab({
         <div className="kd-prio-arrows" role="group" aria-label="Priority order">
           <button
             type="button"
-            className="kd-btn"
-            style={ARROW_BTN_STYLE}
+            className="kd-btn kd-btn-sm kd-btn-icon"
             disabled={busy || priorityIdx === 0}
             title={inPriority ? 'Move up in priority' : 'Add to priority list'}
             aria-label={inPriority ? 'Move up in priority' : 'Add to priority list'}
@@ -462,8 +459,7 @@ export function DropsTab({
           </button>
           <button
             type="button"
-            className="kd-btn"
-            style={ARROW_BTN_STYLE}
+            className="kd-btn kd-btn-sm kd-btn-icon"
             disabled={busy || !inPriority}
             title={isLastPriority ? 'Remove from priority list' : 'Move down in priority'}
             aria-label={isLastPriority ? 'Remove from priority list' : 'Move down in priority'}
@@ -474,8 +470,7 @@ export function DropsTab({
         </div>
         <button
           type="button"
-          className={isPinned ? 'kd-btn kd-btn-primary' : 'kd-btn'}
-          style={COMPACT_BTN_STYLE}
+          className={isPinned ? 'kd-btn kd-btn-sm kd-btn-primary' : 'kd-btn kd-btn-sm'}
           disabled={busy || isExcluded || isGameExcluded || entry.campaign.status === 'upcoming'}
           onClick={() => togglePin(id)}
         >
@@ -483,8 +478,7 @@ export function DropsTab({
         </button>
         <button
           type="button"
-          className="kd-btn"
-          style={COMPACT_BTN_STYLE}
+          className="kd-btn kd-btn-sm"
           disabled={busy}
           onClick={() => toggleSkip(id)}
         >
@@ -492,8 +486,7 @@ export function DropsTab({
         </button>
         <button
           type="button"
-          className={isGameExcluded ? 'kd-btn kd-game-btn is-excluded' : 'kd-btn kd-game-btn'}
-          style={COMPACT_BTN_STYLE}
+          className={isGameExcluded ? 'kd-btn kd-btn-sm kd-game-btn is-excluded' : 'kd-btn kd-btn-sm kd-game-btn'}
           disabled={busy || !hasGame}
           title={
             isGameExcluded

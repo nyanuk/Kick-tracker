@@ -2,6 +2,15 @@
 
 All notable changes to Kick Tracker are documented here.
 
+## [0.4.11] - 2026-12-03
+
+### Improved
+- **Clean workspace + subfolder UI redesign (built with Claude Code):**
+  - Simplified top-level navigation to 4 clean workspaces (**Kick**, **Twitch**, **Badge Radar**, **Settings**) with clean counter chips and a de-cluttered top bar.
+  - Added dedicated folder bars inside **Kick** (`Overview`, `Drops`, `Rewards`, `Collectibles`, `Channels`, `Kick Settings`) and inside **Twitch** (`Overview`, `Drops`, `Channels`, `Twitch Settings`) so every platform's tools and settings live neatly inside its own workspace.
+  - Redesigned **Overview** into balanced side-by-side cards: Kick & Twitch status cards, **Streak & Cases**, and **Event Drops Radar** showing **Dropping Now**, **Ready to Claim** (with quick Claim button), **Dropping Soon**, and **Recently Dropped** (with rarity colors), followed by Profile & Level Progress.
+  - Unified spacing, card padding, typography, and button sizing (`34px` standard / `28px` compact) across all desktop tabs in `index.html`.
+
 ## [0.4.10] - 2026-12-03
 
 ### Fixed

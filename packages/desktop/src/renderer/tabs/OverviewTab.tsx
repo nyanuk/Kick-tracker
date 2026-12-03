@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  planDropSchedule,
   projectMultiLevelEta,
+  RARITY_META,
   type AppState,
   type UiPrefs,
   type WatchSession,
@@ -19,14 +21,13 @@ import {
   formatMsCountdown,
   formatSlackLabel,
   formatWatchSeconds,
-  isHttpUrl,
   kickChannelUrl,
   twitchChannelUrl,
   type DesktopActionOutcome,
 } from '../desktopView.js';
+import type { TwitchSection } from './TwitchTab.js';
 
-/** Compact button sizing shared by the Kick / Twitch command rows. */
-const ROW_BTN_STYLE = { padding: '5px 10px', fontSize: '12px' } as const;
+const TWITCH_PURPLE = '#A970FF';
 
 export interface OverviewTabProps {
   state: AppState;
@@ -37,8 +38,18 @@ export interface OverviewTabProps {
   onDispatch?: (action: DesktopRendererAction) => Promise<DesktopActionOutcome>;
   onOpenLiveFocus?: () => void;
   onNavigateTab?: (
-    tab: 'overview' | 'drops' | 'twitch' | 'rewards' | 'collectibles' | 'channels' | 'settings' | 'badges',
+    tab:
+      | 'overview'
+      | 'drops'
+      | 'twitch'
+      | 'rewards'
+      | 'collectibles'
+      | 'channels'
+      | 'settings'
+      | 'badges'
+      | 'kick-settings',
   ) => void;
+  onOpenTwitchSection?: (section: TwitchSection) => void;
 }
 
 export interface DailyWatchBucket {
@@ -137,6 +148,10 @@ function getConfidenceStyle(confidence: 'baseline' | 'calibrating' | 'calibrated
   }
 }
 
+function percentOf(progress: number, max: number): number {
+  return max > 0 ? Math.min(100, Math.max(0, Math.round((progress / max) * 100))) : 0;
+}
+
 export function OverviewTab({
   state,
   nowMs,
@@ -146,6 +161,7 @@ export function OverviewTab({
   onDispatch,
   onOpenLiveFocus,
   onNavigateTab,
+  onOpenTwitchSection,
 }: OverviewTabProps) {
   const metrics = deriveDashboardMetrics(state, nowMs);
   const rewardCalcs = deriveWatchTimeRewardCalculations(state, status, nowMs);
@@ -177,6 +193,19 @@ export function OverviewTab({
     }
   }, [currentLevel]);
 
+  const twitchState = state.twitch;
+  const twitchStatus = status?.twitch;
+  const twitchCampaigns = twitchStatus?.dropsCampaigns ?? twitchState?.dropsCampaigns;
+  const twitchConfig = twitchState?.config;
+  const twitchLive = twitchStatus?.liveChannels;
+  const twitchPlan = useMemo(
+    () =>
+      twitchCampaigns && twitchConfig
+        ? planDropSchedule(twitchCampaigns, twitchConfig, nowMs, twitchLive)
+        : null,
+    [twitchCampaigns, twitchConfig, nowMs, twitchLive],
+  );
+
   const parsedTargetLevel = Number(targetLevelInput);
   const projection = projectMultiLevelEta(
     state.profileProgress,
@@ -207,509 +236,573 @@ export function OverviewTab({
     void onUpdateUiPrefs({ dailyWatchGoalHours: clamped });
   };
 
+  const runSync = (withSuccessMessage: boolean): void => {
+    if (!onSyncAccountNow) return;
+    setSyncBusy(true);
+    setSyncError(null);
+    if (withSuccessMessage) setSyncSuccess(null);
+    void onSyncAccountNow()
+      .then((res) => {
+        if (!res.ok) {
+          setSyncError(res.error);
+        } else if (withSuccessMessage) {
+          setSyncSuccess('Account data and historical rewards backtracked and synced successfully.');
+        }
+      })
+      .finally(() => setSyncBusy(false));
+  };
+
+  // ---------- Platform status ----------
   const kickActive = state.keeperConfig.enabled;
-  const twitchState = state.twitch;
   const twitchActive = Boolean(twitchState?.config.enabled);
-  const twitchStatus = status?.twitch;
-  const badgeRadar = status?.badgeRadar;
-  const recentFreeBadges = (badgeRadar?.badges ?? [])
-    .filter((b) => b.isActive && b.costKind === 'free')
+  const twitchSignedIn = Boolean(twitchStatus?.hasSavedSessionCookie);
+
+  // ---------- Drops: now / ready / soon / recently dropped ----------
+  const kickPlan = rewardCalcs.dropPlan;
+  const kickNow = kickPlan.activeTarget
+    ? kickPlan.entries.find((e) => e.campaign.id === kickPlan.activeTarget!.id) ?? null
+    : null;
+  const twitchNow =
+    twitchPlan?.activeTarget
+      ? twitchPlan.entries.find((e) => e.campaign.id === twitchPlan.activeTarget!.id) ?? null
+      : null;
+
+  const kickReadyDrops = (status?.dropsCampaigns ?? []).reduce(
+    (sum, c) => sum + c.rewards.filter((r) => !r.claimed && r.readyToClaim).length,
+    0,
+  );
+  const claimableChallenges = (status?.kickChallenges ?? []).filter((c) => c.status === 'claimable');
+  const boxedCount = status?.boxedRewardIds?.length ?? 0;
+  const kickReadyCount =
+    kickReadyDrops +
+    claimableChallenges.length +
+    boxedCount +
+    (rewardCalcs.watchCase.ready && !rewardCalcs.watchCase.claimed ? 1 : 0);
+  const twitchReadyCount = (twitchPlan?.entries ?? []).reduce(
+    (sum, e) =>
+      sum +
+      e.campaign.rewards.filter(
+        (r) =>
+          !r.claimed &&
+          (r.readyToClaim ||
+            Math.max(e.campaign.progressMinutes, r.progressMinutes) >= r.requiredMinutes),
+      ).length,
+    0,
+  );
+
+  const soonItems = [
+    ...kickPlan.entries
+      .filter((e) => e.state === 'upcoming')
+      .map((e) => ({ platform: 'kick' as const, entry: e })),
+    ...(twitchPlan?.entries ?? [])
+      .filter((e) => e.state === 'upcoming')
+      .map((e) => ({ platform: 'twitch' as const, entry: e })),
+  ]
+    .sort((a, b) => (a.entry.startsInMinutes ?? Infinity) - (b.entry.startsInMinutes ?? Infinity))
     .slice(0, 3);
+
+  const recentDrops = state.rewardUnpacks
+    .slice()
+    .sort((a, b) => Date.parse(b.openedAt) - Date.parse(a.openedAt))
+    .slice(0, 4);
+
+  const claimAll = (): void => {
+    if (!onDispatch) return;
+    if (kickReadyCount > 0 || twitchReadyCount === 0) void onDispatch({ type: 'CLAIM_READY_NOW' });
+    if (twitchReadyCount > 0) void onDispatch({ type: 'TWITCH_CLAIM_READY_NOW' });
+  };
+
+  const renderNowLine = (
+    platform: 'kick' | 'twitch',
+    entry: NonNullable<typeof kickNow>,
+  ) => {
+    const camp = entry.campaign;
+    const percent = percentOf(camp.progressMinutes, camp.maxRequiredMinutes);
+    return (
+      <div key={`${platform}-${camp.id}`} style={{ marginTop: '6px' }}>
+        <div className="kd-drop-line">
+          <span>
+            <span className={`kd-badge kd-mono ${platform === 'kick' ? 'kd-pill-live' : 'kd-pill-muted'}`} style={platform === 'twitch' ? { color: TWITCH_PURPLE } : undefined}>
+              {platform === 'kick' ? 'Kick' : 'Twitch'}
+            </span>{' '}
+            <strong>{camp.name}</strong>
+          </span>
+          <span className="kd-meta-sm kd-mono">
+            {entry.windowRemainingMinutes !== null
+              ? `${formatMinutesCompact(entry.neededWatchMinutes)} left • ends in ${formatMinutesCompact(entry.windowRemainingMinutes)}`
+              : `${formatMinutesCompact(entry.neededWatchMinutes)} left`}
+          </span>
+        </div>
+        <div className="kd-bar-track" style={{ marginTop: '6px', height: '6px' }}>
+          <div
+            className="kd-bar-fill"
+            style={{ width: `${percent}%`, background: platform === 'kick' ? KICK_THEME.accent : TWITCH_PURPLE }}
+          />
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="kd-stack">
-      <section className="kd-card" style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}>
-        <div className="kd-stack" style={{ gap: '10px' }}>
-          {/* Row 1: Kick */}
-          <div
-            className={`kd-subcard kd-queue-card kd-platform-row${kickActive ? ' is-active' : ''}`}
-          >
-            <div className="kd-row kd-platform-row-inner">
-              <div className="kd-row kd-platform-row-info">
-                <span
-                  className={kickActive ? 'kd-live-dot' : 'kd-live-dot kd-live-dot-idle'}
-                  style={{
-                    width: '9px',
-                    height: '9px',
-                    borderRadius: '999px',
-                    background: kickActive ? KICK_THEME.accent : KICK_THEME.mutedText,
-                    display: 'inline-block',
-                  }}
-                />
-                <strong
-                  className="kd-platform-row-name"
-                  style={{ color: kickActive ? KICK_THEME.accent : KICK_THEME.colors.text }}
-                >
-                  KICK
-                </strong>
-                {state.keeperRuntime.activeChannelSlug ? (
-                  <a
-                    className="kd-badge kd-mono kd-badge-link"
-                    href={kickChannelUrl(state.keeperRuntime.activeChannelSlug)}
-                    target="_blank"
-                    rel={EXTERNAL_LINK_REL}
-                    title={`Open #${state.keeperRuntime.activeChannelSlug} on Kick`}
-                  >
-                    {`#${state.keeperRuntime.activeChannelSlug}`}
-                  </a>
-                ) : (
-                  <span className="kd-badge kd-mono">{kickActive ? 'Searching…' : 'Stopped'}</span>
-                )}
-                <span className="kd-muted kd-mono kd-platform-row-meta">
-                  {state.profileProgress
-                    ? `Lvl ${metrics.eta.currentLevel} (${Math.round(pct)}%)`
-                    : 'Not synced'}
-                  {status?.activeSession ? ` • +${status.activeSession.watchMinutesGained}m session` : ''}
-                </span>
-              </div>
-              <div className="kd-row kd-platform-row-actions">
-                {onDispatch && (
-                  <button
-                    type="button"
-                    className={kickActive ? 'kd-btn kd-btn-danger' : 'kd-btn kd-btn-primary'}
-                    style={ROW_BTN_STYLE}
-                    onClick={() => void onDispatch({ type: kickActive ? 'KEEPER_STOP' : 'KEEPER_START' })}
-                  >
-                    {kickActive ? 'Stop Kick' : 'Start Kick'}
-                  </button>
-                )}
-                {kickActive && onOpenLiveFocus && (
-                  <button type="button" className="kd-btn" style={ROW_BTN_STYLE} onClick={onOpenLiveFocus}>
-                    Live Focus
-                  </button>
-                )}
-                {onNavigateTab && (
-                  <>
-                    <button
-                      type="button"
-                      className="kd-btn"
-                      style={ROW_BTN_STYLE}
-                      title="Drops (Alt+2)"
-                      onClick={() => onNavigateTab('drops')}
-                    >
-                      Drops
-                    </button>
-                    <button
-                      type="button"
-                      className="kd-btn"
-                      style={ROW_BTN_STYLE}
-                      title="Settings (Alt+7)"
-                      onClick={() => onNavigateTab('settings')}
-                    >
-                      Settings
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
+      {/* ---------- Row 1: platform status ---------- */}
+      <div className="kd-grid-2">
+        <section className={`kd-card kd-platform-card${kickActive ? ' is-active' : ''}`} aria-label="Kick status">
+          <div className="kd-card-head" style={{ marginBottom: 0 }}>
+            <span className="kd-platform-name" style={{ color: kickActive ? KICK_THEME.accent : undefined }}>
+              <span className={kickActive ? 'kd-status-dot is-kick' : 'kd-status-dot'} />
+              KICK
+            </span>
+            <span className={`kd-badge kd-mono ${kickActive ? 'kd-pill-live' : 'kd-pill-muted'}`}>
+              {kickActive ? 'Running' : 'Stopped'}
+            </span>
           </div>
 
-          {/* Row 2: Twitch */}
-          <div
-            className={`kd-subcard kd-queue-card kd-queue-card-twitch kd-platform-row${twitchActive ? ' is-active' : ''}`}
-          >
-            <div className="kd-row kd-platform-row-inner">
-              <div className="kd-row kd-platform-row-info">
-                <span
-                  className={twitchActive ? 'kd-live-dot' : 'kd-live-dot kd-live-dot-idle'}
-                  style={{
-                    width: '9px',
-                    height: '9px',
-                    borderRadius: '999px',
-                    background: twitchActive ? '#A970FF' : KICK_THEME.mutedText,
-                    display: 'inline-block',
-                  }}
-                />
-                <strong
-                  className="kd-platform-row-name"
-                  style={{ color: twitchActive ? '#C084FC' : KICK_THEME.colors.text }}
+          <dl className="kd-kv">
+            <dt>Channel</dt>
+            <dd className="kd-mono">
+              {state.keeperRuntime.activeChannelSlug ? (
+                <a
+                  className="kd-channel-link"
+                  href={kickChannelUrl(state.keeperRuntime.activeChannelSlug)}
+                  target="_blank"
+                  rel={EXTERNAL_LINK_REL}
+                  title={`Open #${state.keeperRuntime.activeChannelSlug} on Kick`}
                 >
-                  TWITCH
-                </strong>
-                {twitchState?.runtime.activeChannelSlug ? (
-                  <a
-                    className="kd-badge kd-mono kd-badge-link kd-badge-link-twitch"
-                    href={twitchChannelUrl(twitchState.runtime.activeChannelSlug)}
-                    target="_blank"
-                    rel={EXTERNAL_LINK_REL}
-                    title={`Open #${twitchState.runtime.activeChannelSlug} on Twitch`}
-                  >
-                    {`#${twitchState.runtime.activeChannelSlug}`}
-                  </a>
-                ) : (
-                  <span className="kd-badge kd-mono">{twitchActive ? 'Searching…' : 'Stopped'}</span>
-                )}
-                <span className="kd-muted kd-mono kd-platform-row-meta">
-                  {twitchState?.runtime.username ? `@${twitchState.runtime.username}` : twitchStatus?.hasSavedSessionCookie ? 'Signed in' : 'Not signed in'}
-                  {twitchStatus?.activeSession
-                    ? ` • +${twitchStatus.activeSession.watchMinutesGained}m • +${twitchStatus.activeSession.channelPointsGained ?? 0} pts`
-                    : ''}
-                </span>
-              </div>
-              <div className="kd-row kd-platform-row-actions">
-                {onDispatch && (
-                  <button
-                    type="button"
-                    className={twitchActive ? 'kd-btn kd-btn-danger' : 'kd-btn kd-btn-twitch-primary'}
-                    style={ROW_BTN_STYLE}
-                    onClick={() => void onDispatch({ type: twitchActive ? 'TWITCH_STOP' : 'TWITCH_START' })}
-                  >
-                    {twitchActive ? 'Stop Twitch' : 'Start Twitch'}
-                  </button>
-                )}
-                {twitchActive && onOpenLiveFocus && (
-                  <button type="button" className="kd-btn" style={ROW_BTN_STYLE} onClick={onOpenLiveFocus}>
-                    Live Focus
-                  </button>
-                )}
-                {onNavigateTab && (
-                  <>
-                    <button
-                      type="button"
-                      className="kd-btn kd-btn-twitch"
-                      style={ROW_BTN_STYLE}
-                      title="Twitch (Alt+3)"
-                      onClick={() => onNavigateTab('twitch')}
-                    >
-                      Twitch Page
-                    </button>
-                    <button
-                      type="button"
-                      className="kd-btn"
-                      style={ROW_BTN_STYLE}
-                      title="Settings (Alt+7)"
-                      onClick={() => onNavigateTab('settings')}
-                    >
-                      Settings
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Recent Badge News strip */}
-          <div className="kd-row" style={{ flexWrap: 'wrap', gap: '8px', paddingTop: '2px' }}>
-            <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-start', minWidth: 0 }}>
-              <span className="kd-muted kd-label">Recent Free Badges:</span>
-              {recentFreeBadges.length > 0 ? (
-                recentFreeBadges.map((b) =>
-                  isHttpUrl(b.sourceUrl) ? (
-                    <a
-                      key={b.id}
-                      className="kd-badge kd-mono kd-badge-link"
-                      style={{ fontSize: '11px' }}
-                      href={b.sourceUrl}
-                      target="_blank"
-                      rel={EXTERNAL_LINK_REL}
-                      title={`Open ${b.title} source`}
-                    >
-                      {b.isNew ? 'NEW • ' : ''}{b.title}
-                    </a>
-                  ) : (
-                    <span key={b.id} className="kd-badge kd-mono" style={{ fontSize: '11px' }}>
-                      {b.isNew ? 'NEW • ' : ''}{b.title}
-                    </span>
-                  ),
-                )
+                  {`#${state.keeperRuntime.activeChannelSlug}`}
+                </a>
+              ) : kickActive ? (
+                'Searching…'
               ) : (
-                <span className="kd-muted" style={{ fontSize: '12px' }}>
-                  Open Badge Radar to scan StreamDatabase &amp; BadgeBase
-                </span>
+                '—'
               )}
-            </div>
+            </dd>
+            <dt>Level</dt>
+            <dd className="kd-mono">
+              {state.profileProgress
+                ? `Lvl ${metrics.eta.currentLevel} (${Math.round(pct)}%)`
+                : 'Not synced'}
+            </dd>
+            <dt>Session</dt>
+            <dd className="kd-mono">
+              {status?.activeSession ? `+${status.activeSession.watchMinutesGained}m watched` : '—'}
+            </dd>
+          </dl>
+
+          <div className="kd-card-foot">
+            {onDispatch && (
+              <button
+                type="button"
+                className={kickActive ? 'kd-btn kd-btn-danger' : 'kd-btn kd-btn-primary'}
+                onClick={() => void onDispatch({ type: kickActive ? 'KEEPER_STOP' : 'KEEPER_START' })}
+              >
+                {kickActive ? 'Stop Kick' : 'Start Kick'}
+              </button>
+            )}
+            {kickActive && onOpenLiveFocus && (
+              <button type="button" className="kd-btn" onClick={onOpenLiveFocus}>
+                Live Focus
+              </button>
+            )}
             {onNavigateTab && (
               <button
                 type="button"
                 className="kd-btn"
-                style={{ padding: '4px 10px', fontSize: '11px' }}
-                title="Badge Radar (Alt+8)"
-                onClick={() => onNavigateTab('badges')}
+                title="Kick Settings"
+                onClick={() => onNavigateTab('kick-settings')}
               >
-                Recent News / Badges →
+                Kick Settings
               </button>
             )}
-          </div>
-        </div>
-      </section>
-
-      <div className="kd-grid-2">
-        <section
-          className="kd-card"
-          style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
-        >
-          <div className="kd-row" style={{ marginBottom: '10px' }}>
-            <div>
-              <div className="kd-muted" style={{ fontSize: '12px' }}>
-                Profile Progress
-              </div>
-              <div className="kd-row" style={{ justifyContent: 'flex-start', gap: '8px' }}>
-                <strong style={{ fontSize: '18px' }}>
-                  {state.profileProgress?.username || 'Sync Kick profile'}
-                </strong>
-                <span className="kd-badge kd-mono" style={confidenceStyle}>
-                  {Math.round(metrics.calibration.effectiveXpPerHour)} XP/hr •{' '}
-                  {metrics.calibration.confidence}
-                </span>
-              </div>
-            </div>
-            <div style={{ textAlign: 'right' }}>
-              <div
-                className="kd-mono"
-                style={{ fontSize: '22px', fontWeight: 800, color: KICK_THEME.accent }}
-              >
-                {state.profileProgress ? `Lvl ${metrics.eta.currentLevel}` : 'Lvl --'}
-              </div>
-              <div className="kd-muted kd-mono" style={{ fontSize: '12px' }}>
-                {state.profileProgress ? `Target Lvl ${metrics.eta.targetLevel}` : 'No profile yet'}
-              </div>
-              {onSyncAccountNow && (
-                <button
-                  type="button"
-                  className="kd-btn"
-                  style={{ marginTop: '6px', fontSize: '11px', padding: '4px 9px' }}
-                  disabled={syncBusy}
-                  onClick={() => {
-                    setSyncBusy(true);
-                    setSyncError(null);
-                    void onSyncAccountNow()
-                      .then((res) => {
-                        if (!res.ok) setSyncError(res.error);
-                      })
-                      .finally(() => setSyncBusy(false));
-                  }}
-                >
-                  {syncBusy ? 'Syncing...' : 'Sync Account & Inventory'}
-                </button>
-              )}
-            </div>
-          </div>
-
-          {syncError && (
-            <div className="kd-alert" style={{ marginBottom: '8px' }}>
-              {syncError}
-            </div>
-          )}
-
-          {status?.accountSync && (
-            <div className="kd-muted kd-mono" style={{ fontSize: '11px', marginBottom: '8px' }}>
-              Synced {formatDateTimeCompact(status.accountSync.syncedAt)} •{' '}
-              {status.accountSync.followedChannelsCount} followed •{' '}
-              {status.accountSync.collectiblesOwnedCount + status.accountSync.rewardsInventoryCount}{' '}
-              inventory items
-            </div>
-          )}
-
-          <div className="kd-bar-track" style={{ height: '10px', marginBottom: '8px' }}>
-            <div
-              className="kd-bar-fill"
-              style={{ width: `${pct}%`, background: KICK_THEME.accent }}
-            />
-          </div>
-
-          <div className="kd-row kd-mono" style={{ fontSize: '13px', marginBottom: '12px' }}>
-            <span>
-              {metrics.eta.percentComplete !== null
-                ? `${Math.round(metrics.eta.percentComplete)}% complete`
-                : 'Progress unavailable'}
-            </span>
-            <span className="kd-muted">
-              {metrics.eta.xpRemaining !== null
-                ? `${Math.round(metrics.eta.xpRemaining).toLocaleString()} XP remaining`
-                : metrics.eta.mode === 'percent_estimate'
-                  ? 'Percent-curve estimate'
-                  : 'Start player or open Kick window to sync'}
-            </span>
-          </div>
-
-          <div className="kd-grid-tiles">
-            <div className="kd-subcard">
-              <div className="kd-muted kd-label">Next Level ETA</div>
-              <div className="kd-mono kd-kpi-sm">{etaHoursText}</div>
-            </div>
-            <div className="kd-subcard">
-              <div className="kd-muted kd-label">Continuous Clock</div>
-              <div className="kd-mono kd-kpi-sm">
-                {formatClockTime(metrics.eta.continuousCompletionIso)}
-              </div>
-              <div className="kd-muted kd-mono" style={{ fontSize: '11px' }}>
-                {formatDateTimeCompact(metrics.eta.continuousCompletionIso)}
-              </div>
-            </div>
-            <div className="kd-subcard">
-              <div className="kd-muted kd-label">Paced ({dailyGoalDraft}h/day)</div>
-              <div className="kd-mono kd-kpi-sm">
-                {formatClockTime(metrics.eta.pacedCompletionIso)}
-              </div>
-              <div className="kd-muted kd-mono" style={{ fontSize: '11px' }}>
-                {formatDateTimeCompact(metrics.eta.pacedCompletionIso)}
-              </div>
-            </div>
           </div>
         </section>
 
         <section
-          className="kd-card"
-          style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+          className={`kd-card kd-platform-card kd-platform-card-twitch${twitchActive ? ' is-active' : ''}`}
+          aria-label="Twitch status"
         >
-          <div className="kd-row" style={{ marginBottom: '10px' }}>
-            <div>
-              <div className="kd-muted" style={{ fontSize: '12px' }}>
-                Daily Streak &amp; Watch Case
-              </div>
-              <strong style={{ fontSize: '18px' }} className="kd-mono">
-                Streak x{state.streakState.currentStreakDays}
-              </strong>
-            </div>
-            <span className="kd-badge kd-mono">
-              {state.streakState.freezeCount} freeze
-              {state.streakState.freezeCount === 1 ? '' : 's'}
+          <div className="kd-card-head" style={{ marginBottom: 0 }}>
+            <span className="kd-platform-name" style={{ color: twitchActive ? '#C084FC' : undefined }}>
+              <span className={twitchActive ? 'kd-status-dot is-twitch' : 'kd-status-dot'} />
+              TWITCH
+            </span>
+            <span
+              className="kd-badge kd-mono kd-pill-muted"
+              style={twitchActive ? { color: '#C084FC', borderColor: 'rgba(145, 70, 255, 0.45)' } : undefined}
+            >
+              {twitchActive ? 'Running' : 'Stopped'}
             </span>
           </div>
 
-          <div className="kd-subcard" style={{ marginBottom: '10px' }}>
-            <div className="kd-row">
-              <span className="kd-muted">Daily Cycle</span>
+          <dl className="kd-kv">
+            <dt>Channel</dt>
+            <dd className="kd-mono">
+              {twitchState?.runtime.activeChannelSlug ? (
+                <a
+                  className="kd-channel-link kd-channel-link-twitch"
+                  href={twitchChannelUrl(twitchState.runtime.activeChannelSlug)}
+                  target="_blank"
+                  rel={EXTERNAL_LINK_REL}
+                  title={`Open #${twitchState.runtime.activeChannelSlug} on Twitch`}
+                >
+                  {`#${twitchState.runtime.activeChannelSlug}`}
+                </a>
+              ) : twitchActive ? (
+                'Searching…'
+              ) : (
+                '—'
+              )}
+            </dd>
+            <dt>Account</dt>
+            <dd className="kd-mono">
+              {twitchState?.runtime.username
+                ? `@${twitchState.runtime.username}`
+                : twitchSignedIn
+                  ? 'Signed in'
+                  : 'Not signed in'}
+            </dd>
+            <dt>Session</dt>
+            <dd className="kd-mono">
+              {twitchStatus?.activeSession
+                ? `+${twitchStatus.activeSession.watchMinutesGained}m • +${twitchStatus.activeSession.channelPointsGained ?? 0} pts`
+                : `${twitchState?.runtime.channelPointsClaimedCount ?? 0} chests claimed`}
+            </dd>
+          </dl>
+
+          <div className="kd-card-foot">
+            {onDispatch && (
+              <button
+                type="button"
+                className={twitchActive ? 'kd-btn kd-btn-danger' : 'kd-btn kd-btn-twitch-primary'}
+                onClick={() => void onDispatch({ type: twitchActive ? 'TWITCH_STOP' : 'TWITCH_START' })}
+              >
+                {twitchActive ? 'Stop Twitch' : 'Start Twitch'}
+              </button>
+            )}
+            {twitchActive && onOpenLiveFocus && (
+              <button type="button" className="kd-btn" onClick={onOpenLiveFocus}>
+                Live Focus
+              </button>
+            )}
+            {(onOpenTwitchSection || onNavigateTab) && (
+              <button
+                type="button"
+                className="kd-btn kd-btn-twitch"
+                title="Twitch Settings"
+                onClick={() =>
+                  onOpenTwitchSection ? onOpenTwitchSection('settings') : onNavigateTab?.('twitch')
+                }
+              >
+                Twitch Settings
+              </button>
+            )}
+          </div>
+        </section>
+      </div>
+
+      {/* ---------- Row 2: streak & cases + drops radar ---------- */}
+      <div className="kd-grid-2">
+        <section className="kd-card kd-card-fill" aria-label="Daily streak and cases">
+          <div className="kd-card-head">
+            <div>
+              <div className="kd-eyebrow">Daily Streak &amp; Cases</div>
+              <div className="kd-value-lg kd-mono" style={{ color: KICK_THEME.accent }}>
+                {`Streak x${state.streakState.currentStreakDays}`}
+              </div>
+            </div>
+            <span className="kd-badge kd-mono">
+              {`${state.streakState.freezeCount} freeze${state.streakState.freezeCount === 1 ? '' : 's'}`}
+            </span>
+          </div>
+
+          <div className="kd-stack" style={{ gap: '10px' }}>
+            <div className="kd-subcard kd-row">
+              <span className="kd-muted">Daily Reward</span>
               <span
                 className="kd-mono"
                 style={{
                   color: metrics.streak.streakWarningActive
                     ? KICK_THEME.colors.warning
-                    : KICK_THEME.colors.text,
+                    : metrics.streak.dailyClaimedInCurrentCycle
+                      ? KICK_THEME.accent
+                      : KICK_THEME.colors.text,
                   fontWeight: 600,
                 }}
               >
-                {metrics.streak.dailyClaimedInCurrentCycle ? 'Claimed • ' : 'Unclaimed • '}
-                resets in {formatMsCountdown(metrics.streak.msUntilReset)}
+                {`${metrics.streak.dailyClaimedInCurrentCycle ? 'Claimed' : 'Unclaimed'} • resets in ${formatMsCountdown(metrics.streak.msUntilReset)}`}
               </span>
+            </div>
+
+            <div className="kd-subcard">
+              <div className="kd-row" style={{ marginBottom: '8px' }}>
+                <span>{state.streakState.watchCaseName || '3-Hour Watch Case'}</span>
+                <span className="kd-mono" style={{ fontWeight: 700, color: KICK_THEME.accent }}>
+                  {metrics.caseProgressLabel}
+                </span>
+              </div>
+              <div className="kd-bar-track">
+                <div
+                  className="kd-bar-fill"
+                  style={{ width: `${metrics.casePercent}%`, background: KICK_THEME.accent }}
+                />
+              </div>
+              <div className="kd-row kd-meta-sm kd-mono" style={{ marginTop: '8px' }}>
+                <span>
+                  {rewardCalcs.watchCase.claimed
+                    ? 'Claimed this cycle'
+                    : rewardCalcs.watchCase.ready
+                      ? 'Ready to open!'
+                      : `${formatMinutesCompact(rewardCalcs.watchCase.remainingMinutes)} left • Ready ${formatClockTime(rewardCalcs.watchCase.etaFinishIso)}`}
+                </span>
+                <span
+                  style={{
+                    color: rewardCalcs.watchCase.achievableBeforeReset
+                      ? KICK_THEME.accent
+                      : KICK_THEME.colors.danger,
+                  }}
+                >
+                  {rewardCalcs.watchCase.claimed || rewardCalcs.watchCase.ready
+                    ? `Cycle ${metrics.streak.cycleKey}`
+                    : formatSlackLabel(rewardCalcs.watchCase.slackMinutes)}
+                </span>
+              </div>
+            </div>
+
+            <div className="kd-subcard">
+              <div className="kd-row" style={{ marginBottom: '6px', flexWrap: 'wrap' }}>
+                <span className="kd-muted kd-label">Badges &amp; Emotes Watch-Time</span>
+                <span className="kd-mono kd-meta-sm" style={{ color: KICK_THEME.accent }}>
+                  {`${rewardCalcs.badgeEmoteCounts.activeDropBadgesRemaining} badges • ${rewardCalcs.badgeEmoteCounts.activeDropEmotesRemaining} emotes active`}
+                </span>
+              </div>
+              <div className="kd-row kd-mono kd-meta-sm" style={{ flexWrap: 'wrap' }}>
+                <span>
+                  {`Daily: ${rewardCalcs.badgeEmoteCounts.dailyBadgesOwned}/${rewardCalcs.badgeEmoteCounts.dailyBadgesTotal} badges • ${rewardCalcs.badgeEmoteCounts.dailyEmotesOwned}/${rewardCalcs.badgeEmoteCounts.dailyEmotesTotal} emotes`}
+                </span>
+                <span style={{ color: KICK_THEME.colors.text }}>
+                  {`Drops Needed: ${formatMinutesCompact(rewardCalcs.dropPlan.totals.totalWatchMinutesNeeded)}`}
+                </span>
+              </div>
             </div>
           </div>
+        </section>
 
-          <div className="kd-subcard">
-            <div className="kd-row" style={{ marginBottom: '6px' }}>
-              <span>{state.streakState.watchCaseName || '3h Watch Case'}</span>
-              <span className="kd-mono" style={{ fontWeight: 700, color: KICK_THEME.accent }}>
-                {metrics.caseProgressLabel}
-              </span>
+        <section className="kd-card kd-card-fill" aria-label="Drops radar">
+          <div className="kd-card-head">
+            <div>
+              <h2 className="kd-section-title">Event Drops Radar</h2>
+              <p className="kd-muted kd-subtext">What&apos;s dropping now, ready, soon, and recently dropped.</p>
             </div>
-            <div className="kd-bar-track" style={{ height: '8px' }}>
-              <div
-                className="kd-bar-fill"
-                style={{ width: `${metrics.casePercent}%`, background: KICK_THEME.accent }}
-              />
-            </div>
-            <div className="kd-row kd-muted kd-mono" style={{ fontSize: '11px', marginTop: '6px' }}>
-              <span>
-                {rewardCalcs.watchCase.claimed
-                  ? 'Claimed this cycle'
-                  : rewardCalcs.watchCase.ready
-                    ? 'Ready to open!'
-                    : `${formatMinutesCompact(rewardCalcs.watchCase.remainingMinutes)} left • Ready ${formatClockTime(rewardCalcs.watchCase.etaFinishIso)}`}
+            {kickNow || twitchNow ? (
+              <span className="kd-badge kd-pill-live kd-mono">
+                {kickNow?.state === 'waiting_live' ? 'Waiting for Live' : 'Farming Now'}
               </span>
-              <span
-                style={{
-                  color: rewardCalcs.watchCase.achievableBeforeReset
-                    ? KICK_THEME.accent
-                    : KICK_THEME.colors.danger,
-                }}
-              >
-                {rewardCalcs.watchCase.claimed || rewardCalcs.watchCase.ready
-                  ? `Cycle ${metrics.streak.cycleKey}`
-                  : formatSlackLabel(rewardCalcs.watchCase.slackMinutes)}
+            ) : kickPlan.nextUpcoming ? (
+              <span className="kd-badge kd-pill-upcoming kd-mono">
+                {`Next in ${formatMinutesCompact(kickPlan.nextUpcoming.startsInMinutes)}`}
               </span>
-            </div>
+            ) : (
+              <span className="kd-badge kd-pill-muted kd-mono">No Active Drops</span>
+            )}
           </div>
 
-          <div className="kd-subcard" style={{ marginTop: '10px' }}>
-            <div className="kd-row" style={{ marginBottom: '4px', flexWrap: 'wrap', gap: '6px' }}>
-              <span className="kd-muted kd-label">Badges &amp; Emotes Watch-Time</span>
-              <span className="kd-mono" style={{ fontSize: '11px', color: KICK_THEME.accent }}>
-                {rewardCalcs.badgeEmoteCounts.activeDropBadgesRemaining} badges •{' '}
-                {rewardCalcs.badgeEmoteCounts.activeDropEmotesRemaining} emotes active
-              </span>
+          <div className="kd-drop-block">
+            <div className="kd-drop-block-head">
+              <span className="kd-eyebrow">Dropping Now</span>
             </div>
-            <div className="kd-row kd-mono" style={{ fontSize: '11px', flexWrap: 'wrap', gap: '8px' }}>
-              <span className="kd-muted">
-                Daily: {rewardCalcs.badgeEmoteCounts.dailyBadgesOwned}/
-                {rewardCalcs.badgeEmoteCounts.dailyBadgesTotal} badges •{' '}
-                {rewardCalcs.badgeEmoteCounts.dailyEmotesOwned}/
-                {rewardCalcs.badgeEmoteCounts.dailyEmotesTotal} emotes
-              </span>
-              <span>
-                Drops Needed:{' '}
-                <strong>
-                  {formatMinutesCompact(rewardCalcs.dropPlan.totals.totalWatchMinutesNeeded)}
-                </strong>
-              </span>
+            {kickNow || twitchNow ? (
+              <>
+                {kickNow && renderNowLine('kick', kickNow)}
+                {twitchNow && renderNowLine('twitch', twitchNow)}
+              </>
+            ) : (
+              <div className="kd-meta">
+                Scan Drops or enable Autonomous Drop Farming to schedule badge/emote drops.
+              </div>
+            )}
+          </div>
+
+          <div className="kd-drop-block">
+            <div className="kd-drop-block-head">
+              <span className="kd-eyebrow">Ready to Claim</span>
+              {onDispatch && kickReadyCount + twitchReadyCount > 0 && (
+                <button type="button" className="kd-btn kd-btn-sm kd-btn-primary" onClick={claimAll}>
+                  {`Claim ${kickReadyCount + twitchReadyCount}`}
+                </button>
+              )}
             </div>
+            {kickReadyCount + twitchReadyCount === 0 ? (
+              <div className="kd-meta">Nothing waiting right now.</div>
+            ) : (
+              <div className="kd-meta kd-mono">
+                {[
+                  claimableChallenges.length > 0 ? `${claimableChallenges.length} daily/case` : null,
+                  boxedCount > 0 ? `${boxedCount} boxed` : null,
+                  kickReadyDrops > 0 ? `${kickReadyDrops} Kick drops` : null,
+                  rewardCalcs.watchCase.ready && !rewardCalcs.watchCase.claimed ? 'watch case' : null,
+                  twitchReadyCount > 0 ? `${twitchReadyCount} Twitch drops` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' • ')}
+              </div>
+            )}
+          </div>
+
+          <div className="kd-drop-block">
+            <div className="kd-drop-block-head">
+              <span className="kd-eyebrow">Dropping Soon</span>
+            </div>
+            {soonItems.length === 0 ? (
+              <div className="kd-meta">No upcoming campaigns announced.</div>
+            ) : (
+              soonItems.map(({ platform, entry }) => (
+                <div key={`${platform}-${entry.campaign.id}`} className="kd-drop-line">
+                  <span>
+                    <span className="kd-meta-sm">{platform === 'kick' ? 'Kick · ' : 'Twitch · '}</span>
+                    {entry.campaign.name}
+                  </span>
+                  <span className="kd-badge kd-mono kd-pill-upcoming">
+                    {entry.startsInMinutes !== null
+                      ? `Starts in ${formatMinutesCompact(entry.startsInMinutes)}`
+                      : 'Upcoming'}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="kd-drop-block">
+            <div className="kd-drop-block-head">
+              <span className="kd-eyebrow">Recently Dropped</span>
+            </div>
+            {recentDrops.length === 0 ? (
+              <div className="kd-meta">No rewards tracked yet.</div>
+            ) : (
+              recentDrops.map((r) => (
+                <div key={r.id} className="kd-drop-line">
+                  <span>
+                    <span
+                      className="kd-rarity-dot"
+                      style={{ background: KICK_THEME.rarityColors[r.rarity] }}
+                      aria-hidden="true"
+                    />
+                    {r.itemName}
+                  </span>
+                  <span className="kd-meta-sm kd-mono" style={{ color: KICK_THEME.rarityColors[r.rarity] }}>
+                    {RARITY_META[r.rarity].label}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="kd-card-foot">
+            <button
+              type="button"
+              className="kd-btn kd-btn-primary"
+              onClick={() => onNavigateTab?.('drops')}
+            >
+              Open Drops Planner &rarr;
+            </button>
+            {onNavigateTab && (
+              <button type="button" className="kd-btn" onClick={() => onNavigateTab('rewards')}>
+                Rewards
+              </button>
+            )}
+            {onOpenTwitchSection && (
+              <button type="button" className="kd-btn kd-btn-twitch" onClick={() => onOpenTwitchSection('drops')}>
+                Twitch Drops
+              </button>
+            )}
           </div>
         </section>
       </div>
 
-      <section
-        className="kd-card"
-        style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
-      >
-        {(() => {
-          const activeDropEntry = rewardCalcs.dropPlan.activeTarget
-            ? rewardCalcs.dropPlan.entries.find(
-                (e) => e.campaign.id === rewardCalcs.dropPlan.activeTarget!.id,
-              ) ?? null
-            : null;
-          const nextUpcoming = rewardCalcs.dropPlan.nextUpcoming;
-          return (
-            <div className="kd-row" style={{ flexWrap: 'wrap', gap: '12px' }}>
-              <div style={{ flex: '1 1 320px' }}>
-                <div className="kd-row" style={{ justifyContent: 'flex-start', gap: '8px', flexWrap: 'wrap' }}>
-                  <h2 className="kd-section-title">Event Drops Radar</h2>
-                  {activeDropEntry ? (
-                    <span className="kd-badge kd-pill-live kd-mono">
-                      {activeDropEntry.state === 'waiting_live' ? 'Waiting for Live' : 'Farming Now'}
-                    </span>
-                  ) : nextUpcoming ? (
-                    <span className="kd-badge kd-pill-upcoming kd-mono">
-                      Next in {formatMinutesCompact(nextUpcoming.startsInMinutes)}
-                    </span>
-                  ) : (
-                    <span className="kd-badge kd-pill-muted kd-mono">No Active Drops</span>
-                  )}
-                </div>
-
-                {activeDropEntry ? (
-                  <div className="kd-muted kd-mono" style={{ fontSize: '12px', marginTop: '6px' }}>
-                    <strong>{activeDropEntry.campaign.name}</strong> ({activeDropEntry.campaign.categoryName}) •{' '}
-                    {formatMinutesCompact(activeDropEntry.neededWatchMinutes)} left •{' '}
-                    {activeDropEntry.windowRemainingMinutes !== null
-                      ? `Ends in ${formatMinutesCompact(activeDropEntry.windowRemainingMinutes)}`
-                      : 'No deadline'}{' '}
-                    • {formatSlackLabel(activeDropEntry.slackMinutes)}
-                    {activeDropEntry.recommendedChannelSlug &&
-                      ` • Live: #${activeDropEntry.recommendedChannelSlug}`}
-                  </div>
-                ) : nextUpcoming ? (
-                  <div className="kd-muted kd-mono" style={{ fontSize: '12px', marginTop: '6px' }}>
-                    Upcoming: <strong>{nextUpcoming.campaign.name}</strong> ({nextUpcoming.campaign.categoryName}) •{' '}
-                    {formatMinutesCompact(nextUpcoming.neededWatchMinutes)} watch in{' '}
-                    {formatMinutesCompact(nextUpcoming.windowTotalMinutes)} window
-                  </div>
-                ) : (
-                  <div className="kd-muted" style={{ fontSize: '12px', marginTop: '6px' }}>
-                    Scan Drops or enable Autonomous Drop Farming to schedule active &amp; upcoming
-                    badge/emote drops automatically.
-                  </div>
-                )}
+      {/* ---------- Row 3: profile & level ---------- */}
+      <section className="kd-card" aria-label="Profile and level progress">
+        <div className="kd-card-head">
+          <div>
+            <div className="kd-eyebrow">Profile Progress</div>
+            <div className="kd-row" style={{ justifyContent: 'flex-start', flexWrap: 'wrap', gap: '8px' }}>
+              <strong className="kd-value-lg">
+                {state.profileProgress?.username || 'Sync Kick profile'}
+              </strong>
+              <span className="kd-badge kd-mono" style={confidenceStyle}>
+                {`${Math.round(metrics.calibration.effectiveXpPerHour)} XP/hr • ${metrics.calibration.confidence}`}
+              </span>
+            </div>
+          </div>
+          <div className="kd-card-actions">
+            <div style={{ textAlign: 'right' }}>
+              <div className="kd-value-lg kd-mono" style={{ color: KICK_THEME.accent }}>
+                {state.profileProgress ? `Lvl ${metrics.eta.currentLevel}` : 'Lvl --'}
               </div>
-
+              <div className="kd-meta-sm kd-mono">
+                {state.profileProgress ? `Target Lvl ${metrics.eta.targetLevel}` : 'No profile yet'}
+              </div>
+            </div>
+            {onSyncAccountNow && (
               <button
                 type="button"
-                className="kd-btn kd-btn-primary"
-                onClick={() => onNavigateTab?.('drops')}
+                className="kd-btn kd-btn-sm"
+                disabled={syncBusy}
+                onClick={() => runSync(false)}
               >
-                Open Drops Planner &rarr;
+                {syncBusy ? 'Syncing...' : 'Sync Account & Inventory'}
               </button>
+            )}
+          </div>
+        </div>
+
+        {syncError && (
+          <div className="kd-alert" style={{ marginBottom: '10px' }}>
+            {syncError}
+          </div>
+        )}
+
+        <div className="kd-bar-track" style={{ height: '10px', marginBottom: '8px' }}>
+          <div className="kd-bar-fill" style={{ width: `${pct}%`, background: KICK_THEME.accent }} />
+        </div>
+
+        <div className="kd-row kd-mono" style={{ marginBottom: '14px', flexWrap: 'wrap' }}>
+          <span>
+            {metrics.eta.percentComplete !== null
+              ? `${Math.round(metrics.eta.percentComplete)}% complete`
+              : 'Progress unavailable'}
+          </span>
+          <span className="kd-muted">
+            {metrics.eta.xpRemaining !== null
+              ? `${Math.round(metrics.eta.xpRemaining).toLocaleString()} XP remaining`
+              : metrics.eta.mode === 'percent_estimate'
+                ? 'Percent-curve estimate'
+                : 'Start player or open Kick window to sync'}
+          </span>
+        </div>
+
+        <div className="kd-grid-tiles">
+          <div className="kd-subcard">
+            <div className="kd-muted kd-label">Next Level ETA</div>
+            <div className="kd-mono kd-kpi-sm">{etaHoursText}</div>
+          </div>
+          <div className="kd-subcard">
+            <div className="kd-muted kd-label">Continuous Clock</div>
+            <div className="kd-mono kd-kpi-sm">
+              {formatClockTime(metrics.eta.continuousCompletionIso)}
             </div>
-          );
-        })()}
+            <div className="kd-meta-sm kd-mono">
+              {formatDateTimeCompact(metrics.eta.continuousCompletionIso)}
+            </div>
+          </div>
+          <div className="kd-subcard">
+            <div className="kd-muted kd-label">{`Paced (${dailyGoalDraft}h/day)`}</div>
+            <div className="kd-mono kd-kpi-sm">
+              {formatClockTime(metrics.eta.pacedCompletionIso)}
+            </div>
+            <div className="kd-meta-sm kd-mono">
+              {formatDateTimeCompact(metrics.eta.pacedCompletionIso)}
+            </div>
+          </div>
+        </div>
       </section>
 
       <CollapsibleSection
@@ -724,31 +817,14 @@ export function OverviewTab({
           </span>
         }
       >
-        <div className="kd-row" style={{ marginBottom: '10px', flexWrap: 'wrap', gap: '10px' }}>
-          <div className="kd-muted" style={{ fontSize: '12px' }}>
-            Sync your Kick account &amp; historical rewards inventory.
-          </div>
+        <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap' }}>
+          <div className="kd-meta">Sync your Kick account &amp; historical rewards inventory.</div>
           {onSyncAccountNow && (
             <button
               type="button"
               className="kd-btn kd-btn-primary"
               disabled={syncBusy}
-              onClick={() => {
-                setSyncBusy(true);
-                setSyncError(null);
-                setSyncSuccess(null);
-                void onSyncAccountNow()
-                  .then((res) => {
-                    if (!res.ok) {
-                      setSyncError(res.error);
-                    } else {
-                      setSyncSuccess(
-                        'Account data and historical rewards backtracked and synced successfully.',
-                      );
-                    }
-                  })
-                  .finally(() => setSyncBusy(false));
-              }}
+              onClick={() => runSync(true)}
             >
               {syncBusy ? 'Backtracking...' : 'Backtrack & Sync All Data'}
             </button>
@@ -756,24 +832,17 @@ export function OverviewTab({
         </div>
 
         {syncSuccess && (
-          <div className="kd-alert kd-alert-success" style={{ marginBottom: '10px' }}>
+          <div className="kd-alert kd-alert-success" style={{ marginBottom: '12px' }}>
             {syncSuccess}
           </div>
         )}
 
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
-            gap: '8px',
-          }}
-        >
+        <div className="kd-calc-grid">
           <div className="kd-subcard">
             <div className="kd-muted kd-label">Profile &amp; Level</div>
             <div
               className="kd-mono"
               style={{
-                fontSize: '13px',
                 fontWeight: 700,
                 color:
                   status?.accountSync?.levelSynced || state.profileProgress
@@ -792,7 +861,6 @@ export function OverviewTab({
             <div
               className="kd-mono"
               style={{
-                fontSize: '13px',
                 fontWeight: 700,
                 color:
                   status?.accountSync?.streakSynced || state.streakState.currentStreakDays > 0
@@ -808,29 +876,27 @@ export function OverviewTab({
 
           <div className="kd-subcard">
             <div className="kd-muted kd-label">Rewards &amp; Collectibles</div>
-            <div className="kd-mono" style={{ fontSize: '13px', fontWeight: 700 }}>
-              {state.rewardUnpacks.length} tracked
+            <div className="kd-mono" style={{ fontWeight: 700 }}>
+              {`${state.rewardUnpacks.length} tracked`}
             </div>
             {status?.accountSync && (
-              <div className="kd-muted kd-mono" style={{ fontSize: '10px' }}>
-                {status.accountSync.collectiblesOwnedCount} collectibles •{' '}
-                {status.accountSync.rewardsInventoryCount} rewards
+              <div className="kd-meta-sm kd-mono">
+                {`${status.accountSync.collectiblesOwnedCount} collectibles • ${status.accountSync.rewardsInventoryCount} rewards`}
               </div>
             )}
           </div>
 
           <div className="kd-subcard">
             <div className="kd-muted kd-label">Drops Campaigns</div>
-            <div className="kd-mono" style={{ fontSize: '13px', fontWeight: 700 }}>
-              {status?.dropsCampaigns?.length ?? 0} active •{' '}
-              {status?.accountSync?.claimedDropsCount ?? 0} claimed
+            <div className="kd-mono" style={{ fontWeight: 700 }}>
+              {`${status?.dropsCampaigns?.length ?? 0} active • ${status?.accountSync?.claimedDropsCount ?? 0} claimed`}
             </div>
           </div>
 
           <div className="kd-subcard">
             <div className="kd-muted kd-label">Followed Channels</div>
-            <div className="kd-mono" style={{ fontSize: '13px', fontWeight: 700 }}>
-              {status?.accountSync?.followedChannelsCount ?? 0} followed
+            <div className="kd-mono" style={{ fontWeight: 700 }}>
+              {`${status?.accountSync?.followedChannelsCount ?? 0} followed`}
             </div>
           </div>
         </div>
@@ -838,7 +904,7 @@ export function OverviewTab({
         {status?.accountSync &&
           !status.accountSync.authenticated &&
           !status.hasSavedSessionCookie && (
-            <div className="kd-muted" style={{ fontSize: '12px', marginTop: '8px' }}>
+            <div className="kd-meta" style={{ marginTop: '10px' }}>
               Sign in above to pull your Kick level, streak, past rewards, and drop progress
               automatically.
             </div>
@@ -858,9 +924,7 @@ export function OverviewTab({
         }
       >
         <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap' }}>
-          <div className="kd-muted" style={{ fontSize: '12px' }}>
-            Adjust target level and daily watch goal:
-          </div>
+          <div className="kd-meta">Adjust target level and daily watch goal:</div>
           {projection?.isEstimate && (
             <span className="kd-badge kd-mono">
               ~ Curve Estimate ({Math.round(projection.totalXpNeeded).toLocaleString()} XP)
@@ -895,7 +959,7 @@ export function OverviewTab({
               step={1}
               value={dailyGoalDraft}
               onChange={(e) => handleDailyGoalChange(Number(e.target.value))}
-              style={{ accentColor: KICK_THEME.accent, width: '100%', cursor: 'pointer' }}
+              style={{ width: '100%', cursor: 'pointer' }}
             />
           </label>
         </div>
@@ -916,10 +980,10 @@ export function OverviewTab({
               <div className="kd-mono kd-kpi">
                 {projection.pureCalendarDays.toFixed(1)} days
               </div>
-              <div className="kd-mono" style={{ fontSize: '12px', marginTop: '4px' }}>
+              <div className="kd-mono kd-meta" style={{ marginTop: '4px' }}>
                 {formatDurationHm(projection.pureWatchHours)} active watch
               </div>
-              <div className="kd-muted kd-mono" style={{ fontSize: '11px', marginTop: '2px' }}>
+              <div className="kd-meta-sm kd-mono" style={{ marginTop: '2px' }}>
                 Finish: {formatDateTimeCompact(projection.pureCompletionIso)}
               </div>
             </div>
@@ -929,14 +993,14 @@ export function OverviewTab({
               <div className="kd-mono kd-kpi" style={{ color: KICK_THEME.accent }}>
                 {projection.effectiveCalendarDays.toFixed(1)} days
               </div>
-              <div className="kd-mono" style={{ fontSize: '12px', marginTop: '4px' }}>
+              <div className="kd-mono kd-meta" style={{ marginTop: '4px' }}>
                 Saved{' '}
                 {Math.max(0, projection.pureCalendarDays - projection.effectiveCalendarDays).toFixed(
                   1,
                 )}{' '}
                 days
               </div>
-              <div className="kd-muted kd-mono" style={{ fontSize: '11px', marginTop: '2px' }}>
+              <div className="kd-meta-sm kd-mono" style={{ marginTop: '2px' }}>
                 Finish: {formatDateTimeCompact(projection.effectiveCompletionIso)}
               </div>
             </div>
@@ -946,10 +1010,10 @@ export function OverviewTab({
               <div className="kd-mono kd-kpi">
                 {projection.avgDailyBonusMinutes.toFixed(1)} min/day
               </div>
-              <div className="kd-muted kd-mono" style={{ fontSize: '12px', marginTop: '4px' }}>
+              <div className="kd-mono kd-meta" style={{ marginTop: '4px' }}>
                 Total XP: {Math.round(projection.totalXpNeeded).toLocaleString()}
               </div>
-              <div className="kd-muted kd-mono" style={{ fontSize: '11px', marginTop: '2px' }}>
+              <div className="kd-meta-sm kd-mono" style={{ marginTop: '2px' }}>
                 Rate: {Math.round(metrics.calibration.effectiveXpPerHour)} XP/hr
               </div>
             </div>
@@ -1065,28 +1129,18 @@ export function OverviewTab({
           </svg>
         </div>
 
-        <div className="kd-row" style={{ justifyContent: 'flex-end', gap: '16px', fontSize: '11px' }}>
+        <div className="kd-row kd-meta-sm" style={{ justifyContent: 'flex-end', gap: '16px' }}>
           <span className="kd-row" style={{ gap: '6px' }}>
             <span
-              style={{
-                width: '10px',
-                height: '10px',
-                borderRadius: '2px',
-                background: KICK_THEME.accent,
-                display: 'inline-block',
-              }}
+              className="kd-rarity-dot"
+              style={{ borderRadius: '2px', background: KICK_THEME.accent, margin: 0 }}
             />
             Keeper Watch Time
           </span>
           <span className="kd-row" style={{ gap: '6px' }}>
             <span
-              style={{
-                width: '10px',
-                height: '10px',
-                borderRadius: '2px',
-                background: '#3B82F6',
-                display: 'inline-block',
-              }}
+              className="kd-rarity-dot"
+              style={{ borderRadius: '2px', background: '#3B82F6', margin: 0 }}
             />
             Manual Watch Time
           </span>

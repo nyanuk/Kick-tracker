@@ -723,8 +723,7 @@ export function ChannelsTab({
             {onNavigateTab && (
               <button
                 type="button"
-                className="kd-btn"
-                style={{ padding: '4px 8px', fontSize: '11px' }}
+                className="kd-btn kd-btn-sm"
                 onClick={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
@@ -884,8 +883,7 @@ export function ChannelsTab({
                       </span>
                       <button
                         type="button"
-                        className={isPinned ? 'kd-btn kd-btn-primary' : 'kd-btn'}
-                        style={{ padding: '4px 8px', fontSize: '11px' }}
+                        className={isPinned ? 'kd-btn kd-btn-sm kd-btn-primary' : 'kd-btn kd-btn-sm'}
                         disabled={busy || camp.status === 'completed'}
                         onClick={() =>
                           void persistKeeperConfig({
@@ -898,8 +896,7 @@ export function ChannelsTab({
                       </button>
                       <button
                         type="button"
-                        className="kd-btn"
-                        style={{ padding: '4px 8px', fontSize: '11px' }}
+                        className="kd-btn kd-btn-sm"
                         disabled={busy}
                         onClick={() => void handleToggleExcludedDrop(camp.id)}
                       >
@@ -1168,8 +1165,7 @@ export function ChannelsTab({
                   <button
                     key={preset}
                     type="button"
-                    className="kd-btn"
-                    style={{ fontSize: '11px', padding: '3px 8px' }}
+                    className="kd-btn kd-btn-sm"
                     disabled={busy}
                     onClick={() => {
                       setCategoryDraft(preset);

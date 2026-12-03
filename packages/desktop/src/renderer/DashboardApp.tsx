@@ -26,7 +26,7 @@ import { DropsTab } from './tabs/DropsTab.js';
 import { OverviewTab } from './tabs/OverviewTab.js';
 import { RewardsTab, type ManualRewardPayload } from './tabs/RewardsTab.js';
 import { SettingsTab, type SettingsSectionFilter } from './tabs/SettingsTab.js';
-import { TwitchTab } from './tabs/TwitchTab.js';
+import { TWITCH_SECTIONS, TwitchTab, type TwitchSection } from './tabs/TwitchTab.js';
 import { BadgeRadarTab } from './tabs/BadgeRadarTab.js';
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette.js';
 import { ToastStack, useToasts } from './components/ToastStack.js';
@@ -46,7 +46,18 @@ export type DashboardTabId =
   | 'collectibles'
   | 'channels'
   | 'settings'
-  | 'badges';
+  | 'badges'
+  | 'kick-settings';
+
+/** Top-level workspaces shown in the main navigation bar. */
+type DashboardWorkspace = 'kick' | 'twitch' | 'badges' | 'settings';
+
+function workspaceOf(tab: DashboardTabId): DashboardWorkspace {
+  if (tab === 'twitch') return 'twitch';
+  if (tab === 'badges') return 'badges';
+  if (tab === 'settings') return 'settings';
+  return 'kick';
+}
 
 export interface DashboardAppProps {
   initialSnapshot?: DesktopStateSnapshot;
@@ -65,12 +76,14 @@ const TABS: Array<{ id: DashboardTabId; label: string }> = [
   { id: 'badges', label: 'Badge Radar' },
 ];
 
-const KICK_TABS: Array<{ id: DashboardTabId; label: string; shortcut: string }> = [
+/** Subfolders of the Kick workspace (rendered in the green `.kd-folder-bar`). */
+const KICK_TABS: Array<{ id: DashboardTabId; label: string; shortcut: string | null }> = [
   { id: 'overview', label: 'Overview', shortcut: 'Alt+1' },
   { id: 'drops', label: 'Drops', shortcut: 'Alt+2' },
   { id: 'rewards', label: 'Rewards', shortcut: 'Alt+4' },
   { id: 'collectibles', label: 'Collectibles', shortcut: 'Alt+5' },
   { id: 'channels', label: 'Channels', shortcut: 'Alt+6' },
+  { id: 'kick-settings', label: 'Kick Settings', shortcut: null },
 ];
 
 function resolveInitialTab(initialTab?: DashboardTabId): DashboardTabId {
@@ -85,7 +98,8 @@ function resolveInitialTab(initialTab?: DashboardTabId): DashboardTabId {
       hash === 'collectibles' ||
       hash === 'channels' ||
       hash === 'settings' ||
-      hash === 'badges'
+      hash === 'badges' ||
+      hash === 'kick-settings'
     ) {
       return hash;
     }
@@ -140,6 +154,11 @@ export function DashboardApp({
 }: DashboardAppProps) {
   const [snapshot, setSnapshot] = useState<DesktopStateSnapshot | null>(initialSnapshot ?? null);
   const [activeTab, setActiveTab] = useState<DashboardTabId>(() => resolveInitialTab(initialTab));
+  const [twitchSection, setTwitchSection] = useState<TwitchSection>('overview');
+  // Remember the last Kick subfolder so the Kick workspace tab reopens where you left off.
+  const lastKickTabRef = useRef<DashboardTabId>(
+    workspaceOf(resolveInitialTab(initialTab)) === 'kick' ? resolveInitialTab(initialTab) : 'overview',
+  );
   const [nowMs, setNowMs] = useState<number>(() => nowMsOverride ?? Date.now());
   const [headerError, setHeaderError] = useState<string | null>(null);
   const [busyWorkerControl, setBusyWorkerControl] = useState<boolean>(false);
@@ -349,6 +368,7 @@ export function DashboardApp({
   }, [nowMsOverride]);
 
   const handleSelectTab = (tab: DashboardTabId): void => {
+    if (workspaceOf(tab) === 'kick') lastKickTabRef.current = tab;
     setActiveTab(tab);
     setFocusViewOpen(false);
     if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
@@ -364,6 +384,11 @@ export function DashboardApp({
   };
 
   selectTabRef.current = handleSelectTab;
+
+  const openTwitchSection = (section: TwitchSection): void => {
+    setTwitchSection(section);
+    handleSelectTab('twitch');
+  };
 
   // Memoized so UI-only state changes (toasts, menus, palette) don't recompute metrics.
   // Declared before the early return below to keep hook order stable.
@@ -501,6 +526,13 @@ export function DashboardApp({
   const dropsBadgeCount = (status.dropsCampaigns ?? []).filter(
     (c) => c.status === 'active' || c.status === 'upcoming',
   ).length;
+  const twitchActiveCampaigns = (status.twitch?.dropsCampaigns ?? appState.twitch?.dropsCampaigns ?? []).filter(
+    (c) => c.status === 'active',
+  ).length;
+  const freeBadgeCount = (status.badgeRadar?.badges ?? []).filter(
+    (b) => b.isActive && b.costKind === 'free',
+  ).length;
+  const workspace = workspaceOf(activeTab);
 
   const closeMenu = (): void => {
     if (menuRef.current) {
@@ -567,6 +599,8 @@ export function DashboardApp({
         return 'tab open page config preferences discord token updates sign in cookie export import';
       case 'badges':
         return 'tab open page badge radar streamdatabase badgebase free paid alerts';
+      case 'kick-settings':
+        return 'tab open page kick settings login cookie auto-claim cutoff streak reset discord backup export';
     }
   };
 
@@ -579,6 +613,21 @@ export function DashboardApp({
       hint: `Alt+${idx + 1}`,
       keywords: tabKeywords(tab.id),
       run: () => handleSelectTab(tab.id),
+    })),
+    {
+      id: 'nav-kick-settings',
+      label: 'Go to Kick Settings',
+      group: 'Navigate',
+      keywords: tabKeywords('kick-settings'),
+      run: () => handleSelectTab('kick-settings'),
+    },
+    ...TWITCH_SECTIONS.filter((s) => s.id !== 'overview').map((s) => ({
+      id: `nav-twitch-${s.id}`,
+      label: s.id === 'settings' ? 'Go to Twitch Settings' : `Go to Twitch ${s.label}`,
+      group: 'Navigate',
+      keywords: `twitch ${s.label.toLowerCase()} folder`,
+      searchOnly: true,
+      run: () => openTwitchSection(s.id),
     })),
     ...(liveEnabled
       ? [
@@ -735,7 +784,7 @@ export function DashboardApp({
       group: 'Settings',
       keywords: 'kick login cookie streak reset notifications discord',
       searchOnly: true,
-      run: () => jumpToSettingsSection('kick'),
+      run: () => handleSelectTab('kick-settings'),
     },
     {
       id: 'settings-twitch',
@@ -743,7 +792,7 @@ export function DashboardApp({
       group: 'Settings',
       keywords: 'twitch login auth-token cookie eco 160p mute',
       searchOnly: true,
-      run: () => jumpToSettingsSection('twitch'),
+      run: () => openTwitchSection('settings'),
     },
     {
       id: 'settings-app',
@@ -846,7 +895,7 @@ export function DashboardApp({
       hint: c.categoryName,
       keywords: `twitch drop campaign ${c.categoryName} ${c.eligibleChannelSlugs.join(' ')}`,
       searchOnly: true,
-      run: () => handleSelectTab('twitch'),
+      run: () => openTwitchSection('drops'),
     })),
     ...(status.badgeRadar?.badges ?? []).map((b) => ({
       id: `badge-${b.id}`,
@@ -917,60 +966,51 @@ export function DashboardApp({
         style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
       >
         <div className="kd-topbar">
-          <div className="kd-row" style={{ gap: '10px', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
+          <div className="kd-brand">
             <span
               className={
                 appState.keeperRuntime.playbackState === 'playing' && appState.keeperConfig.enabled
-                  ? 'kd-live-dot'
-                  : 'kd-live-dot kd-live-dot-idle'
+                  ? 'kd-live-dot kd-brand-dot'
+                  : 'kd-live-dot kd-live-dot-idle kd-brand-dot'
               }
               title={statusPill.label}
-              style={{
-                width: '12px',
-                height: '12px',
-                borderRadius: '50%',
-                background: KICK_THEME.accent,
-                display: 'inline-block',
-                flexShrink: 0,
-              }}
+              style={{ background: KICK_THEME.accent }}
             />
-            <div>
-              <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
-                <h1 style={{ margin: 0, fontSize: '18px', fontWeight: 800 }}>Kick Tracker</h1>
-                <span className="kd-badge kd-mono" style={pillStyle}>
-                  {statusPill.label}
-                </span>
-                {appState.keeperConfig.autoDropsEnabled && (() => {
-                  const activeCamp = (status.dropsCampaigns ?? []).find(
-                    (c) => c.id === status.activeDropCampaignId,
-                  );
-                  const label = activeCamp
-                    ? `Auto Drops: ${activeCamp.categoryName} (${formatWatchMinutes(activeCamp.progressMinutes)} / ${formatWatchMinutes(activeCamp.maxRequiredMinutes)})`
-                    : 'Auto Drops: Active / Scanning';
-                  return (
-                    <button
-                      type="button"
-                      className="kd-badge kd-mono"
-                      style={{
-                        color: KICK_THEME.accent,
-                        borderColor: 'rgba(83, 252, 24, 0.35)',
-                        background: 'rgba(83, 252, 24, 0.08)',
-                        cursor: 'pointer',
-                      }}
-                      onClick={() => handleSelectTab('drops')}
-                    >
-                      {label}
-                    </button>
-                  );
-                })()}
+            <div className="kd-brand-text">
+              <div className="kd-brand-title">
+                <h1>Kick Tracker</h1>
+                <div className="kd-header-pills">
+                  <span className="kd-badge kd-mono" style={pillStyle}>
+                    {statusPill.label}
+                  </span>
+                  {appState.keeperConfig.autoDropsEnabled && (() => {
+                    const activeCamp = (status.dropsCampaigns ?? []).find(
+                      (c) => c.id === status.activeDropCampaignId,
+                    );
+                    const label = activeCamp
+                      ? `Auto Drops: ${activeCamp.categoryName} (${formatWatchMinutes(activeCamp.progressMinutes)} / ${formatWatchMinutes(activeCamp.maxRequiredMinutes)})`
+                      : 'Auto Drops: Active / Scanning';
+                    return (
+                      <button
+                        type="button"
+                        className="kd-badge kd-mono kd-pill-live"
+                        style={{ cursor: 'pointer' }}
+                        title="Open Kick Drops"
+                        onClick={() => handleSelectTab('drops')}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })()}
+                </div>
               </div>
-              <div className="kd-muted kd-mono" style={{ fontSize: '12px', marginTop: '2px' }}>
+              <div className="kd-muted kd-mono kd-brand-sub">
                 {appState.profileProgress?.username || 'Profile not synced'} • {metrics.levelSummaryText}
               </div>
             </div>
           </div>
 
-          <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+          <div className="kd-topbar-actions">
             {liveEnabled && !focusViewOpen && (
               <button
                 type="button"
@@ -1136,76 +1176,105 @@ export function DashboardApp({
           </div>
         </div>
 
-        <nav className="kd-nav" role="tablist" aria-label="Platform and dashboard sections">
-          <div className="kd-tabs">
+        <nav className="kd-nav" aria-label="Workspaces">
+          <div className="kd-tabs" role="tablist" aria-label="Workspaces">
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab !== 'twitch' && activeTab !== 'badges' && activeTab !== 'settings'}
-              className={
-                activeTab !== 'twitch' && activeTab !== 'badges' && activeTab !== 'settings'
-                  ? 'kd-tab kd-tab-active'
-                  : 'kd-tab'
-              }
-              title="Kick dashboard (Alt+1)"
+              aria-selected={workspace === 'kick'}
+              className={workspace === 'kick' ? 'kd-tab kd-tab-active' : 'kd-tab'}
+              title="Kick (Alt+1)"
               onClick={() => {
-                if (activeTab === 'twitch' || activeTab === 'badges' || activeTab === 'settings') {
-                  handleSelectTab('overview');
-                }
+                if (workspace !== 'kick') handleSelectTab(lastKickTabRef.current);
               }}
             >
-              Kick{dropsBadgeCount > 0 ? ` (${dropsBadgeCount})` : ''}
+              Kick
+              {dropsBadgeCount > 0 && <span className="kd-tab-count">{dropsBadgeCount}</span>}
             </button>
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === 'twitch'}
-              className={activeTab === 'twitch' ? 'kd-tab kd-tab-twitch kd-tab-active' : 'kd-tab kd-tab-twitch'}
+              aria-selected={workspace === 'twitch'}
+              className={workspace === 'twitch' ? 'kd-tab kd-tab-twitch kd-tab-active' : 'kd-tab kd-tab-twitch'}
               title="Twitch (Alt+3)"
               onClick={() => handleSelectTab('twitch')}
             >
               Twitch
+              {twitchActiveCampaigns > 0 && <span className="kd-tab-count">{twitchActiveCampaigns}</span>}
             </button>
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === 'badges'}
-              className={activeTab === 'badges' ? 'kd-tab kd-tab-active' : 'kd-tab'}
+              aria-selected={workspace === 'badges'}
+              className={workspace === 'badges' ? 'kd-tab kd-tab-active' : 'kd-tab'}
               title="Badge Radar (Alt+8)"
               onClick={() => handleSelectTab('badges')}
             >
               Badge Radar
-              {(status.badgeRadar?.badges?.filter((b) => b.isActive && b.costKind === 'free').length ?? 0) > 0
-                ? ` (${status.badgeRadar!.badges.filter((b) => b.isActive && b.costKind === 'free').length})`
-                : ''}
+              {freeBadgeCount > 0 && <span className="kd-tab-count">{freeBadgeCount}</span>}
             </button>
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === 'settings'}
-              className={activeTab === 'settings' ? 'kd-tab kd-tab-active' : 'kd-tab'}
+              aria-selected={workspace === 'settings'}
+              className={workspace === 'settings' ? 'kd-tab kd-tab-active' : 'kd-tab'}
               title="Settings (Alt+7)"
               onClick={() => handleSelectTab('settings')}
             >
               Settings
             </button>
           </div>
-          {activeTab !== 'twitch' && activeTab !== 'badges' && activeTab !== 'settings' && (
-            <div className="kd-subtabs" aria-label="Kick dashboard pages">
+
+          {workspace === 'kick' && (
+            <div className="kd-folder-bar" role="tablist" aria-label="Kick folders">
               {KICK_TABS.map((tab) => {
                 const active = activeTab === tab.id;
+                const label =
+                  tab.id === 'drops' && dropsBadgeCount > 0 ? `${tab.label} (${dropsBadgeCount})` : tab.label;
                 return (
                   <button
                     key={tab.id}
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    className={active ? 'kd-subtab kd-subtab-active' : 'kd-subtab'}
-                    title={`${tab.label} (${tab.shortcut})`}
+                    className={[
+                      'kd-folder-tab',
+                      active ? 'is-active' : '',
+                      tab.id === 'kick-settings' ? 'kd-folder-tab-settings' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    title={tab.shortcut ? `${tab.label} (${tab.shortcut})` : tab.label}
                     onClick={() => handleSelectTab(tab.id)}
                   >
-                    {tab.label}
-                    {tab.id === 'drops' && dropsBadgeCount > 0 ? ` (${dropsBadgeCount})` : ''}
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {workspace === 'twitch' && (
+            <div className="kd-folder-bar kd-folder-bar-twitch" role="tablist" aria-label="Twitch folders">
+              {TWITCH_SECTIONS.map((section) => {
+                const active = twitchSection === section.id;
+                return (
+                  <button
+                    key={section.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={[
+                      'kd-folder-tab',
+                      active ? 'is-active' : '',
+                      section.id === 'settings' ? 'kd-folder-tab-settings' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    title={`Twitch ${section.label === 'Twitch Settings' ? 'Settings' : section.label}`}
+                    onClick={() => openTwitchSection(section.id)}
+                  >
+                    {section.label}
                   </button>
                 );
               })}
@@ -1529,7 +1598,7 @@ export function DashboardApp({
 
       {headerError && <div className="kd-alert">{headerError}</div>}
 
-      <main key={activeTab} className="kd-tab-panel">
+      <main key={activeTab === 'twitch' ? `twitch-${twitchSection}` : activeTab} className="kd-tab-panel">
         {activeTab === 'overview' && (
           <OverviewTab
             state={appState}
@@ -1540,6 +1609,7 @@ export function DashboardApp({
             onDispatch={dispatch}
             onOpenLiveFocus={() => setFocusViewOpen(true)}
             onNavigateTab={handleSelectTab}
+            onOpenTwitchSection={openTwitchSection}
           />
         )}
 
@@ -1560,6 +1630,9 @@ export function DashboardApp({
             nowMs={effectiveNowMs}
             busy={busyWorkerControl}
             onDispatch={dispatch}
+            section={twitchSection}
+            onNavigateSection={openTwitchSection}
+            onOpenLiveFocus={() => setFocusViewOpen(true)}
           />
         )}
 
@@ -1569,7 +1642,7 @@ export function DashboardApp({
             hasDiscordConfigured={Boolean(desktopConfig.discordBotToken && desktopConfig.discordChannelId)}
             externalSearch={badgesSearchPreset}
             onDispatch={dispatch}
-            onOpenSettings={() => handleSelectTab('settings')}
+            onOpenSettings={() => handleSelectTab('kick-settings')}
           />
         )}
 
@@ -1632,12 +1705,14 @@ export function DashboardApp({
           />
         )}
 
-        {activeTab === 'settings' && (
+        {(activeTab === 'settings' || activeTab === 'kick-settings') && (
           <SettingsTab
             state={appState}
             desktopConfig={desktopConfig}
             status={status}
-            externalSection={settingsSectionPreset}
+            {...(activeTab === 'kick-settings'
+              ? { forcedSection: 'kick' as const }
+              : { initialSection: 'app' as const, externalSection: settingsSectionPreset })}
             onDispatch={dispatch}
             onOpenInAppLogin={() => dispatch({ type: 'OPEN_IN_APP_LOGIN' })}
             onStartBrowserLogin={(browser) =>
