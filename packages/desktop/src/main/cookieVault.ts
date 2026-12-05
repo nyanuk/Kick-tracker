@@ -96,8 +96,9 @@ async function atomicWriteBuffer(targetPath: string, data: Buffer): Promise<void
 export function createCookieVault(
   dataDir: string,
   cipher?: CookieVaultCipher,
+  fileName = 'kick-cookies.vault',
 ): KickCookieVault {
-  const vaultPath = path.join(dataDir, 'kick-cookies.vault');
+  const vaultPath = path.join(dataDir, fileName);
   const enqueue = createSerialQueue();
 
   const canEncrypt = (): boolean =>

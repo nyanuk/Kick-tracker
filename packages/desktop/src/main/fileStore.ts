@@ -61,8 +61,8 @@ async function backupCorruptFile(filePath: string): Promise<void> {
 /**
  * Create a promise-serialized, atomic JSON file store for Desktop AppState and DesktopConfig.
  */
-export function createFileStore(dataDir: string): DesktopFileStore {
-  const statePath = path.join(dataDir, 'state.json');
+export function createFileStore(dataDir: string, stateFileName = 'state.json'): DesktopFileStore {
+  const statePath = path.join(dataDir, stateFileName);
   const configPath = path.join(dataDir, 'desktopConfig.json');
   const enqueueState = createSerialQueue();
   const enqueueConfig = createSerialQueue();

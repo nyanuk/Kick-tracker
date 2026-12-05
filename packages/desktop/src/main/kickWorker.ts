@@ -1565,6 +1565,8 @@ export interface KickWorkerManagerOptions {
   isAppQuitting: () => boolean;
   createWindow?: (options: BrowserWindowConstructorOptions) => WorkerManagedWindow;
   getSession?: () => ResourceFilterSession;
+  /** Electron session partition for this account. Defaults to the primary `persist:kick`. */
+  partition?: string;
   cookieVault?: KickCookieVault;
   onCookiesChanged?: (summary: SavedCookieSummary) => void;
   logDiagnostic?: (line: string) => void;
@@ -1726,7 +1728,9 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     options.createWindow ??
     ((opts: BrowserWindowConstructorOptions): WorkerManagedWindow => new BrowserWindow(opts));
   const getSessionImpl =
-    options.getSession ?? ((): ResourceFilterSession => session.fromPartition(KICK_WORKER_PARTITION));
+    options.getSession ??
+    ((): ResourceFilterSession =>
+      session.fromPartition(options.partition ?? KICK_WORKER_PARTITION));
 
   function resolveSessionFetch(): typeof fetch | undefined {
     const ses = getSessionImpl();
