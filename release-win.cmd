@@ -18,7 +18,7 @@ if not errorlevel 1 (
   timeout /t 2 /nobreak >nul
 )
 
-echo [0/4] Checking the Electron runtime...
+echo [0/5] Checking the Electron runtime...
 set "EL_DIST=%~dp0node_modules\electron\dist"
 set "EL_ASAR_SIZE="
 for %%A in ("%EL_DIST%\resources\default_app.asar") do set "EL_ASAR_SIZE=%%~zA"
@@ -41,16 +41,29 @@ if %EL_ASAR_SIZE% LSS 1000 (
 )
 echo Electron runtime OK.
 
-echo [1/4] Typecheck...
+rem The desktop and extension packages typecheck against packages\core\dist,
+rem so core has to be rebuilt before the typecheck, not after it. A stale dist
+rem fails the typecheck with "has no exported member" on brand-new core exports.
+rem Core is a composite project: without dropping tsconfig.tsbuildinfo, tsc
+rem thinks it is up to date and emits nothing, even when dist is missing.
+echo [1/5] Build shared core...
+if exist "%~dp0packages\core\tsconfig.tsbuildinfo" del /q "%~dp0packages\core\tsconfig.tsbuildinfo"
+call npm --workspace @kick-tracker/core run build || goto :fail
+if not exist "%~dp0packages\core\dist\index.d.ts" (
+  echo Core build produced no dist\index.d.ts - the typecheck would fail on missing core exports.
+  goto :fail
+)
+
+echo [2/5] Typecheck...
 call npm run typecheck || goto :fail
 
-echo [2/4] Tests...
+echo [3/5] Tests...
 call npm test || goto :fail
 
-echo [3/4] Build core, extension and desktop...
+echo [4/5] Build core, extension and desktop...
 call npm run build || goto :fail
 
-echo [4/4] Package Windows installer...
+echo [5/5] Package Windows installer...
 pushd "%~dp0packages\desktop"
 rem Build each version into its own fresh folder (release\<version>) so files
 rem locked by an earlier interrupted build can never block packaging (EBUSY).
