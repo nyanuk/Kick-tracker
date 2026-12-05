@@ -331,10 +331,11 @@ export function buildKickWorkerWindowOptions(
   config: DesktopConfig,
   preloadPath: string,
   isPreview = false,
+  partition: string = KICK_WORKER_PARTITION,
 ): BrowserWindowConstructorOptions {
   const baseWebPreferences: Electron.WebPreferences = {
     backgroundThrottling: false,
-    partition: KICK_WORKER_PARTITION,
+    partition,
     contextIsolation: true,
     nodeIntegration: false,
     sandbox: false,
@@ -1727,10 +1728,9 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
   const createWindowImpl =
     options.createWindow ??
     ((opts: BrowserWindowConstructorOptions): WorkerManagedWindow => new BrowserWindow(opts));
+  const workerPartition = options.partition ?? KICK_WORKER_PARTITION;
   const getSessionImpl =
-    options.getSession ??
-    ((): ResourceFilterSession =>
-      session.fromPartition(options.partition ?? KICK_WORKER_PARTITION));
+    options.getSession ?? ((): ResourceFilterSession => session.fromPartition(workerPartition));
 
   function resolveSessionFetch(): typeof fetch | undefined {
     const ses = getSessionImpl();
@@ -2010,7 +2010,7 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
     const usePreviewOptions = isVisible && config.workerMode !== 'hidden';
     isWindowPromotedForPreview = usePreviewOptions;
     const win = createWindowImpl(
-      buildKickWorkerWindowOptions(config, options.preloadPath, usePreviewOptions),
+      buildKickWorkerWindowOptions(config, options.preloadPath, usePreviewOptions, workerPartition),
     );
     workerWindow = win;
 
@@ -2038,7 +2038,7 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
             frame: true,
             autoHideMenuBar: true,
             webPreferences: {
-              partition: KICK_WORKER_PARTITION,
+              partition: workerPartition,
               contextIsolation: true,
               nodeIntegration: false,
               sandbox: false,

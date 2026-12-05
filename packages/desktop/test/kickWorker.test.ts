@@ -75,6 +75,19 @@ describe('buildKickWorkerWindowOptions', () => {
     expect(opts.webPreferences?.offscreen).toBeUndefined();
   });
 
+  it('puts a secondary account window in its own session partition', () => {
+    const config: DesktopConfig = {
+      ...createDefaultDesktopConfig(),
+      workerMode: 'hidden',
+    };
+
+    const hidden = buildKickWorkerWindowOptions(config, preloadPath, false, 'persist:kick-a2');
+    expect(hidden.webPreferences?.partition).toBe('persist:kick-a2');
+
+    const preview = buildKickWorkerWindowOptions(config, preloadPath, true, 'persist:kick-a2');
+    expect(preview.webPreferences?.partition).toBe('persist:kick-a2');
+  });
+
   it('builds offscreen_1fps worker options with offscreen enabled and security flags', () => {
     const config: DesktopConfig = {
       ...createDefaultDesktopConfig(),
