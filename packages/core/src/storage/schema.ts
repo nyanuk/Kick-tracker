@@ -350,6 +350,38 @@ export function createDefaultTwitchState(): TwitchState {
   };
 }
 
+/**
+ * All-time counters that outlive the capped history arrays. `watchSessions`
+ * keeps only the last 1000 and `xpSamples` the last 500, so without these the
+ * app forgets how much it has actually collected.
+ */
+export interface LifetimeStats {
+  firstTrackedAt: string | null;
+  lastUpdatedAt: string | null;
+  /** Watch seconds the app credited, all time. */
+  watchSeconds: number;
+  sessionCount: number;
+  rewardsUnpacked: number;
+  dropsClaimed: number;
+  challengesClaimed: number;
+  xpGained: number;
+  levelsGained: number;
+}
+
+export function createDefaultLifetimeStats(): LifetimeStats {
+  return {
+    firstTrackedAt: null,
+    lastUpdatedAt: null,
+    watchSeconds: 0,
+    sessionCount: 0,
+    rewardsUnpacked: 0,
+    dropsClaimed: 0,
+    challengesClaimed: 0,
+    xpGained: 0,
+    levelsGained: 0,
+  };
+}
+
 export interface AppState {
   schemaVersion: typeof CURRENT_SCHEMA_VERSION;
   profileProgress: ProfileProgress | null;
@@ -364,6 +396,8 @@ export interface AppState {
   uiPrefs: UiPrefs;
   debugCaptures: DebugCaptureEntry[]; // cap 30
   twitch?: TwitchState; // absent until Twitch support is first used
+  /** All-time totals; absent in states written before this was added. */
+  lifetimeStats?: LifetimeStats;
 }
 
 /**
@@ -442,6 +476,7 @@ export function createDefaultAppState(nowIso?: string): AppState {
       debugCaptureEnabled: false,
     },
     debugCaptures: [],
+    lifetimeStats: createDefaultLifetimeStats(),
   };
 }
 

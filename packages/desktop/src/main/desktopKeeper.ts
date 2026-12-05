@@ -1,4 +1,6 @@
 import {
+  accumulateLifetimeStats,
+  diffLifetime,
   appendDebugCapture,
   appendHealthLog,
   appendXpSample,
@@ -36,6 +38,7 @@ import {
   type RewardUnpackRecord,
   type StreakState,
   type XpSample,
+  type LifetimeDelta,
 } from '@kick-tracker/core';
 import {
   normalizeDesktopConfig,
@@ -1071,6 +1074,7 @@ export function createDesktopKeeperEngine(
             rewardUnpacks: upserted.records,
             streakState: mergeRewardClaimState(nextState, effectiveReward, nowMs),
           };
+          nextState = bumpLifetime(nextState, { challengesClaimed: 1 }, nowIso);
 
           const isDailyChallenge =
             ch.contributesToStreak || /\bdaily\b/i.test(ch.name);
@@ -1159,6 +1163,7 @@ export function createDesktopKeeperEngine(
 
           if (dropRes.ok) {
             claimedCount += 1;
+            nextState = bumpLifetime(nextState, { dropsClaimed: 1 }, nowIso);
             rw.claimed = true;
             rw.readyToClaim = false;
             campChanged = true;
@@ -1391,11 +1396,26 @@ export function createDesktopKeeperEngine(
     }
   }
 
+  /** Add to the all-time counters without touching anything else. */
+  function bumpLifetime(state: AppState, delta: LifetimeDelta, nowIso: string): AppState {
+    return {
+      ...state,
+      lifetimeStats: accumulateLifetimeStats(state.lifetimeStats, delta, nowIso),
+    };
+  }
+
   async function persistIfChanged(prev: AppState, next: AppState): Promise<AppState> {
     if (next === prev) {
       return prev;
     }
-    return store.updateAppState(() => next);
+    // Watch sessions and XP samples are capped, so the only lasting record of
+    // what this state transition earned is the lifetime counters.
+    const delta = diffLifetime(prev, next);
+    const withLifetime =
+      Object.keys(delta).length > 0
+        ? bumpLifetime(next, delta, new Date().toISOString())
+        : next;
+    return store.updateAppState(() => withLifetime);
   }
 
   async function evaluateXpStagnation(

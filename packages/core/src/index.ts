@@ -6,6 +6,7 @@ export {
   MAX_DEBUG_CAPTURES,
   DEFAULT_CATEGORY_247_KEYWORDS,
   createDefaultAppState,
+  createDefaultLifetimeStats,
   createDefaultTwitchState,
   appendXpSample,
   appendWatchSession,
@@ -32,6 +33,7 @@ export {
   type NotificationPrefs,
   type UiPrefs,
   type DebugCaptureEntry,
+  type LifetimeStats,
   type DropRewardProgress,
   type DropCampaignProgress,
   type KickChallengeStatus,
@@ -44,6 +46,14 @@ export {
   type BadgeCostKind,
   type ObtainableBadgeRecord,
 } from './storage/schema.js';
+export {
+  accumulateLifetimeStats,
+  diffLifetime,
+  summarizeLifetime,
+  type LifetimeDelta,
+  type LifetimeSummary,
+  type LifetimeChannelTotal,
+} from './storage/lifetime.js';
 
 export {
   exportStateToJson,

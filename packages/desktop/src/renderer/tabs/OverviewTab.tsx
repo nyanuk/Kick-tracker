@@ -3,6 +3,7 @@ import {
   planDropSchedule,
   projectMultiLevelEta,
   RARITY_META,
+  summarizeLifetime,
   type AppState,
   type UiPrefs,
   type WatchSession,
@@ -219,6 +220,7 @@ export function OverviewTab({
   const history = buildDailyWatchHistory(state.watchSessions, nowMs, 14);
   const maxDaySeconds = Math.max(3600, ...history.map((bucket) => bucket.totalSeconds));
   const total14DaySeconds = history.reduce((acc, b) => acc + b.totalSeconds, 0);
+  const lifetime = useMemo(() => summarizeLifetime(state), [state]);
 
   const pct =
     metrics.eta.percentComplete !== null
@@ -1018,6 +1020,86 @@ export function OverviewTab({
               </div>
             </div>
           </div>
+        )}
+      </CollapsibleSection>
+
+      <CollapsibleSection
+        title="All-Time Totals"
+        subtitle="Everything this app has watched and collected on this account since it was installed, across every session."
+        defaultOpen={false}
+        summaryRight={
+          <span className="kd-badge kd-mono">
+            {formatWatchSeconds(lifetime.totalWatchSeconds)} watched
+          </span>
+        }
+      >
+        <div className="kd-stat-grid">
+          {[
+            {
+              label: 'Kick Watch Time',
+              value: formatWatchSeconds(lifetime.watchSeconds),
+              sub: `${lifetime.channelsTracked} channels tracked`,
+            },
+            {
+              label: 'Twitch Watch Time',
+              value: formatWatchSeconds(lifetime.twitchWatchSeconds),
+              sub: lifetime.twitchWatchSeconds > 0 ? 'credited by the Twitch worker' : 'no Twitch time yet',
+            },
+            {
+              label: 'Watch Sessions',
+              value: lifetime.sessionCount.toLocaleString(),
+              sub: lifetime.firstTrackedAt
+                ? `since ${formatDateTimeCompact(lifetime.firstTrackedAt)}`
+                : 'no sessions recorded yet',
+            },
+            {
+              label: 'Rewards Unpacked',
+              value: lifetime.rewardsUnpacked.toLocaleString(),
+              sub: `${lifetime.collectiblesOwned.toLocaleString()} collectibles in catalog`,
+            },
+            {
+              label: 'Drops Claimed',
+              value: lifetime.dropsClaimed.toLocaleString(),
+              sub: `${lifetime.challengesClaimed.toLocaleString()} cases auto-claimed`,
+            },
+            {
+              label: 'Levels Gained',
+              value: lifetime.levelsGained.toLocaleString(),
+              sub:
+                lifetime.currentLevel !== null
+                  ? `now level ${lifetime.currentLevel}`
+                  : 'profile not synced',
+            },
+          ].map((card) => (
+            <div key={card.label} className="kd-stat">
+              <div className="kd-muted kd-stat-label">{card.label}</div>
+              <div className="kd-stat-value kd-mono">{card.value}</div>
+              <div className="kd-muted kd-subtext">{card.sub}</div>
+            </div>
+          ))}
+        </div>
+
+        {lifetime.topChannels.length > 0 && (
+          <div className="kd-lifetime-channels">
+            <div className="kd-muted kd-subtext">Most-watched channels, all time</div>
+            <ol className="kd-lifetime-list">
+              {lifetime.topChannels.map((channel) => (
+                <li key={channel.slug} className="kd-mono">
+                  <span>#{channel.slug}</span>
+                  <span className="kd-muted">{formatWatchSeconds(channel.watchSeconds)}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+
+        {lifetime.xpGained > 0 && (
+          <p className="kd-muted kd-subtext">
+            {lifetime.xpGained.toLocaleString()} XP earned while the app was running
+            {lifetime.lastUpdatedAt
+              ? ` • last credited ${formatDateTimeCompact(lifetime.lastUpdatedAt)}`
+              : ''}
+          </p>
         )}
       </CollapsibleSection>
 

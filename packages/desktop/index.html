@@ -1023,6 +1023,56 @@
         font-size: 11px;
       }
 
+      /* All-time totals grid */
+      .kd-stat-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+
+      .kd-stat {
+        border: 1px solid var(--kd-border);
+        border-radius: 10px;
+        padding: 10px 12px;
+        background: rgba(255, 255, 255, 0.015);
+      }
+
+      .kd-stat-label {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+
+      .kd-stat-value {
+        font-size: 20px;
+        line-height: 1.3;
+        color: var(--kd-accent);
+      }
+
+      .kd-lifetime-channels {
+        margin-top: 4px;
+      }
+
+      .kd-lifetime-list {
+        list-style: decimal inside;
+        margin: 6px 0 0;
+        padding: 0;
+        font-size: 12px;
+      }
+
+      .kd-lifetime-list li {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 3px 0;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+      }
+
+      .kd-lifetime-list li:last-child {
+        border-bottom: none;
+      }
+
       /* Long tables: skip layout/paint for off-screen rows */
       .kd-table tbody tr {
         content-visibility: auto;

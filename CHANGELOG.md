@@ -2,6 +2,19 @@
 
 All notable changes to Kick Tracker are documented here.
 
+## [0.5.0] - 2026-12-05
+
+### Added
+- **Two Kick accounts farming at once (built with Claude Code):**
+  - Each account runs its own Electron session partition, background player, keeper engine, cookie vault and `state.<id>.json`, so both gain watch time, drops and rewards in parallel. Account 1 keeps the original `persist:kick` / `state.json` / `kick-cookies.vault` names, so existing installs upgrade in place.
+  - Added an account strip under the dashboard title: click to switch which account is shown, double-click to rename, **+ Add account** to set the second one up. Switching only changes the view — both accounts keep farming either way.
+  - Added an **Accounts** submenu to the tray (switch, plus start/stop per account); the tray tooltip and Windows notifications name the account once two are running.
+  - Poll, drops-scan and watchdog ticks fan out staggered by 4s per account so two sessions never hit Kick together, and idle auto-start now starts every signed-in account.
+- **All-Time Totals (built with Claude Code):**
+  - New `lifetimeStats` block records watch seconds, watch sessions, rewards unpacked, drops and cases claimed, and XP/levels gained across every session the app has ever run — counters that outlive the capped 1000-session and 500-sample history arrays.
+  - Added an **All-Time Totals** section to Kick → Overview showing lifetime Kick and Twitch watch time, session count since first tracked, rewards, drops, levels gained and the most-watched channels of all time.
+  - JSON backup import merges lifetime counters by taking the larger side, so restoring an older backup never shrinks the record.
+
 ## [0.4.12] - 2026-12-03
 
 ### Added

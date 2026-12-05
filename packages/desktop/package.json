@@ -1,6 +1,6 @@
 {
   "name": "@kick-tracker/desktop",
-  "version": "0.4.12",
+  "version": "0.5.0",
   "description": "Kick & Twitch watch-time, drops, rewards, and badge radar desktop tracker.",
   "author": "nyanuk",
   "private": true,

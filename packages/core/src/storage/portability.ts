@@ -5,6 +5,7 @@ import {
   MAX_HEALTH_LOG_ENTRIES,
   MAX_WATCH_SESSIONS,
   MAX_XP_SAMPLES,
+  createDefaultLifetimeStats,
   createDefaultTwitchState,
   type AppState,
   type ChannelStats,
@@ -15,6 +16,7 @@ import {
   type HealthLogEntry,
   type KeeperConfig,
   type KeeperRuntime,
+  type LifetimeStats,
   type NotificationPrefs,
   type ProfileProgress,
   type RewardUnpackRecord,
@@ -473,6 +475,62 @@ function sanitizeKickStateForExport(state: AppState): AppState {
       keeperWindowId: null,
       healthLog: tailSlice(state.keeperRuntime.healthLog, MAX_HEALTH_LOG_ENTRIES),
     },
+    lifetimeStats: normalizeLifetimeStats(state.lifetimeStats),
+  };
+}
+
+function finiteCount(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? Math.floor(value)
+    : 0;
+}
+
+function isoOrNull(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value : null;
+}
+
+/** Coerce an untrusted lifetime block; every counter floors at 0. */
+export function normalizeLifetimeStats(raw: unknown): LifetimeStats {
+  const base = createDefaultLifetimeStats();
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return base;
+  const value = raw as Record<string, unknown>;
+  return {
+    firstTrackedAt: isoOrNull(value.firstTrackedAt),
+    lastUpdatedAt: isoOrNull(value.lastUpdatedAt),
+    watchSeconds: finiteCount(value.watchSeconds),
+    sessionCount: finiteCount(value.sessionCount),
+    rewardsUnpacked: finiteCount(value.rewardsUnpacked),
+    dropsClaimed: finiteCount(value.dropsClaimed),
+    challengesClaimed: finiteCount(value.challengesClaimed),
+    xpGained: finiteCount(value.xpGained),
+    levelsGained: finiteCount(value.levelsGained),
+  };
+}
+
+/** Merge two lifetime blocks: counters take the larger side, dates the wider span. */
+export function mergeLifetimeStats(
+  existing: LifetimeStats | undefined,
+  incoming: LifetimeStats | undefined,
+): LifetimeStats {
+  const a = normalizeLifetimeStats(existing);
+  const b = normalizeLifetimeStats(incoming);
+  const earliest = [a.firstTrackedAt, b.firstTrackedAt]
+    .filter((v): v is string => typeof v === 'string')
+    .sort()[0] ?? null;
+  const latest = [a.lastUpdatedAt, b.lastUpdatedAt]
+    .filter((v): v is string => typeof v === 'string')
+    .sort()
+    .pop() ?? null;
+  return {
+    firstTrackedAt: earliest,
+    lastUpdatedAt: latest,
+    watchSeconds: Math.max(a.watchSeconds, b.watchSeconds),
+    sessionCount: Math.max(a.sessionCount, b.sessionCount),
+    rewardsUnpacked: Math.max(a.rewardsUnpacked, b.rewardsUnpacked),
+    dropsClaimed: Math.max(a.dropsClaimed, b.dropsClaimed),
+    challengesClaimed: Math.max(a.challengesClaimed, b.challengesClaimed),
+    xpGained: Math.max(a.xpGained, b.xpGained),
+    levelsGained: Math.max(a.levelsGained, b.levelsGained),
   };
 }
 
@@ -767,6 +825,10 @@ export function importStateFromJson(
       },
       uiPrefs: existingState.uiPrefs,
       debugCaptures: mergedDebugCaptures,
+      lifetimeStats: mergeLifetimeStats(
+        existingState.lifetimeStats,
+        incoming.lifetimeStats,
+      ),
       ...(mergedTwitch ? { twitch: mergedTwitch } : {}),
     },
   };
