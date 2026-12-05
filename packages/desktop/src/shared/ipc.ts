@@ -11,6 +11,7 @@ import type {
   UiPrefs,
 } from '@kick-tracker/core';
 import type { DesktopConfig } from './desktopConfig.js';
+import type { KickAccountId } from './kickAccounts.js';
 
 export interface SavedCookieSummary {
   hasSavedSessionCookie: boolean;
@@ -126,14 +127,38 @@ export interface DesktopRuntimeStatus {
   badgeRadar?: BadgeRadarStatus;
 }
 
+/** One line per Kick account for the dashboard switcher and the tray menu. */
+export interface KickAccountSummary {
+  id: KickAccountId;
+  label: string;
+  enabled: boolean;
+  /** Kick username once the account has synced, else null. */
+  username: string | null;
+  signedIn: boolean;
+  /** Background player running for this account right now. */
+  farming: boolean;
+  playbackState: string | null;
+  activeChannelSlug: string | null;
+  level: number | null;
+}
+
 export interface DesktopStateSnapshot {
   appState: AppState;
   desktopConfig: DesktopConfig;
   status: DesktopRuntimeStatus;
+  /** Which Kick account this snapshot describes; absent means the primary one. */
+  accountId?: KickAccountId;
+  /** Every account slot; attached by the main process alongside Twitch status. */
+  accounts?: KickAccountSummary[];
 }
 
 export type DesktopRendererAction =
   | { type: 'GET_SNAPSHOT' }
+  | { type: 'SET_ACTIVE_KICK_ACCOUNT'; accountId: KickAccountId }
+  | { type: 'SET_KICK_ACCOUNT_ENABLED'; accountId: KickAccountId; enabled: boolean }
+  | { type: 'RENAME_KICK_ACCOUNT'; accountId: KickAccountId; label: string }
+  // Run any other action against a named account instead of the active one.
+  | { type: 'FOR_ACCOUNT'; accountId: KickAccountId; action: DesktopRendererAction }
   | { type: 'KEEPER_START' }
   | { type: 'KEEPER_STOP' }
   | { type: 'KEEPER_UPDATE_CONFIG'; patch: Partial<KeeperConfig> }

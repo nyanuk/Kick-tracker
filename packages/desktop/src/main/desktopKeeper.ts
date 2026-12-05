@@ -2205,6 +2205,10 @@ export function createDesktopKeeperEngine(
 
         switch (action.type) {
           case 'GET_SNAPSHOT':
+          case 'SET_ACTIVE_KICK_ACCOUNT':
+          case 'SET_KICK_ACCOUNT_ENABLED':
+          case 'RENAME_KICK_ACCOUNT':
+          case 'FOR_ACCOUNT':
           case 'SCAN_BADGE_RADAR': {
             await refreshWorkerMemoryMb();
             return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };

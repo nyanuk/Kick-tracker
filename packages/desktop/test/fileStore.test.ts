@@ -13,6 +13,7 @@ import {
 import {
   createDefaultDesktopConfig,
   normalizeDesktopConfig,
+  createDefaultKickAccounts,
 } from '../src/shared/desktopConfig.js';
 import { createFileStore } from '../src/main/fileStore.js';
 
@@ -42,6 +43,8 @@ describe('desktopConfig', () => {
       githubUpdateToken: null,
       discordBotToken: null,
       discordChannelId: null,
+      kickAccounts: createDefaultKickAccounts(),
+      activeKickAccountId: 'a1',
     });
   });
 
@@ -76,6 +79,8 @@ describe('desktopConfig', () => {
       githubUpdateToken: null,
       discordBotToken: null,
       discordChannelId: null,
+      kickAccounts: createDefaultKickAccounts(),
+      activeKickAccountId: 'a1',
     });
 
     expect(
@@ -95,6 +100,8 @@ describe('desktopConfig', () => {
       githubUpdateToken: null,
       discordBotToken: null,
       discordChannelId: null,
+      kickAccounts: createDefaultKickAccounts(),
+      activeKickAccountId: 'a1',
     });
   });
 
@@ -275,6 +282,8 @@ describe('desktop fileStore', () => {
       githubUpdateToken: null,
       discordBotToken: null,
       discordChannelId: null,
+      kickAccounts: createDefaultKickAccounts(),
+      activeKickAccountId: 'a1',
     });
 
     const rewardA: RewardUnpackRecord = {

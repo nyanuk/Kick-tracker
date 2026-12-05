@@ -1,4 +1,21 @@
+import {
+  defaultKickAccountLabel,
+  isKickAccountId,
+  KICK_ACCOUNT_IDS,
+  PRIMARY_KICK_ACCOUNT_ID,
+  type KickAccountId,
+} from './kickAccounts.js';
+
 export type DesktopWorkerMode = 'hidden' | 'offscreen_1fps' | 'micro_window';
+
+/** One Kick account the app can sign in and farm independently. */
+export interface KickAccountConfig {
+  id: KickAccountId;
+  /** User-editable name shown in the account switcher. */
+  label: string;
+  /** Whether this account gets its own background player. `a1` is always enabled. */
+  enabled: boolean;
+}
 
 export interface DesktopConfig {
   workerMode: DesktopWorkerMode;
@@ -15,6 +32,44 @@ export interface DesktopConfig {
   discordBotToken: string | null;
   /** Optional Discord Channel ID to scan for obtainable badge announcements. */
   discordChannelId: string | null;
+  /** Every Kick account slot, in switcher order. */
+  kickAccounts: KickAccountConfig[];
+  /** Which account the dashboard is currently showing. */
+  activeKickAccountId: KickAccountId;
+}
+
+/** Default account slots: the primary account on, the second one off until set up. */
+export function createDefaultKickAccounts(): KickAccountConfig[] {
+  return KICK_ACCOUNT_IDS.map((id) => ({
+    id,
+    label: defaultKickAccountLabel(id),
+    enabled: id === PRIMARY_KICK_ACCOUNT_ID,
+  }));
+}
+
+/**
+ * Normalize an untrusted account list: one entry per known id, in canonical
+ * order, with the primary account always enabled so the app can never end up
+ * with no account at all.
+ */
+export function normalizeKickAccounts(raw: unknown): KickAccountConfig[] {
+  const byId = new Map<KickAccountId, Record<string, unknown>>();
+  if (Array.isArray(raw)) {
+    for (const entry of raw) {
+      if (!isPlainObject(entry) || !isKickAccountId(entry.id)) continue;
+      byId.set(entry.id, entry);
+    }
+  }
+  return KICK_ACCOUNT_IDS.map((id) => {
+    const entry = byId.get(id);
+    const label =
+      typeof entry?.label === 'string' && entry.label.trim() !== ''
+        ? entry.label.trim().slice(0, 40)
+        : defaultKickAccountLabel(id);
+    const enabled =
+      id === PRIMARY_KICK_ACCOUNT_ID ? true : entry?.enabled === true;
+    return { id, label, enabled };
+  });
 }
 
 export const MIN_XP_STAGNATION_THRESHOLD_MINUTES = 1;
@@ -46,6 +101,8 @@ export function createDefaultDesktopConfig(): DesktopConfig {
     githubUpdateToken: null,
     discordBotToken: null,
     discordChannelId: null,
+    kickAccounts: createDefaultKickAccounts(),
+    activeKickAccountId: PRIMARY_KICK_ACCOUNT_ID,
   };
 }
 
@@ -120,6 +177,18 @@ export function normalizeDesktopConfig(raw: unknown): DesktopConfig {
       ? raw.discordChannelId.trim()
       : null;
 
+  const kickAccounts = normalizeKickAccounts(raw.kickAccounts);
+
+  // Never point the dashboard at a slot that is switched off.
+  const requestedActiveId = isKickAccountId(raw.activeKickAccountId)
+    ? raw.activeKickAccountId
+    : PRIMARY_KICK_ACCOUNT_ID;
+  const activeKickAccountId = kickAccounts.some(
+    (acc) => acc.id === requestedActiveId && acc.enabled,
+  )
+    ? requestedActiveId
+    : PRIMARY_KICK_ACCOUNT_ID;
+
   return {
     workerMode,
     resourceSaverEnabled,
@@ -130,5 +199,7 @@ export function normalizeDesktopConfig(raw: unknown): DesktopConfig {
     githubUpdateToken,
     discordBotToken,
     discordChannelId,
+    kickAccounts,
+    activeKickAccountId,
   };
 }

@@ -11,6 +11,7 @@ import {
   type RewardUnpackRecord,
 } from '@kick-tracker/core';
 import { createFileStore } from '../src/main/fileStore.js';
+import { createDefaultKickAccounts } from '../src/shared/desktopConfig.js';
 import { createDesktopNotifier } from '../src/main/notifier.js';
 import {
   createDesktopKeeperEngine,
@@ -658,6 +659,8 @@ describe('desktopKeeperEngine', () => {
       githubUpdateToken: null,
       discordBotToken: null,
       discordChannelId: null,
+      kickAccounts: createDefaultKickAccounts(),
+      activeKickAccountId: 'a1',
     });
     const mock = createMockActions();
     const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
