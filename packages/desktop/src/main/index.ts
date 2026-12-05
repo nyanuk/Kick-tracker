@@ -4,13 +4,11 @@ import path from 'node:path';
 import {
   app,
   BrowserWindow,
-  clipboard,
   dialog,
   ipcMain,
   Notification,
   powerMonitor,
   protocol,
-  safeStorage,
   shell,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
@@ -19,10 +17,6 @@ import {
   exportChannelsToCsv,
   exportRewardsToCsv,
   exportStateToJson,
-  findLiveEligibleChannelsForDrop,
-  isDropCampaignCategoryExcluded,
-  refreshDropCampaignStatuses,
-  type CollectibleCatalogItem,
 } from '@kick-tracker/core';
 import {
   IPC_CHANNELS,
@@ -33,7 +27,14 @@ import {
   type DesktopRendererAction,
   type DesktopStateSnapshot,
   type DesktopUpdateCheckResult,
+  type KickAccountSummary,
 } from '../shared/ipc.js';
+import type { DesktopConfig } from '../shared/desktopConfig.js';
+import {
+  KICK_ACCOUNT_IDS,
+  PRIMARY_KICK_ACCOUNT_ID,
+  type KickAccountId,
+} from '../shared/kickAccounts.js';
 import {
   TWITCH_WORKER_IPC_CHANNELS,
   WORKER_IPC_CHANNELS,
@@ -51,22 +52,22 @@ import {
   GITHUB_RELEASES_URL,
 } from './appUpdater.js';
 import { createBadgeRadarScanner, type BadgeRadarScanner } from './badgeRadarScanner.js';
-import { createBrowserAuthBridge } from './browserAuthBridge.js';
 import { detectDefaultBrowser, type DefaultBrowserInfo } from './defaultBrowser.js';
 import {
   createCollectiblesCache,
   getMimeTypeForFilename,
   KICK_ASSET_PROTOCOL,
 } from './collectiblesCache.js';
-import {
-  createDesktopKeeperEngine,
-  type DesktopAutoClaimResult,
-  type DesktopPlaybackHeartbeat,
+import type {
+  DesktopAutoClaimResult,
+  DesktopPlaybackHeartbeat,
 } from './desktopKeeper.js';
-import { createCookieVault } from './cookieVault.js';
 import { createFileStore } from './fileStore.js';
 import { evaluateSystemIdleAutoStart } from './idleAutoStart.js';
-import { createKickWorkerManager } from './kickWorker.js';
+import {
+  createKickAccountRuntime,
+  type KickAccountRuntime,
+} from './kickAccountRuntime.js';
 import { createDesktopNotifier } from './notifier.js';
 import { createTrayController } from './tray.js';
 import {
@@ -201,10 +202,10 @@ if (!gotSingleInstanceLock) {
         `child-process-gone: type=${details.type} reason=${details.reason} exitCode=${details.exitCode}`,
       );
     });
-    const store = createFileStore(dataDir);
-    const cookieVault = createCookieVault(dataDir, safeStorage);
+    // desktopConfig.json is shared by every account; AppState is per account.
+    const configStore = createFileStore(dataDir);
     const collectiblesCache = createCollectiblesCache(dataDir);
-    const initialConfig = await store.loadDesktopConfig();
+    const initialConfig = await configStore.loadDesktopConfig();
 
     protocol.handle(KICK_ASSET_PROTOCOL, async (request) => {
       try {
@@ -243,16 +244,28 @@ if (!gotSingleInstanceLock) {
     const trayIconPath = resolveTrayIconPath();
     const appIconPath = resolveAppIconPath();
 
-    let engineRef: ReturnType<typeof createDesktopKeeperEngine> | null = null;
     let trayRef: ReturnType<typeof createTrayController> | null = null;
     let openDashboardRef: (() => void) | null = null;
-    let runPollTickRef: (() => Promise<void>) | null = null;
-    let runAccountSyncTickRef: (() => Promise<void>) | null = null;
     let twitchKeeperRef: TwitchKeeper | null = null;
     let badgeRadarRef: BadgeRadarScanner | null = null;
     let lastEngineSnapshot: DesktopStateSnapshot | null = null;
-    let lastKnownHasSessionCookie = false;
-    let autoSyncFromLoginInFlight = false;
+
+    // One runtime per account slot: its own partition, state file, vault,
+    // background player, keeper engine and sign-in bridge.
+    const runtimes = new Map<KickAccountId, KickAccountRuntime>();
+    const lastSnapshotByAccount = new Map<KickAccountId, DesktopStateSnapshot>();
+    let activeAccountId: KickAccountId = initialConfig.activeKickAccountId;
+    const runtimeFor = (accountId: KickAccountId): KickAccountRuntime | null =>
+      runtimes.get(accountId) ?? null;
+    const activeRuntime = (): KickAccountRuntime => {
+      const found = runtimes.get(activeAccountId);
+      if (found) return found;
+      const primary = runtimes.get(PRIMARY_KICK_ACCOUNT_ID);
+      if (!primary) throw new Error('Primary Kick account runtime is missing.');
+      activeAccountId = PRIMARY_KICK_ACCOUNT_ID;
+      return primary;
+    };
+    const enabledRuntimes = (): KickAccountRuntime[] => [...runtimes.values()];
 
     // Snapshot fan-out is coalesced: bursts of engine updates within one window
     // (poll tick + watchdog + cookie events) collapse into a single tray refresh
@@ -277,13 +290,36 @@ if (!gotSingleInstanceLock) {
       dashboardWindow.webContents.send(IPC_CHANNELS.SNAPSHOT_UPDATED, snap);
     };
 
+    /** One switcher line per account slot, built from each runtime's last snapshot. */
+    const buildAccountSummaries = (config: DesktopConfig): KickAccountSummary[] =>
+      config.kickAccounts.map((acc) => {
+        const snap = lastSnapshotByAccount.get(acc.id);
+        const state = snap?.appState;
+        return {
+          id: acc.id,
+          label: acc.label,
+          enabled: acc.enabled,
+          username: state?.profileProgress?.username ?? null,
+          signedIn: Boolean(snap?.status.hasSavedSessionCookie || state?.profileProgress),
+          farming: Boolean(state?.keeperConfig.enabled),
+          playbackState: state?.keeperRuntime.playbackState ?? null,
+          activeChannelSlug: state?.keeperRuntime.activeChannelSlug ?? null,
+          level: state?.profileProgress?.level ?? null,
+        };
+      });
+
     const attachAllStatus = (snapshot: DesktopStateSnapshot): DesktopStateSnapshot => {
       const withTwitch = twitchKeeperRef ? twitchKeeperRef.attachStatus(snapshot) : snapshot;
-      if (!badgeRadarRef) return withTwitch;
-      return {
+      const withAccounts: DesktopStateSnapshot = {
         ...withTwitch,
+        accountId: activeAccountId,
+        accounts: buildAccountSummaries(withTwitch.desktopConfig),
+      };
+      if (!badgeRadarRef) return withAccounts;
+      return {
+        ...withAccounts,
         status: {
-          ...withTwitch.status,
+          ...withAccounts.status,
           badgeRadar: badgeRadarRef.getStatus(),
         },
       };
@@ -303,12 +339,37 @@ if (!gotSingleInstanceLock) {
       }
     };
 
-    const publishSnapshot = (snapshot: DesktopStateSnapshot): void => {
-      lastEngineSnapshot = snapshot;
-      pendingSnapshot = snapshot;
+    const scheduleFlush = (): void => {
       if (snapshotFlushTimer === null) {
         snapshotFlushTimer = setTimeout(flushSnapshot, SNAPSHOT_COALESCE_MS);
       }
+    };
+
+    /**
+     * Every account publishes here. Only the account the dashboard is showing
+     * drives the renderer; a background account just refreshes the switcher
+     * strip by re-sending the active account's latest snapshot.
+     */
+    const publishAccountSnapshot = (
+      accountId: KickAccountId,
+      snapshot: DesktopStateSnapshot,
+    ): void => {
+      lastSnapshotByAccount.set(accountId, snapshot);
+      if (accountId !== activeAccountId) {
+        if (lastEngineSnapshot) {
+          pendingSnapshot = lastEngineSnapshot;
+          scheduleFlush();
+        }
+        return;
+      }
+      lastEngineSnapshot = snapshot;
+      pendingSnapshot = snapshot;
+      scheduleFlush();
+    };
+
+    /** Publish for the account the dashboard is showing. */
+    const publishSnapshot = (snapshot: DesktopStateSnapshot): void => {
+      publishAccountSnapshot(activeAccountId, snapshot);
     };
 
     // Twitch-only changes re-publish the last engine snapshot with fresh Twitch data.
@@ -316,49 +377,46 @@ if (!gotSingleInstanceLock) {
       if (lastEngineSnapshot) publishSnapshot(lastEngineSnapshot);
     };
 
-    const kickWorker = createKickWorkerManager({
-      preloadPath: kickPreloadPath,
-      initialConfig,
-      cookieVault,
-      logDiagnostic: appendWorkerLog,
-      onCookiesChanged: (summary) => {
-        if (!engineRef) return;
-        const wasInAppLogin = engineRef.getRuntimeStatus().inAppLoginPending;
-        const newlySignedIn =
-          summary.hasSavedSessionCookie && (!lastKnownHasSessionCookie || wasInAppLogin);
-        lastKnownHasSessionCookie = summary.hasSavedSessionCookie;
+    let defaultBrowserInfo: DefaultBrowserInfo | undefined;
 
-        void engineRef
-          .updateSavedCookieSummary(summary)
-          .then(async (snap) => {
-            publishSnapshot(snap);
-            if (newlySignedIn && !autoSyncFromLoginInFlight) {
-              autoSyncFromLoginInFlight = true;
-              try {
-                openDashboardRef?.();
-                await (runAccountSyncTickRef?.() ?? runDropsScanTick());
-                if (snap.appState.keeperConfig.enabled) {
-                  await runPollTickRef?.();
-                }
-              } finally {
-                autoSyncFromLoginInFlight = false;
-              }
+    // The primary account's engine writes the AppState that also holds the
+    // Twitch block; wrap its store so Kick writes can never clobber Twitch.
+    let twitchPreservingStore: ReturnType<typeof createTwitchPreservingStore> | null = null;
+
+    const createRuntimeFor = (accountId: KickAccountId): KickAccountRuntime =>
+      createKickAccountRuntime({
+        accountId,
+        dataDir,
+        preloadPath: kickPreloadPath,
+        initialConfig,
+        notifier,
+        collectiblesCache,
+        appendWorkerLog,
+        configStore,
+        isAppQuitting: () => isQuitting,
+        resolveExtensionDistPath,
+        getBrowserInfo: () => defaultBrowserInfo,
+        openDashboard: () => openDashboardRef?.(),
+        publishSnapshot: publishAccountSnapshot,
+        ...(accountId === PRIMARY_KICK_ACCOUNT_ID
+          ? {
+              wrapEngineStore: (inner) => {
+                twitchPreservingStore = createTwitchPreservingStore(inner);
+                return twitchPreservingStore;
+              },
             }
-          })
-          .catch(() => {});
-      },
-      notify: async (key, title, message) => {
-        await notifier.notifyOnce(key, title, message);
-      },
-      onUserClosedPreview: () => {
-        if (!engineRef) return;
-        void engineRef
-          .setKickWindowVisible(false)
-          .then((snap) => publishSnapshot(snap))
-          .catch(() => {});
-      },
-      isAppQuitting: () => isQuitting,
-    });
+          : {}),
+      });
+
+    for (const accountId of KICK_ACCOUNT_IDS) {
+      const slot = initialConfig.kickAccounts.find((acc) => acc.id === accountId);
+      if (accountId !== PRIMARY_KICK_ACCOUNT_ID && !slot?.enabled) continue;
+      runtimes.set(accountId, createRuntimeFor(accountId));
+    }
+
+    const primaryRuntime = runtimes.get(PRIMARY_KICK_ACCOUNT_ID);
+    if (!primaryRuntime) throw new Error('Failed to create the primary Kick account runtime.');
+    if (!runtimes.has(activeAccountId)) activeAccountId = PRIMARY_KICK_ACCOUNT_ID;
 
     const twitchWorker = createTwitchWorkerManager({
       preloadPath: twitchPreloadPath,
@@ -379,7 +437,7 @@ if (!gotSingleInstanceLock) {
     });
 
     const twitchKeeper = createTwitchKeeper({
-      store,
+      store: primaryRuntime.store,
       worker: twitchWorker,
       onChange: publishTwitchChange,
       notify: async (key, title, message) => {
@@ -389,101 +447,23 @@ if (!gotSingleInstanceLock) {
     });
     twitchKeeperRef = twitchKeeper;
 
-    // The Kick engine writes AppState it loaded earlier; never let that clobber
-    // the Twitch block, except for deliberate state imports.
-    const engineStore = createTwitchPreservingStore(store);
-
-    let defaultBrowserInfo: DefaultBrowserInfo | undefined;
-    const browserAuthBridge = createBrowserAuthBridge({
-      openExternalUrl: (targetUrl) => shell.openExternal(targetUrl),
-      // Edge ships with every Windows 10/11 install and registers this protocol,
-      // so it is a reliable fallback when the default browser can't run the extension.
-      openInEdge: (targetUrl) => shell.openExternal(`microsoft-edge:${targetUrl}`),
-      getBrowserInfo: () => defaultBrowserInfo,
-      onCookiesReceived: async (cookies) => {
-        if (!engineRef) {
-          return { ok: false, error: 'Engine not initialized yet.' };
-        }
-        const res = await engineRef.handleBrowserAuthCookies(cookies);
-        publishSnapshot(res.snapshot);
-        openDashboardRef?.();
-        if (res.ok) {
-          const syncThenDrops = async (): Promise<void> => {
-            await (runAccountSyncTickRef?.() ?? runDropsScanTick());
-            if (res.snapshot.appState.keeperConfig.enabled) {
-              await runPollTickRef?.();
-            }
-          };
-          void syncThenDrops().catch(() => {});
-        }
-        return res.ok
-          ? { ok: true, ...(res.username ? { username: res.username } : {}) }
-          : { ok: false, error: res.error };
-      },
-      onStatusChanged: (status) => {
-        if (!engineRef) return;
-        void engineRef
-          .updateBrowserAuthStatus(status)
-          .then((snap) => publishSnapshot(snap))
-          .catch(() => {});
-      },
-    });
-
-    const engine = createDesktopKeeperEngine({
-      store: engineStore,
-      actions: {
-        ...kickWorker.actions,
-        startBrowserLogin: (opts) => browserAuthBridge.startLoginFlow(opts),
-        copySignInHelp: async (what) => {
-          if (what === 'extension_folder') {
-            const extPath = resolveExtensionDistPath();
-            if (!existsSync(extPath)) {
-              return { ok: false, error: `Extension folder not found at ${extPath}.` };
-            }
-            clipboard.writeText(extPath);
-            return { ok: true, copied: extPath };
-          }
-          // Browsers that can't run the extension (Firefox) are set up in Edge instead.
-          const url =
-            defaultBrowserInfo?.supportsExtension === false
-              ? 'edge://extensions'
-              : (defaultBrowserInfo?.extensionsUrl ?? 'chrome://extensions');
-          clipboard.writeText(url);
-          return { ok: true, copied: url };
-        },
-        cancelBrowserLogin: () => browserAuthBridge.cancelLoginFlow(),
-        openExtensionFolder: async () => {
-          const extPath = resolveExtensionDistPath();
-          if (!existsSync(extPath)) {
-            return { ok: false, error: `Extension folder not found at ${extPath}.` };
-          }
-          const openErr = await shell.openPath(extPath);
-          return openErr ? { ok: false, error: openErr } : { ok: true };
-        },
-        loadCollectiblesCache: () => collectiblesCache.loadCachedMap(),
-        syncCollectiblesCache: async (catalog: readonly CollectibleCatalogItem[]) => {
-          const res = await collectiblesCache.syncCatalogImages(
-            catalog,
-            kickWorker.getSessionFetch() ?? globalThis.fetch,
-          );
-          return {
-            cachedMap: res.cachedMap,
-            totalWithImages: res.totalWithImages,
-            cachedCount: res.cachedCount,
-          };
-        },
-      },
-      notifier,
-    });
-    engineRef = engine;
+    const engineStore = (): ReturnType<typeof createTwitchPreservingStore> => {
+      if (!twitchPreservingStore) throw new Error('Twitch-preserving store was not created.');
+      return twitchPreservingStore;
+    };
 
     // Detect the default browser once at startup so sign-in UI can name it
     // ("Sign in with Google Chrome") and show the right extensions page.
     void detectDefaultBrowser()
       .then(async (info) => {
         defaultBrowserInfo = info;
-        const current = engine.getRuntimeStatus().browserAuth;
-        publishSnapshot(await engine.updateBrowserAuthStatus({ ...current, browser: info }));
+        for (const runtime of enabledRuntimes()) {
+          const current = runtime.engine.getRuntimeStatus().browserAuth;
+          publishAccountSnapshot(
+            runtime.accountId,
+            await runtime.engine.updateBrowserAuthStatus({ ...current, browser: info }),
+          );
+        }
       })
       .catch(() => {});
 
@@ -568,8 +548,15 @@ if (!gotSingleInstanceLock) {
     /** Run a state import so it may replace the Twitch block, then reload the keeper. */
     const importStateWithTwitch = async (
       action: Extract<DesktopRendererAction, { type: 'IMPORT_STATE' }>,
-    ): Promise<Awaited<ReturnType<typeof engine.dispatchAction>>> => {
-      const res = await engineStore.withTwitchWrites(() => engine.dispatchAction(action));
+      runtime: KickAccountRuntime = primaryRuntime,
+    ): Promise<{ ok: boolean; error?: string; snapshot: DesktopStateSnapshot }> => {
+      if (runtime !== primaryRuntime) {
+        // Only the primary account's state file holds the Twitch block.
+        return runtime.engine.dispatchAction(action);
+      }
+      const res = await engineStore().withTwitchWrites(() =>
+        runtime.engine.dispatchAction(action),
+      );
       if (res.ok) {
         await twitchKeeper.reloadFromStore();
       }
@@ -582,21 +569,120 @@ if (!gotSingleInstanceLock) {
     badgeRadarRef = badgeRadarScanner;
     await badgeRadarScanner.load();
 
+    /** Create or tear down a runtime so it matches the slot's enabled flag. */
+    const syncRuntimeForSlot = (accountId: KickAccountId, enabled: boolean): void => {
+      const existing = runtimes.get(accountId);
+      if (enabled && !existing) {
+        runtimes.set(accountId, createRuntimeFor(accountId));
+        return;
+      }
+      if (!enabled && existing && accountId !== PRIMARY_KICK_ACCOUNT_ID) {
+        existing.destroy();
+        runtimes.delete(accountId);
+        lastSnapshotByAccount.delete(accountId);
+        if (activeAccountId === accountId) activeAccountId = PRIMARY_KICK_ACCOUNT_ID;
+      }
+    };
+
+    /** Switch, enable/disable or rename an account slot, then re-publish. */
+    const handleAccountSlotAction = async (
+      action: Extract<
+        DesktopRendererAction,
+        {
+          type:
+            | 'SET_ACTIVE_KICK_ACCOUNT'
+            | 'SET_KICK_ACCOUNT_ENABLED'
+            | 'RENAME_KICK_ACCOUNT';
+        }
+      >,
+    ): Promise<DesktopActionResult> => {
+      const current = await configStore.loadDesktopConfig();
+      let next: DesktopConfig = current;
+
+      if (action.type === 'SET_KICK_ACCOUNT_ENABLED') {
+        if (action.accountId === PRIMARY_KICK_ACCOUNT_ID && !action.enabled) {
+          return { ok: false, error: 'The first account cannot be switched off.' };
+        }
+        next = {
+          ...current,
+          kickAccounts: current.kickAccounts.map((acc) =>
+            acc.id === action.accountId ? { ...acc, enabled: action.enabled } : acc,
+          ),
+        };
+      } else if (action.type === 'RENAME_KICK_ACCOUNT') {
+        const label = action.label.trim().slice(0, 40);
+        if (!label) return { ok: false, error: 'Account name cannot be empty.' };
+        next = {
+          ...current,
+          kickAccounts: current.kickAccounts.map((acc) =>
+            acc.id === action.accountId ? { ...acc, label } : acc,
+          ),
+        };
+      } else {
+        const slot = current.kickAccounts.find((acc) => acc.id === action.accountId);
+        if (!slot?.enabled) {
+          return { ok: false, error: 'That account is not set up yet.' };
+        }
+        next = { ...current, activeKickAccountId: action.accountId };
+      }
+
+      const saved = await configStore.saveDesktopConfig(next);
+      for (const slot of saved.kickAccounts) {
+        syncRuntimeForSlot(slot.id, slot.enabled);
+      }
+      activeAccountId = runtimes.has(saved.activeKickAccountId)
+        ? saved.activeKickAccountId
+        : PRIMARY_KICK_ACCOUNT_ID;
+
+      const runtime = activeRuntime();
+      const snapshot = await runtime.engine.getSnapshot();
+      publishAccountSnapshot(runtime.accountId, snapshot);
+      if (action.type === 'SET_KICK_ACCOUNT_ENABLED' && action.enabled) {
+        // A freshly enabled account has no snapshot yet: reconcile it now.
+        const fresh = runtimeFor(action.accountId);
+        if (fresh) {
+          void fresh.engine
+            .reconcileStartup()
+            .then((snap) => publishAccountSnapshot(fresh.accountId, snap))
+            .catch(() => {});
+        }
+      }
+      return { ok: true, snapshot: attachAllStatus(snapshot) };
+    };
+
     const dispatchAndPublish = async (
       action: DesktopRendererAction,
+      accountId: KickAccountId = activeAccountId,
     ): Promise<DesktopActionResult> => {
+      if (action.type === 'FOR_ACCOUNT') {
+        return dispatchAndPublish(action.action, action.accountId);
+      }
+
+      if (
+        action.type === 'SET_ACTIVE_KICK_ACCOUNT' ||
+        action.type === 'SET_KICK_ACCOUNT_ENABLED' ||
+        action.type === 'RENAME_KICK_ACCOUNT'
+      ) {
+        return handleAccountSlotAction(action);
+      }
+
+      const runtime = runtimeFor(accountId) ?? activeRuntime();
+      const engine = runtime.engine;
+      const publish = (snap: DesktopStateSnapshot): void =>
+        publishAccountSnapshot(runtime.accountId, snap);
+
       if (action.type === 'SCAN_BADGE_RADAR') {
         const engineSnapshot = await engine.getSnapshot();
         await badgeRadarScanner.scanNow(engineSnapshot.desktopConfig);
         const full = attachAllStatus(engineSnapshot);
-        publishSnapshot(engineSnapshot);
+        publish(engineSnapshot);
         return { ok: true, snapshot: full };
       }
 
       if (isTwitchRendererAction(action)) {
         const twitchResult = await twitchKeeper.handleAction(action);
-        const engineSnapshot = await engine.getSnapshot();
-        publishSnapshot(engineSnapshot);
+        const engineSnapshot = await primaryRuntime.engine.getSnapshot();
+        publishAccountSnapshot(PRIMARY_KICK_ACCOUNT_ID, engineSnapshot);
         const snapshot = attachAllStatus(engineSnapshot);
         return twitchResult.ok
           ? { ok: true, snapshot }
@@ -605,31 +691,38 @@ if (!gotSingleInstanceLock) {
 
       const result =
         action.type === 'IMPORT_STATE'
-          ? await importStateWithTwitch(action)
+          ? await importStateWithTwitch(action, runtime)
           : await engine.dispatchAction(action);
       if (action.type === 'UPDATE_DESKTOP_CONFIG') {
-        await kickWorker.syncDesktopConfig(result.snapshot.desktopConfig);
+        for (const other of enabledRuntimes()) {
+          await other.worker.syncDesktopConfig(result.snapshot.desktopConfig);
+        }
         await twitchWorker.syncDesktopConfig(result.snapshot.desktopConfig);
       } else if (action.type === 'SET_PREVIEW_UNMUTED') {
-        kickWorker.syncPreviewUnmuted(result.snapshot.status.isPreviewUnmuted);
+        runtime.worker.syncPreviewUnmuted(result.snapshot.status.isPreviewUnmuted);
       } else if (action.type === 'CLEAR_KICK_SESSION') {
-        lastKnownHasSessionCookie = false;
+        runtime.forgetSavedSessionCookie();
       } else if (action.type === 'KEEPER_START' && result.ok) {
-        void runPollTick().catch(() => {});
+        void runtime.runPollTick().catch(() => {});
       } else if (action.type === 'SCAN_DROPS_NOW' && result.ok && result.snapshot.appState.keeperConfig.enabled) {
-        void runPollTick().catch(() => {});
+        void runtime.runPollTick().catch(() => {});
       } else if (
         action.type === 'IMPORT_KICK_COOKIE' &&
         result.ok
       ) {
-        void runAccountSyncTick()
-          .then(() => (result.snapshot.appState.keeperConfig.enabled ? runPollTick() : undefined))
+        void runtime
+          .runAccountSyncTick()
+          .then(() =>
+            result.snapshot.appState.keeperConfig.enabled ? runtime.runPollTick() : undefined,
+          )
           .catch(() => {});
       } else if (action.type === 'SYNC_ACCOUNT_NOW' && result.ok) {
-        void syncCollectiblesCacheInBackground(result.snapshot.appState.collectiblesCatalog);
+        void runtime.syncCollectiblesCacheInBackground(
+          result.snapshot.appState.collectiblesCatalog,
+        );
       } else if (action.type === 'CLAIM_READY_NOW' && result.ok) {
         const t = setTimeout(() => {
-          void runAccountSyncTick().catch(() => {});
+          void runtime.runAccountSyncTick().catch(() => {});
         }, 1_500);
         t.unref?.();
       } else if (
@@ -639,9 +732,9 @@ if (!gotSingleInstanceLock) {
           action.patch.autoClaimDropsEnabled === true ||
           action.patch.autoClaimCutoffHourLocal !== undefined)
       ) {
-        void runAccountSyncTick().catch(() => {});
+        void runtime.runAccountSyncTick().catch(() => {});
         if (result.snapshot.appState.keeperConfig.enabled) {
-          void runPollTick().catch(() => {});
+          void runtime.runPollTick().catch(() => {});
         }
       } else if (
         action.type === 'KEEPER_UPDATE_CONFIG' &&
@@ -657,11 +750,11 @@ if (!gotSingleInstanceLock) {
           action.patch.dropsPriorityCampaignIds !== undefined ||
           action.patch.dropsExcludedCategories !== undefined)
       ) {
-        void runPollTick().catch(() => {});
+        void runtime.runPollTick().catch(() => {});
       }
-      publishSnapshot(result.snapshot);
+      publish(result.snapshot);
       return result.ok
-        ? { ok: true, snapshot: twitchKeeper.attachStatus(result.snapshot) }
+        ? { ok: true, snapshot: attachAllStatus(result.snapshot) }
         : { ok: false, error: result.error ?? 'Action failed' };
     };
 
@@ -676,108 +769,29 @@ if (!gotSingleInstanceLock) {
     });
     trayRef = tray;
 
-    const maybeSwitchForNewDrop = (snapshot: DesktopStateSnapshot): void => {
-      if (
-        !snapshot.appState.keeperConfig.enabled ||
-        !snapshot.appState.keeperConfig.autoDropsEnabled ||
-        snapshot.appState.keeperRuntime.playbackState === 'auth_blocked'
-      ) {
-        return;
-      }
-      const activeId = snapshot.status.activeDropCampaignId;
-      const activeCamp = activeId
-        ? snapshot.status.dropsCampaigns.find((c) => c.id === activeId && c.status === 'active' && c.remainingMinutes > 0)
-        : undefined;
-      if (!activeCamp) return;
-      const currentSlug = snapshot.appState.keeperRuntime.activeChannelSlug?.trim().toLowerCase() ?? null;
-      const eligibleNow = findLiveEligibleChannelsForDrop(
-        activeCamp,
-        snapshot.status.liveChannels,
-        snapshot.appState.keeperConfig,
-      );
-      if (!currentSlug || !eligibleNow.some((ch) => ch.slug === currentSlug)) {
-        void runPollTick().catch(() => {});
-      }
-    };
-
-    const runDropsScanTick = async (): Promise<void> => {
-      if (!kickWorker.actions.fetchDropsCampaigns) return;
-      const campaigns = await kickWorker.actions.fetchDropsCampaigns();
-      const snapshot = await engine.updateDropsCampaigns(campaigns);
-      publishSnapshot(snapshot);
-      maybeSwitchForNewDrop(snapshot);
-    };
-
-    let collectiblesCacheSyncInFlight = false;
-    const syncCollectiblesCacheInBackground = async (
-      catalog: readonly CollectibleCatalogItem[] | undefined,
+    /**
+     * Fan a tick out to every account, staggered so two accounts never hit
+     * Kick's API in the same instant and trip its rate limiter.
+     */
+    const ACCOUNT_TICK_STAGGER_MS = 4_000;
+    const forEachRuntime = async (
+      run: (runtime: KickAccountRuntime) => Promise<void>,
     ): Promise<void> => {
-      if (collectiblesCacheSyncInFlight || !catalog || catalog.length === 0) return;
-      collectiblesCacheSyncInFlight = true;
-      try {
-        const res = await collectiblesCache.syncCatalogImages(
-          catalog,
-          kickWorker.getSessionFetch() ?? globalThis.fetch,
-        );
-        const snap = await engine.updateCollectiblesCacheResult({
-          cachedMap: res.cachedMap,
-          totalWithImages: res.totalWithImages,
-          cachedCount: res.cachedCount,
-        });
-        publishSnapshot(snap);
-      } catch {
-        // Non-fatal background image cache error
-      } finally {
-        collectiblesCacheSyncInFlight = false;
+      const all = enabledRuntimes();
+      for (let i = 0; i < all.length; i += 1) {
+        if (i > 0) {
+          await new Promise<void>((resolve) => {
+            const t = setTimeout(resolve, ACCOUNT_TICK_STAGGER_MS);
+            t.unref?.();
+          });
+        }
+        await run(all[i]).catch(() => {});
       }
     };
 
-    const runAccountSyncTick = async (options?: { skipAutoPoll?: boolean }): Promise<void> => {
-      if (kickWorker.actions.syncAccountAndInventory) {
-        const snapshot = await engine.syncAccountAndInventory();
-        publishSnapshot(snapshot);
-        void syncCollectiblesCacheInBackground(snapshot.appState.collectiblesCatalog);
-        if (!options?.skipAutoPoll) {
-          maybeSwitchForNewDrop(snapshot);
-        }
-        if (snapshot.status.accountSync?.authenticated) {
-          return;
-        }
-      }
-      await runDropsScanTick();
-    };
-    runAccountSyncTickRef = runAccountSyncTick;
-
-    const runPollTick = async (): Promise<void> => {
-      const nowMs = Date.now();
-      const state = await store.loadAppState();
-      const runtime = engine.getRuntimeStatus();
-      const refreshedDrops = refreshDropCampaignStatuses(runtime.dropsCampaigns, nowMs).campaigns;
-      const excluded = new Set(
-        (state.keeperConfig.dropsExcludedCampaignIds ?? []).map((id) => id.trim()).filter(Boolean),
-      );
-      const targetDrops = state.keeperConfig.autoDropsEnabled
-        ? refreshedDrops.filter((c) => {
-            if (excluded.has(c.id)) return false;
-            if (isDropCampaignCategoryExcluded(c, state.keeperConfig.dropsExcludedCategories)) {
-              return false;
-            }
-            if (c.status === 'active') return c.remainingMinutes > 0;
-            if (c.status === 'upcoming' && c.startsAt) {
-              const startMs = Date.parse(c.startsAt);
-              return Number.isFinite(startMs) && startMs - nowMs <= 120 * 60_000;
-            }
-            return false;
-          })
-        : [];
-      const liveMap =
-        state.keeperConfig.enabled && state.keeperRuntime.playbackState !== 'auth_blocked'
-          ? await kickWorker.fetchChannelLiveMapForState(state, runtime.liveChannels, targetDrops)
-          : {};
-      const snapshot = await engine.runPollCycle(liveMap, nowMs);
-      publishSnapshot(snapshot);
-    };
-    runPollTickRef = runPollTick;
+    const runPollTickAll = (): Promise<void> => forEachRuntime((r) => r.runPollTick());
+    const runAccountSyncTickAll = (options?: { skipAutoPoll?: boolean }): Promise<void> =>
+      forEachRuntime((r) => r.runAccountSyncTick(options));
 
     app.on('second-instance', () => {
       openOrFocusDashboard();
@@ -805,10 +819,11 @@ if (!gotSingleInstanceLock) {
         clearInterval(idleAutoStartTimer);
         idleAutoStartTimer = null;
       }
-      browserAuthBridge.destroy();
       twitchKeeper.destroy();
       twitchWorker.destroy();
-      kickWorker.destroy();
+      for (const runtime of enabledRuntimes()) {
+        runtime.destroy();
+      }
       tray.destroy();
     });
 
@@ -827,7 +842,7 @@ if (!gotSingleInstanceLock) {
       IPC_CHANNELS.GET_SNAPSHOT,
       async (event): Promise<DesktopStateSnapshot> => {
         assertFromDashboard(event);
-        return attachAllStatus(await engine.getSnapshot());
+        return attachAllStatus(await activeRuntime().engine.getSnapshot());
       },
     );
 
@@ -844,7 +859,7 @@ if (!gotSingleInstanceLock) {
       async (event): Promise<DesktopDialogResult> => {
         assertFromDashboard(event);
         try {
-          const state = await store.loadAppState();
+          const state = await activeRuntime().store.loadAppState();
           const opts: Electron.SaveDialogOptions = {
             title: 'Export Kick Tracker Backup (JSON)',
             defaultPath: `kick-tracker-backup-${formatDateStamp()}.json`,
@@ -913,7 +928,7 @@ if (!gotSingleInstanceLock) {
           if (kind !== 'rewards' && kind !== 'channels') {
             return { ok: false, error: 'Invalid CSV export kind.' };
           }
-          const state = await store.loadAppState();
+          const state = await activeRuntime().store.loadAppState();
           const opts: Electron.SaveDialogOptions = {
             title: `Export Kick Tracker ${kind === 'rewards' ? 'Rewards' : 'Channels'} (CSV)`,
             defaultPath: `kick-tracker-${kind}-${formatDateStamp()}.csv`,
@@ -945,7 +960,7 @@ if (!gotSingleInstanceLock) {
       IPC_CHANNELS.CHECK_FOR_UPDATES,
       async (event): Promise<DesktopUpdateCheckResult> => {
         assertFromDashboard(event);
-        const desktopConfig = await store.loadDesktopConfig();
+        const desktopConfig = await configStore.loadDesktopConfig();
         return checkForAppUpdate(app.getVersion(), desktopConfig.githubUpdateToken);
       },
     );
@@ -958,7 +973,7 @@ if (!gotSingleInstanceLock) {
           if (typeof downloadUrl !== 'string' || !downloadUrl) {
             return { ok: false, error: 'Missing update download URL.' };
           }
-          const desktopConfig = await store.loadDesktopConfig();
+          const desktopConfig = await configStore.loadDesktopConfig();
           const tempDir = await fs.mkdtemp(path.join(app.getPath('temp'), 'kick-tracker-update-'));
           const installerPath = await downloadInstallerToTemp(
             downloadUrl,
@@ -989,18 +1004,22 @@ if (!gotSingleInstanceLock) {
     });
 
     // Kick Worker preload IPC listeners (strictly verified against worker webContents id)
-    const isFromKickWorker = (event: IpcMainEvent): boolean => {
-      const workerId = kickWorker.getWebContentsId();
-      return workerId !== null && event.sender.id === workerId;
+    const runtimeForSender = (event: IpcMainEvent): KickAccountRuntime | null => {
+      for (const runtime of enabledRuntimes()) {
+        const workerId = runtime.worker.getWebContentsId();
+        if (workerId !== null && event.sender.id === workerId) return runtime;
+      }
+      return null;
     };
 
     ipcMain.on(
       WORKER_IPC_CHANNELS.HEARTBEAT,
       (event: IpcMainEvent, heartbeat: DesktopPlaybackHeartbeat) => {
-        if (!isFromKickWorker(event)) return;
-        void engine
+        const runtime = runtimeForSender(event);
+        if (!runtime) return;
+        void runtime.engine
           .handleHeartbeat(heartbeat)
-          .then((snap) => publishSnapshot(snap))
+          .then((snap) => publishAccountSnapshot(runtime.accountId, snap))
           .catch(() => {});
       },
     );
@@ -1008,10 +1027,11 @@ if (!gotSingleInstanceLock) {
     ipcMain.on(
       WORKER_IPC_CHANNELS.API_TAP,
       (event: IpcMainEvent, data: WorkerApiTapPayload) => {
-        if (!isFromKickWorker(event) || !data) return;
-        void engine
+        const runtime = runtimeForSender(event);
+        if (!runtime || !data) return;
+        void runtime.engine
           .handleApiTap(data.endpointPath, data.payload, data.capturedAt)
-          .then((snap) => publishSnapshot(snap))
+          .then((snap) => publishAccountSnapshot(runtime.accountId, snap))
           .catch(() => {});
       },
     );
@@ -1019,10 +1039,11 @@ if (!gotSingleInstanceLock) {
     ipcMain.on(
       WORKER_IPC_CHANNELS.DOM_PROFILE,
       (event: IpcMainEvent, data: WorkerDomProfilePayload) => {
-        if (!isFromKickWorker(event) || !data) return;
-        void engine
+        const runtime = runtimeForSender(event);
+        if (!runtime || !data) return;
+        void runtime.engine
           .handleDomProfile(data.snapshot, data.capturedAt)
-          .then((snap) => publishSnapshot(snap))
+          .then((snap) => publishAccountSnapshot(runtime.accountId, snap))
           .catch(() => {});
       },
     );
@@ -1030,10 +1051,11 @@ if (!gotSingleInstanceLock) {
     ipcMain.on(
       WORKER_IPC_CHANNELS.DOM_REWARDS,
       (event: IpcMainEvent, data: WorkerDomRewardsPayload) => {
-        if (!isFromKickWorker(event) || !data) return;
-        void engine
+        const runtime = runtimeForSender(event);
+        if (!runtime || !data) return;
+        void runtime.engine
           .handleDomRewards(data.snapshot, data.capturedAt)
-          .then((snap) => publishSnapshot(snap))
+          .then((snap) => publishAccountSnapshot(runtime.accountId, snap))
           .catch(() => {});
       },
     );
@@ -1041,14 +1063,15 @@ if (!gotSingleInstanceLock) {
     ipcMain.on(
       WORKER_IPC_CHANNELS.AUTO_CLAIM_RESULT,
       (event: IpcMainEvent, result: DesktopAutoClaimResult) => {
-        if (!isFromKickWorker(event) || !result) return;
-        void engine
+        const runtime = runtimeForSender(event);
+        if (!runtime || !result) return;
+        void runtime.engine
           .handleAutoClaimResult(result)
           .then((snap) => {
-            publishSnapshot(snap);
+            publishAccountSnapshot(runtime.accountId, snap);
             if (result.attempted) {
               const t = setTimeout(() => {
-                void runAccountSyncTick().catch(() => {});
+                void runtime.runAccountSyncTick().catch(() => {});
               }, 1_500);
               t.unref?.();
             }
@@ -1096,39 +1119,44 @@ if (!gotSingleInstanceLock) {
       appendWorkerLog(`twitch-keeper-init-failed: ${err instanceof Error ? err.message : String(err)}`);
     });
 
-    // Reconcile startup state, mute worker, update tray, and start background timers
-    const startupSnapshot = await engine.reconcileStartup();
-    lastKnownHasSessionCookie = startupSnapshot.status.hasSavedSessionCookie;
-    publishSnapshot(startupSnapshot);
+    // Reconcile startup state for every account, mute workers, update tray,
+    // and start background timers.
+    for (const runtime of enabledRuntimes()) {
+      const snap = await runtime.engine.reconcileStartup();
+      publishAccountSnapshot(runtime.accountId, snap);
+    }
+    const startupSnapshot =
+      lastSnapshotByAccount.get(activeAccountId) ??
+      (await activeRuntime().engine.getSnapshot());
+    publishAccountSnapshot(activeAccountId, startupSnapshot);
 
     if (!startupSnapshot.desktopConfig.startMinimizedToTray) {
       openOrFocusDashboard();
     }
 
-    if (
-      startupSnapshot.appState.keeperConfig.enabled &&
-      startupSnapshot.appState.keeperRuntime.playbackState !== 'auth_blocked'
-    ) {
-      void runAccountSyncTick({ skipAutoPoll: true })
-        .then(() => runPollTick())
-        .catch(() => {});
-    } else {
-      void runAccountSyncTick({ skipAutoPoll: true }).catch(() => {});
-    }
+    void forEachRuntime(async (runtime) => {
+      const snap = lastSnapshotByAccount.get(runtime.accountId);
+      const shouldPoll = Boolean(
+        snap?.appState.keeperConfig.enabled &&
+          snap.appState.keeperRuntime.playbackState !== 'auth_blocked',
+      );
+      await runtime.runAccountSyncTick({ skipAutoPoll: true });
+      if (shouldPoll) await runtime.runPollTick();
+    }).catch(() => {});
 
     pollTimer = setInterval(() => {
-      void runPollTick().catch(() => {});
+      void runPollTickAll().catch(() => {});
     }, POLL_INTERVAL_MS);
 
     watchdogTimer = setInterval(() => {
-      void engine
-        .checkWatchdog()
-        .then((snap) => publishSnapshot(snap))
-        .catch(() => {});
+      void forEachRuntime(async (runtime) => {
+        const snap = await runtime.engine.checkWatchdog();
+        publishAccountSnapshot(runtime.accountId, snap);
+      }).catch(() => {});
     }, WATCHDOG_INTERVAL_MS);
 
     dropsTimer = setInterval(() => {
-      void runAccountSyncTick().catch(() => {});
+      void runAccountSyncTickAll().catch(() => {});
     }, DROPS_SCAN_INTERVAL_MS);
 
     if (twitchKeeper.isEnabled()) {
@@ -1142,9 +1170,9 @@ if (!gotSingleInstanceLock) {
 
     void badgeRadarScanner.scanNow(startupSnapshot.desktopConfig).catch(() => {});
     const badgeTimer = setInterval(() => {
-      void engine
-        .getSnapshot()
-        .then((snap) => badgeRadarScanner.scanNow(snap.desktopConfig))
+      void configStore
+        .loadDesktopConfig()
+        .then((cfg) => badgeRadarScanner.scanNow(cfg))
         .catch(() => {});
     }, BADGE_SCAN_INTERVAL_MS);
     badgeTimer.unref?.();
@@ -1156,7 +1184,7 @@ if (!gotSingleInstanceLock) {
       if (idleCheckInFlight || isQuitting) return;
       idleCheckInFlight = true;
       try {
-        const engineSnap = await engine.getSnapshot();
+        const engineSnap = await activeRuntime().engine.getSnapshot();
         const fullSnap = attachAllStatus(engineSnap);
         const idleSeconds = powerMonitor.getSystemIdleTime();
         const decision = evaluateSystemIdleAutoStart({
@@ -1184,7 +1212,16 @@ if (!gotSingleInstanceLock) {
           appendWorkerLog(
             `[idle] PC idle >= ${fullSnap.desktopConfig.autoStartOnIdleMinutes}m; auto-starting Kick background farming`,
           );
-          await dispatchAndPublish({ type: 'KEEPER_START' });
+          // Every signed-in account starts, not only the one on screen.
+          for (const runtime of enabledRuntimes()) {
+            const snap = lastSnapshotByAccount.get(runtime.accountId);
+            const canStart =
+              Boolean(snap?.status.hasSavedSessionCookie || snap?.appState.profileProgress) &&
+              snap?.appState.keeperRuntime.playbackState !== 'auth_blocked' &&
+              !snap?.appState.keeperConfig.enabled;
+            if (!canStart) continue;
+            await dispatchAndPublish({ type: 'KEEPER_START' }, runtime.accountId);
+          }
         }
         if (decision.startTwitch) {
           appendWorkerLog(
