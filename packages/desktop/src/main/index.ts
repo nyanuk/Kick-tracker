@@ -294,8 +294,8 @@ if (!gotSingleInstanceLock) {
     };
 
     /** One switcher line per account slot, built from each runtime's last snapshot. */
-    const buildAccountSummaries = (config: DesktopConfig): KickAccountSummary[] =>
-      config.kickAccounts.map((acc) => {
+    const buildAccountSummaries = (): KickAccountSummary[] =>
+      currentConfig.kickAccounts.map((acc) => {
         const snap = lastSnapshotByAccount.get(acc.id);
         const state = snap?.appState;
         return {
@@ -313,10 +313,14 @@ if (!gotSingleInstanceLock) {
 
     const attachAllStatus = (snapshot: DesktopStateSnapshot): DesktopStateSnapshot => {
       const withTwitch = twitchKeeperRef ? twitchKeeperRef.attachStatus(snapshot) : snapshot;
+      // A tick that started before an account slot changed still carries the
+      // config it loaded back then. Publishing that would roll the switcher
+      // back, so the account view always comes from the live config.
       const withAccounts: DesktopStateSnapshot = {
         ...withTwitch,
+        desktopConfig: currentConfig,
         accountId: activeAccountId,
-        accounts: buildAccountSummaries(withTwitch.desktopConfig),
+        accounts: buildAccountSummaries(),
       };
       if (!badgeRadarRef) return withAccounts;
       return {
