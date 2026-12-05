@@ -976,6 +976,53 @@
         filter: grayscale(0.6);
       }
 
+      /* Kick account switcher strip in the header */
+      .kd-account-switcher {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        margin-top: 6px;
+      }
+
+      .kd-account-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 10px;
+        border: 1px solid var(--kd-border);
+        border-radius: 999px;
+        font-size: 11px;
+        line-height: 1.5;
+        transition: border-color var(--kd-fast) ease, background-color var(--kd-fast) ease;
+      }
+
+      .kd-account-chip:hover:not(:disabled) {
+        border-color: rgba(83, 252, 24, 0.45);
+      }
+
+      .kd-account-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        flex: none;
+      }
+
+      .kd-account-chip-sub {
+        font-size: 10px;
+        opacity: 0.75;
+      }
+
+      .kd-account-add {
+        border-style: dashed;
+      }
+
+      .kd-account-rename {
+        max-width: 160px;
+        padding: 2px 8px;
+        font-size: 11px;
+      }
+
       /* Long tables: skip layout/paint for off-screen rows */
       .kd-table tbody tr {
         content-visibility: auto;

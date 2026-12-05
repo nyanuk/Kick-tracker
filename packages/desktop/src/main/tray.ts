@@ -15,9 +15,11 @@ function normalizeSlug(slug: string | null | undefined): string | null {
  * - `Kick Tracker • Lvl 63 (75%) • Watching #1 xqc`
  * - `Kick Tracker • Lvl 63 (75%) • Stopped`
  * - `Kick Tracker • Auth Needed`
+ * - `Kick Tracker • Account 2 • Lvl 7 (12%) • Watching xqc`
  */
-export function buildTrayTooltip(appState: AppState): string {
+export function buildTrayTooltip(appState: AppState, accountLabel?: string | null): string {
   const parts: string[] = ['Kick Tracker'];
+  if (accountLabel) parts.push(accountLabel);
 
   if (appState.profileProgress) {
     const level = appState.profileProgress.level;
@@ -93,7 +95,14 @@ export function createTrayController(options: TrayControllerOptions): TrayContro
 
   function update(snapshot: DesktopStateSnapshot): void {
     const { appState, desktopConfig, status } = snapshot;
-    const tooltip = buildTrayTooltip(appState);
+    const accounts = snapshot.accounts ?? [];
+    const enabledAccounts = accounts.filter((acc) => acc.enabled);
+    const multiAccount = enabledAccounts.length > 1;
+    const activeAccount = accounts.find((acc) => acc.id === snapshot.accountId);
+    const tooltip = buildTrayTooltip(
+      appState,
+      multiAccount ? (activeAccount?.username ?? activeAccount?.label ?? null) : null,
+    );
     if (tooltip !== lastTooltip) {
       lastTooltip = tooltip;
       tray.setToolTip(tooltip);
@@ -105,6 +114,10 @@ export function createTrayController(options: TrayControllerOptions): TrayContro
       status.isPreviewUnmuted,
       desktopConfig.resourceSaverEnabled,
       desktopConfig.workerMode,
+      snapshot.accountId ?? '',
+      enabledAccounts
+        .map((acc) => `${acc.id}:${acc.label}:${acc.farming ? 1 : 0}`)
+        .join(','),
     ].join('|');
     if (menuKey === lastMenuKey) {
       return;
@@ -179,6 +192,38 @@ export function createTrayController(options: TrayControllerOptions): TrayContro
         })),
       },
       audioMenuItem,
+    ];
+
+    if (multiAccount) {
+      template.push({ type: 'separator' }, {
+        label: 'Accounts',
+        submenu: enabledAccounts.flatMap((acc): MenuItemConstructorOptions[] => [
+          {
+            label: `${acc.username ?? acc.label}${acc.farming ? ' — farming' : ''}`,
+            type: 'radio' as const,
+            checked: acc.id === snapshot.accountId,
+            click: () => {
+              void options.onDispatchAction({
+                type: 'SET_ACTIVE_KICK_ACCOUNT',
+                accountId: acc.id,
+              });
+            },
+          },
+          {
+            label: acc.farming ? `  Stop ${acc.label}` : `  Start ${acc.label}`,
+            click: () => {
+              void options.onDispatchAction({
+                type: 'FOR_ACCOUNT',
+                accountId: acc.id,
+                action: { type: acc.farming ? 'KEEPER_STOP' : 'KEEPER_START' },
+              });
+            },
+          },
+        ]),
+      });
+    }
+
+    template.push(
       { type: 'separator' },
       {
         label: 'Quit Kick Tracker',
@@ -186,7 +231,7 @@ export function createTrayController(options: TrayControllerOptions): TrayContro
           options.onQuit();
         },
       },
-    ];
+    );
 
     tray.setContextMenu(Menu.buildFromTemplate(template));
   }

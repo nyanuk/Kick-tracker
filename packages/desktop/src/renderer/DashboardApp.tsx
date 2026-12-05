@@ -11,6 +11,7 @@ import type {
   DesktopStateSnapshot,
   DesktopUpdateCheckResult,
 } from '../shared/ipc.js';
+import type { KickAccountId } from '../shared/kickAccounts.js';
 import { KICK_THEME } from './theme.js';
 import {
   deriveDashboardMetrics,
@@ -30,6 +31,7 @@ import { TWITCH_SECTIONS, TwitchTab, type TwitchSection } from './tabs/TwitchTab
 import { BadgeRadarTab } from './tabs/BadgeRadarTab.js';
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette.js';
 import { ToastStack, useToasts } from './components/ToastStack.js';
+import { AccountSwitcher } from './components/AccountSwitcher.js';
 import { ActiveSessionOverlay } from './components/ActiveSessionOverlay.js';
 import { APP_VERSION } from './appVersion.js';
 import {
@@ -423,6 +425,8 @@ export function DashboardApp({
   }
 
   const { appState, desktopConfig, status } = snapshot;
+  const accounts = snapshot.accounts ?? [];
+  const activeAccountId = snapshot.accountId ?? desktopConfig.activeKickAccountId;
   const metrics = memoMetrics;
   const statusPill = memoStatusPill;
   const pillStyle = getToneStyle(statusPill.tone);
@@ -1007,6 +1011,31 @@ export function DashboardApp({
               <div className="kd-muted kd-mono kd-brand-sub">
                 {appState.profileProgress?.username || 'Profile not synced'} • {metrics.levelSummaryText}
               </div>
+              <AccountSwitcher
+                accounts={accounts}
+                activeAccountId={activeAccountId}
+                onSwitch={(accountId) => {
+                  void dispatch({ type: 'SET_ACTIVE_KICK_ACCOUNT', accountId });
+                }}
+                onEnable={(accountId) => {
+                  void dispatch({
+                    type: 'SET_KICK_ACCOUNT_ENABLED',
+                    accountId,
+                    enabled: true,
+                  }).then((res) => {
+                    if (res.ok) {
+                      pushToast(
+                        'success',
+                        'Second account added. Sign in to it from Kick Settings.',
+                      );
+                      void dispatch({ type: 'SET_ACTIVE_KICK_ACCOUNT', accountId });
+                    }
+                  });
+                }}
+                onRename={(accountId: KickAccountId, label: string) => {
+                  void dispatch({ type: 'RENAME_KICK_ACCOUNT', accountId, label });
+                }}
+              />
             </div>
           </div>
 

@@ -37,6 +37,11 @@ export interface KickAccountRuntimeOptions {
    * go stale the moment either account saves.
    */
   configStore: DesktopFileStore;
+  /**
+   * Name to put in front of this account's notifications, or null while only
+   * one account runs and the prefix would just be noise.
+   */
+  notifyPrefix?: () => string | null;
   isAppQuitting: () => boolean;
   resolveExtensionDistPath: () => string;
   getBrowserInfo: () => DefaultBrowserInfo | undefined;
@@ -137,7 +142,12 @@ export function createKickAccountRuntime(
         .catch(() => {});
     },
     notify: async (key, title, message) => {
-      await notifier.notifyOnce(`${accountId}:${key}`, title, message);
+      const prefix = options.notifyPrefix?.();
+      await notifier.notifyOnce(
+        `${accountId}:${key}`,
+        prefix ? `${prefix} • ${title}` : title,
+        message,
+      );
     },
     onUserClosedPreview: () => {
       if (!engine) return;

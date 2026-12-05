@@ -255,6 +255,9 @@ if (!gotSingleInstanceLock) {
     const runtimes = new Map<KickAccountId, KickAccountRuntime>();
     const lastSnapshotByAccount = new Map<KickAccountId, DesktopStateSnapshot>();
     let activeAccountId: KickAccountId = initialConfig.activeKickAccountId;
+    // Latest desktopConfig, kept in sync so sync callers (tray, notifications)
+    // don't have to await a store read.
+    let currentConfig: DesktopConfig = initialConfig;
     const runtimeFor = (accountId: KickAccountId): KickAccountRuntime | null =>
       runtimes.get(accountId) ?? null;
     const activeRuntime = (): KickAccountRuntime => {
@@ -393,6 +396,11 @@ if (!gotSingleInstanceLock) {
         collectiblesCache,
         appendWorkerLog,
         configStore,
+        notifyPrefix: () => {
+          if (runtimes.size < 2) return null;
+          const slot = currentConfig.kickAccounts.find((acc) => acc.id === accountId);
+          return slot?.label ?? accountId;
+        },
         isAppQuitting: () => isQuitting,
         resolveExtensionDistPath,
         getBrowserInfo: () => defaultBrowserInfo,
@@ -627,6 +635,7 @@ if (!gotSingleInstanceLock) {
       }
 
       const saved = await configStore.saveDesktopConfig(next);
+      currentConfig = saved;
       for (const slot of saved.kickAccounts) {
         syncRuntimeForSlot(slot.id, slot.enabled);
       }
@@ -694,6 +703,7 @@ if (!gotSingleInstanceLock) {
           ? await importStateWithTwitch(action, runtime)
           : await engine.dispatchAction(action);
       if (action.type === 'UPDATE_DESKTOP_CONFIG') {
+        currentConfig = result.snapshot.desktopConfig;
         for (const other of enabledRuntimes()) {
           await other.worker.syncDesktopConfig(result.snapshot.desktopConfig);
         }
