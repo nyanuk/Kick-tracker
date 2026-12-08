@@ -2,6 +2,14 @@
 
 All notable changes to Kick Tracker are documented here.
 
+## [0.6.0] - 2026-12-08
+
+### Fixed
+- **Background players no longer leak memory for days (built with Claude Code):**
+  - A healthy background player only ever reloaded during stall recovery, so it sat on the same Kick page for as long as the app ran, growing its HLS buffers and JS heap the whole time. A two-day run was holding 3.2 GB across 16 processes and burning 0.64 CPU cores non-stop.
+  - The watchdog now reloads a player once it has stayed loaded for `workerRecycleHours` (new setting in `desktopConfig.json`, default `6`, `0` disables it, clamped to `72`).
+  - The recycle runs only on the healthy watchdog path, so it can never race stall recovery or the reload backoff, and is skipped while the Kick window is visible so it cannot interrupt a preview.
+
 ## [0.5.0] - 2026-12-05
 
 ### Added
