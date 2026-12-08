@@ -561,8 +561,32 @@ function applyDebugAndParsedUpdates(
 export function createDesktopKeeperEngine(
   options: DesktopKeeperEngineOptions,
 ): DesktopKeeperEngine {
-  const { store, actions, notifier } = options;
+  const { store, actions: rawActions, notifier } = options;
   const enqueue = createSerialQueue();
+
+  /**
+   * When the background player last (re)loaded, or null once it has reloaded
+   * and the clock has not been restarted yet. Every reload and navigate goes
+   * through the wrapper below, so the periodic recycle only ever fires for a
+   * player that has genuinely been sitting loaded that whole time.
+   *
+   * The wrapper clears it rather than stamping it: the engine takes its time
+   * from the injected `nowMs`, never the wall clock, and the next healthy
+   * watchdog tick restarts the clock from that.
+   */
+  let workerLoadedAtMs: number | null = null;
+
+  const actions: DesktopKeeperActions = {
+    ...rawActions,
+    async reloadWorker(): Promise<void> {
+      await rawActions.reloadWorker();
+      workerLoadedAtMs = null;
+    },
+    async navigateWorker(url: string): Promise<void> {
+      await rawActions.navigateWorker(url);
+      workerLoadedAtMs = null;
+    },
+  };
 
   let runtimeStatus: DesktopRuntimeStatus = createDefaultRuntimeStatus();
   let lastHeartbeatTracker: WorkerPlaybackTracker = {
@@ -1383,6 +1407,37 @@ export function createDesktopKeeperEngine(
       lastHeartbeatAtMs: null,
     };
     watchdog = createEmptyWatchdog();
+  }
+
+  /**
+   * Reload a healthy background player once it has stayed loaded for
+   * `workerRecycleHours`. A Kick page left running for days keeps growing its
+   * HLS buffers and JS heap, and nothing else in the app ever releases that
+   * memory: reloads otherwise only happen during stall recovery. Called only
+   * from the healthy watchdog path, so it can never race recovery, and skipped
+   * while the window is visible so it cannot yank a preview away.
+   */
+  async function maybeRecycleWorker(
+    desktopConfig: DesktopConfig,
+    nowMs: number,
+  ): Promise<void> {
+    if (desktopConfig.workerRecycleHours <= 0) return;
+    if (runtimeStatus.isKickWindowVisible) return;
+
+    // First healthy tick after startup, or a clock that moved backwards.
+    if (workerLoadedAtMs === null || nowMs < workerLoadedAtMs) {
+      workerLoadedAtMs = nowMs;
+      return;
+    }
+
+    const recycleAfterMs = desktopConfig.workerRecycleHours * 3_600_000;
+    if (nowMs - workerLoadedAtMs < recycleAfterMs) return;
+
+    // The wrapper clears workerLoadedAtMs, so the next healthy tick restarts
+    // the clock. That holds even when the underlying reload is a no-op because
+    // the window is already gone.
+    await actions.reloadWorker();
+    await refreshWorkerMemoryMb();
   }
 
   async function refreshWorkerMemoryMb(): Promise<void> {
@@ -3687,6 +3742,7 @@ export function createDesktopKeeperEngine(
         const silenceMs = nowMs - baselineMs;
 
         if (silenceMs < thresholdMs) {
+          await maybeRecycleWorker(desktopConfig, nowMs);
           await evaluateXpStagnation(state, desktopConfig, nowMs);
           return buildSnapshot(state, desktopConfig);
         }

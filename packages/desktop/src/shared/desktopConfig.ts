@@ -26,6 +26,11 @@ export interface DesktopConfig {
   autoStartOnIdleEnabled: boolean;
   /** Minutes of OS inactivity before background farming auto-starts (default 30). */
   autoStartOnIdleMinutes: number;
+  /**
+   * Hours a healthy background player may stay loaded before it is reloaded to
+   * release accumulated HLS buffers and JS heap. 0 disables the recycle.
+   */
+  workerRecycleHours: number;
   /** Optional GitHub token (Contents: Read) used to check/download private-repo releases. */
   githubUpdateToken: string | null;
   /** Optional Discord Bot token used by Badge Radar to read a badge-alert channel. */
@@ -76,6 +81,9 @@ export const MIN_XP_STAGNATION_THRESHOLD_MINUTES = 1;
 export const MAX_XP_STAGNATION_THRESHOLD_MINUTES = 240;
 export const MIN_AUTO_START_IDLE_MINUTES = 5;
 export const MAX_AUTO_START_IDLE_MINUTES = 240;
+/** 0 means "never recycle"; the normalizer clamps anything above 72h. */
+export const MIN_WORKER_RECYCLE_HOURS = 0;
+export const MAX_WORKER_RECYCLE_HOURS = 72;
 
 const VALID_WORKER_MODES: readonly DesktopWorkerMode[] = [
   'hidden',
@@ -98,6 +106,7 @@ export function createDefaultDesktopConfig(): DesktopConfig {
     xpStagnationThresholdMinutes: 25,
     autoStartOnIdleEnabled: true,
     autoStartOnIdleMinutes: 30,
+    workerRecycleHours: 6,
     githubUpdateToken: null,
     discordBotToken: null,
     discordChannelId: null,
@@ -162,6 +171,17 @@ export function normalizeDesktopConfig(raw: unknown): DesktopConfig {
     );
   }
 
+  let workerRecycleHours = defaults.workerRecycleHours;
+  if (
+    typeof raw.workerRecycleHours === 'number' &&
+    Number.isFinite(raw.workerRecycleHours)
+  ) {
+    workerRecycleHours = Math.min(
+      MAX_WORKER_RECYCLE_HOURS,
+      Math.max(MIN_WORKER_RECYCLE_HOURS, Math.round(raw.workerRecycleHours)),
+    );
+  }
+
   const githubUpdateToken =
     typeof raw.githubUpdateToken === 'string' && raw.githubUpdateToken.trim() !== ''
       ? raw.githubUpdateToken.trim()
@@ -196,6 +216,7 @@ export function normalizeDesktopConfig(raw: unknown): DesktopConfig {
     xpStagnationThresholdMinutes,
     autoStartOnIdleEnabled,
     autoStartOnIdleMinutes,
+    workerRecycleHours,
     githubUpdateToken,
     discordBotToken,
     discordChannelId,

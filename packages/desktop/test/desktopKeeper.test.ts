@@ -656,6 +656,7 @@ describe('desktopKeeperEngine', () => {
       xpStagnationThresholdMinutes: 30,
       autoStartOnIdleEnabled: true,
       autoStartOnIdleMinutes: 30,
+      workerRecycleHours: 6,
       githubUpdateToken: null,
       discordBotToken: null,
       discordChannelId: null,
@@ -2651,5 +2652,156 @@ describe('desktopKeeperEngine', () => {
       ),
     ).toBe(true);
     expect(mock.notifications.some((n) => n.key === 'drop-new:drop-brand-new')).toBe(true);
+  });
+});
+
+describe('desktopKeeperEngine worker recycle', () => {
+  const HOUR_MS = 3_600_000;
+
+  async function setupHealthyKeeper(workerRecycleHours: number) {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    await store.updateAppState((prev) => ({
+      ...prev,
+      keeperConfig: { ...prev.keeperConfig, enabled: true },
+      keeperRuntime: {
+        ...prev.keeperRuntime,
+        activeChannelSlug: 'xqc',
+        playbackState: 'playing',
+      },
+    }));
+    const config = await store.loadDesktopConfig();
+    await store.saveDesktopConfig({ ...config, workerRecycleHours });
+
+    const mock = createMockActions();
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+    return { engine, mock };
+  }
+
+  /** Healthy beat, then a watchdog tick 1s later: always the non-stall path. */
+  async function beatThenTick(
+    engine: DesktopKeeperEngine,
+    atMs: number,
+    currentTime: number,
+    channelSlug = 'xqc',
+  ): Promise<void> {
+    await engine.handleHeartbeat(makeHeartbeat({ channelSlug, currentTime }, atMs), atMs);
+    await engine.checkWatchdog(atMs + 1_000);
+  }
+
+  it('reloads a healthy worker once it has stayed loaded for workerRecycleHours', async () => {
+    const { engine, mock } = await setupHealthyKeeper(6);
+    const t0 = Date.parse('2026-12-08T10:00:00.000Z');
+
+    await beatThenTick(engine, t0, 100);
+    expect(mock.reloadCount).toBe(0);
+
+    // Just under the window: still untouched.
+    await beatThenTick(engine, t0 + 6 * HOUR_MS - 60_000, 200);
+    expect(mock.reloadCount).toBe(0);
+
+    // Past the window: recycled exactly once.
+    await beatThenTick(engine, t0 + 6 * HOUR_MS, 300);
+    expect(mock.reloadCount).toBe(1);
+  });
+
+  it('restarts the window after a recycle instead of reloading every tick', async () => {
+    const { engine, mock } = await setupHealthyKeeper(6);
+    const t0 = Date.parse('2026-12-08T10:00:00.000Z');
+
+    await beatThenTick(engine, t0, 100);
+    await beatThenTick(engine, t0 + 6 * HOUR_MS, 200);
+    expect(mock.reloadCount).toBe(1);
+
+    // The reload clears the clock; this tick is what restarts it, at t0+7h+1s.
+    await beatThenTick(engine, t0 + 7 * HOUR_MS, 300);
+    expect(mock.reloadCount).toBe(1);
+
+    // Not quite a full window since that restart.
+    await beatThenTick(engine, t0 + 12 * HOUR_MS, 400);
+    expect(mock.reloadCount).toBe(1);
+
+    // A full window since the restart: recycled a second time.
+    await beatThenTick(engine, t0 + 13 * HOUR_MS + 1_000, 500);
+    expect(mock.reloadCount).toBe(2);
+  });
+
+  it('never recycles when workerRecycleHours is 0', async () => {
+    const { engine, mock } = await setupHealthyKeeper(0);
+    const t0 = Date.parse('2026-12-08T10:00:00.000Z');
+
+    await beatThenTick(engine, t0, 100);
+    await beatThenTick(engine, t0 + 48 * HOUR_MS, 200);
+    expect(mock.reloadCount).toBe(0);
+  });
+
+  it('skips the recycle while the Kick window is visible', async () => {
+    const { engine, mock } = await setupHealthyKeeper(6);
+    const t0 = Date.parse('2026-12-08T10:00:00.000Z');
+
+    await beatThenTick(engine, t0, 100);
+    await engine.setKickWindowVisible(true, t0 + 1_000);
+    const reloadsAfterShow = mock.reloadCount;
+
+    await beatThenTick(engine, t0 + 6 * HOUR_MS, 200);
+    expect(mock.reloadCount).toBe(reloadsAfterShow);
+
+    // Hidden again, the next tick past the window recycles.
+    await engine.setKickWindowVisible(false, t0 + 6 * HOUR_MS + 2_000);
+    await beatThenTick(engine, t0 + 6 * HOUR_MS + 3_000, 300);
+    expect(mock.reloadCount).toBe(reloadsAfterShow + 1);
+  });
+
+  it('treats a poll-cycle channel switch as a fresh load so it does not recycle early', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const config = await store.loadDesktopConfig();
+    await store.saveDesktopConfig({ ...config, workerRecycleHours: 6 });
+
+    const mock = createMockActions();
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+    const t0 = Date.parse('2026-12-08T10:00:00.000Z');
+
+    await engine.dispatchAction(
+      {
+        type: 'KEEPER_UPDATE_CONFIG',
+        patch: {
+          priorityChannels: ['xqc'],
+          fallbackMode: 'backup_list',
+          fallbackChannels: ['trainwreckstv'],
+        },
+      },
+      t0,
+    );
+    await engine.dispatchAction({ type: 'KEEPER_START' }, t0 + 1_000);
+
+    // Five hours of healthy playback on the priority channel.
+    await beatThenTick(engine, t0 + 5 * HOUR_MS, 100);
+    expect(mock.reloadCount).toBe(0);
+
+    // xqc drops offline, so the poll cycle navigates to the fallback.
+    const switchAt = t0 + 5 * HOUR_MS + 10_000;
+    const navigationsBefore = mock.navigatedUrls.length;
+    await engine.runPollCycle(
+      {
+        xqc: { slug: 'xqc', isLive: false },
+        trainwreckstv: { slug: 'trainwreckstv', isLive: true, viewerCount: 9000 },
+      },
+      switchAt,
+    );
+    expect(mock.navigatedUrls.length).toBeGreaterThan(navigationsBefore);
+    const reloadsAfterSwitch = mock.reloadCount;
+
+    // The navigate cleared the clock; this tick restarts it on the new channel.
+    await beatThenTick(engine, switchAt + 10_000, 200, 'trainwreckstv');
+    expect(mock.reloadCount).toBe(reloadsAfterSwitch);
+
+    // Four hours on is nine hours since startup, but only four since loading.
+    await beatThenTick(engine, switchAt + 4 * HOUR_MS, 300, 'trainwreckstv');
+    expect(mock.reloadCount).toBe(reloadsAfterSwitch);
+
+    // A full window after the switch it does recycle.
+    await beatThenTick(engine, switchAt + 6 * HOUR_MS + 10_000, 400, 'trainwreckstv');
+    expect(mock.reloadCount).toBe(reloadsAfterSwitch + 1);
   });
 });
