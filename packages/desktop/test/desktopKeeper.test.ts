@@ -1888,7 +1888,7 @@ describe('desktopKeeperEngine', () => {
         categorySlug: 'counter-strike-2',
         eligibleChannelSlugs: [],
         startsAt: null,
-        endsAt: '2026-12-10T00:00:00.000Z',
+        endsAt: new Date(Date.now() + 10 * 86_400_000).toISOString(),
         status: 'active' as const,
         progressMinutes: 30,
         maxRequiredMinutes: 120,
