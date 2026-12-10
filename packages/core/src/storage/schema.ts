@@ -314,6 +314,60 @@ export interface TwitchState {
   dropsLastScannedAt: string | null;
 }
 
+/** Why an auto-chat line was sent. */
+export type AutoChatSource = 'scheduled' | 'copycat';
+
+/** Opt-in "join the spam train" behaviour: repeat what chat is repeating. */
+export interface AutoChatCopycatConfig {
+  enabled: boolean; // MUST default to false
+  minDistinctSenders: number; // how many different users must post the same line
+  windowSeconds: number; // how far back repeats are counted
+  delaySeconds: number; // wait this long after the train before joining it
+  maxLength: number; // never copy a line longer than this
+  maxPerSession: number;
+  blocklist: string[]; // substrings that are never copied
+}
+
+export interface AutoChatConfig {
+  enabled: boolean; // MUST default to false
+  channels: string[]; // empty = every kick.com channel tab
+  messages: string[]; // sent in order, then from the top again
+  intervalMinutes: number;
+  jitterSeconds: number; // deterministic spread so sends are not clockwork
+  maxPerSession: number; // hard cap of scheduled lines per channel per day
+  minGapSeconds: number; // floor between any two sends, scheduled or copycat
+  startDelaySeconds: number; // read chat this long before the first send
+  requirePlaying: boolean; // only send while the player is actually playing
+  copycat: AutoChatCopycatConfig;
+}
+
+export interface AutoChatLogEntry {
+  at: string;
+  channelSlug: string | null;
+  text: string;
+  source: AutoChatSource;
+}
+
+/** Counters for one channel on one local day. */
+export interface AutoChatSession {
+  sent: number; // scheduled lines
+  copied: number; // copycat lines
+  lastSentAtIso: string;
+}
+
+export interface AutoChatRuntime {
+  sessions: Record<string, AutoChatSession>; // keyed `${slug}|${localDate}`, today only
+  lastSentAtIso: string | null; // across all channels
+  lastSentText: string | null;
+  nextRotationIndex: number;
+  log: AutoChatLogEntry[]; // cap 50
+}
+
+export interface AutoChatState {
+  config: AutoChatConfig;
+  runtime: AutoChatRuntime;
+}
+
 /**
  * Create a fresh Twitch state block with safe defaults (Twitch disabled,
  * drop auto-claim off, channel points auto-claim on).
@@ -396,6 +450,8 @@ export interface AppState {
   uiPrefs: UiPrefs;
   debugCaptures: DebugCaptureEntry[]; // cap 30
   twitch?: TwitchState; // absent until Twitch support is first used
+  /** Scheduled/copycat chat sending; absent until auto-chat is first configured. */
+  autoChat?: AutoChatState;
   /** All-time totals; absent in states written before this was added. */
   lifetimeStats?: LifetimeStats;
 }

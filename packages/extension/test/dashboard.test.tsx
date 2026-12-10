@@ -492,10 +492,13 @@ describe('Dashboard 4-tab UI & analytics integration', () => {
         onUpdateUiPrefs: async () => ({ ok: true as const }),
         onUpdateStreakResetHour: async () => ({ ok: true as const }),
         onUpdateKeeperConfig: async () => ({ ok: true as const }),
+        onUpdateAutoChatConfig: async () => ({ ok: true as const }),
+        onClearAutoChatLog: async () => ({ ok: true as const }),
         onImportState: async () => ({ ok: true as const }),
       }),
     );
 
+    expect(html).toContain('Auto-Chat');
     expect(html).toContain('Daily Reward Ready');
     expect(html).toContain('3-Hour Case Ready');
     expect(html).toContain('Priority #1 Live');

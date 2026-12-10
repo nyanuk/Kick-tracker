@@ -27,6 +27,7 @@ import {
   type XpSample,
 } from './schema.js';
 import { mergeCollectiblesCatalog } from '../parsers/accountSyncParser.js';
+import { normalizeAutoChatState } from '../chat/autoChat.js';
 
 export type ImportResult =
   | { ok: true; state: AppState }
@@ -476,6 +477,9 @@ function sanitizeKickStateForExport(state: AppState): AppState {
       healthLog: tailSlice(state.keeperRuntime.healthLog, MAX_HEALTH_LOG_ENTRIES),
     },
     lifetimeStats: normalizeLifetimeStats(state.lifetimeStats),
+    ...(state.autoChat === undefined || state.autoChat === null
+      ? {}
+      : { autoChat: normalizeAutoChatState(state.autoChat) }),
   };
 }
 
@@ -572,6 +576,9 @@ function validateAppStateShape(raw: Record<string, unknown>): raw is Record<stri
     if (FORBIDDEN_KEYS.has(slug) || !isChannelStats(stats)) {
       return false;
     }
+  }
+  if (raw.autoChat !== undefined && raw.autoChat !== null && !isPlainObject(raw.autoChat)) {
+    return false;
   }
   if (raw.twitch !== undefined && raw.twitch !== null) {
     // Twitch fields are normalized leniently, but a non-object block or a
@@ -829,6 +836,9 @@ export function importStateFromJson(
         existingState.lifetimeStats,
         incoming.lifetimeStats,
       ),
+      ...(existingState.autoChat || incoming.autoChat
+        ? { autoChat: normalizeAutoChatState(existingState.autoChat ?? incoming.autoChat) }
+        : {}),
       ...(mergedTwitch ? { twitch: mergedTwitch } : {}),
     },
   };

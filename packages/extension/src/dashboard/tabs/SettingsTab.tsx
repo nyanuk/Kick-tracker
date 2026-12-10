@@ -4,6 +4,7 @@ import {
   exportRewardsToCsv,
   exportStateToJson,
   type AppState,
+  type AutoChatConfig,
   type KeeperConfig,
   type NotificationPrefs,
   type UiPrefs,
@@ -16,12 +17,15 @@ import {
   sendRuntimeRequest,
   type SubmitManualRewardResult,
 } from '../../shared/trackerView.js';
+import { AutoChatSettings } from './AutoChatSettings.js';
 
 export interface SettingsTabProps {
   state: AppState;
   onUpdateUiPrefs: (patch: Partial<UiPrefs>) => Promise<SubmitManualRewardResult>;
   onUpdateStreakResetHour: (resetHourLocal: number) => Promise<SubmitManualRewardResult>;
   onUpdateKeeperConfig: (patch: Partial<KeeperConfig>) => Promise<SubmitManualRewardResult>;
+  onUpdateAutoChatConfig: (patch: Partial<AutoChatConfig>) => Promise<SubmitManualRewardResult>;
+  onClearAutoChatLog: () => Promise<SubmitManualRewardResult>;
   onImportState: (
     rawJson: string,
     mode: 'replace' | 'merge',
@@ -85,6 +89,8 @@ export function SettingsTab({
   onUpdateUiPrefs,
   onUpdateStreakResetHour,
   onUpdateKeeperConfig,
+  onUpdateAutoChatConfig,
+  onClearAutoChatLog,
   onImportState,
 }: SettingsTabProps) {
   const [warningHoursDraft, setWarningHoursDraft] = useState<string>(
@@ -431,6 +437,12 @@ export function SettingsTab({
           </div>
         </section>
       </div>
+
+      <AutoChatSettings
+        autoChat={state.autoChat}
+        onUpdateConfig={onUpdateAutoChatConfig}
+        onClearLog={onClearAutoChatLog}
+      />
 
       <section
         className="kd-card"

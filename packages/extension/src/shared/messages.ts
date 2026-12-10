@@ -1,5 +1,7 @@
 import type {
   AppState,
+  AutoChatConfig,
+  AutoChatSource,
   ChannelLiveInfo,
   DomProfileSnapshot,
   DomRewardsModalSnapshot,
@@ -50,7 +52,16 @@ export type ExtensionRuntimeMessage =
   | { type: 'AUTO_CLAIM_RESULT'; attempted: boolean; cycleKey: string; abortedReason?: string }
   | { type: 'OPEN_DASHBOARD' }
   | { type: 'DESKTOP_AUTH_SYNC'; port: number; state: string }
-  | { type: 'KEEPER_CLEAR_AUTH_BLOCKED' };
+  | { type: 'KEEPER_CLEAR_AUTH_BLOCKED' }
+  | { type: 'AUTO_CHAT_UPDATE_CONFIG'; patch: Partial<AutoChatConfig> }
+  | {
+      type: 'AUTO_CHAT_SENT';
+      channelSlug: string;
+      sessionKey: string;
+      text: string;
+      source: AutoChatSource;
+    }
+  | { type: 'AUTO_CHAT_CLEAR_LOG' };
 
 export type TabCommandMessage =
   | { type: 'SOFT_PLAY_RECOVER' }

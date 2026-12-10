@@ -2,6 +2,14 @@
 
 All notable changes to Kick Tracker are documented here.
 
+## [Unreleased]
+
+### Added
+- **Auto-Chat in the extension (built with Claude Code):**
+  - New **Settings → Auto-Chat** section posts your own messages in Kick chat on a schedule, with a per-channel daily cap, an optional channel list and a wait before the first message. Off by default.
+  - Optional **Copy what chat is repeating**: when several people post the same short line or emote, it is posted too after a short delay. Links, mentions and commands are never copied.
+  - Never overwrites a draft in the chat box, never sends from two tabs at once, and waits two minutes after Kick refuses a message.
+
 ## [0.6.0] - 2026-12-08
 
 ### Fixed
