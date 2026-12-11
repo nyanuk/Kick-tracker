@@ -1,6 +1,7 @@
 import type {
   AccountSyncSummary,
   AppState,
+  AutoChatConfig,
   ChannelLiveInfo,
   DropCampaignProgress,
   KeeperConfig,
@@ -121,6 +122,8 @@ export interface DesktopRuntimeStatus {
     syncing: boolean;
   };
   activeSession: ActiveSessionTelemetry | null;
+  /** What Auto-Chat is waiting for or why it could not send; null while off. */
+  autoChatStatus: string | null;
   /** Twitch worker status; attached by the main process when Twitch support is loaded. */
   twitch?: TwitchRuntimeStatus;
   /** Badge Radar scan results; attached by the main process when loaded. */
@@ -189,6 +192,9 @@ export type DesktopRendererAction =
   | { type: 'OPEN_COLLECTIBLES_PAGE' }
   | { type: 'CLAIM_READY_NOW' }
   | { type: 'CLEAR_AUTH_BLOCKED' }
+  | { type: 'AUTO_CHAT_UPDATE_CONFIG'; patch: Partial<AutoChatConfig> }
+  | { type: 'AUTO_CHAT_SEND_NOW' }
+  | { type: 'AUTO_CHAT_CLEAR_LOG' }
   | { type: 'SCAN_BADGE_RADAR' }
   | TwitchRendererAction;
 
@@ -300,5 +306,6 @@ export function createDefaultRuntimeStatus(): DesktopRuntimeStatus {
       syncing: false,
     },
     activeSession: null,
+    autoChatStatus: null,
   };
 }

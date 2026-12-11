@@ -62,6 +62,7 @@ export {
   normalizeChatText,
   isCopyableChatText,
   findRepeatedChatMessage,
+  nextScheduledLine,
   planAutoChatSend,
   recordAutoChatSend,
   type ChatObservation,

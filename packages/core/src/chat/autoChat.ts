@@ -41,7 +41,7 @@ export function createDefaultAutoChatConfig(): AutoChatConfig {
     maxPerSession: 5,
     minGapSeconds: 45,
     startDelaySeconds: 60,
-    requirePlaying: true,
+    liveOnly: true,
     copycat: {
       enabled: false,
       minDistinctSenders: 4,
@@ -173,7 +173,7 @@ export function normalizeAutoChatConfig(raw: unknown): AutoChatConfig {
       defaults.minGapSeconds,
     ),
     startDelaySeconds: clampInt(value.startDelaySeconds, 0, 3600, defaults.startDelaySeconds),
-    requirePlaying: value.requirePlaying !== false,
+    liveOnly: value.liveOnly !== false,
     copycat: normalizeCopycat(value.copycat),
   };
 }
@@ -389,9 +389,7 @@ export interface AutoChatPlanInput {
   nowMs: number;
   channelSlug: string | null;
   sessionKey: string | null;
-  playing: boolean;
-  chatReady: boolean;
-  /** When this tab started watching chat, used for the read-first delay. */
+  /** When auto-chat started on this channel, used for the read-first delay. */
   sessionStartedAtMs: number;
   observations: ChatObservation[];
 }
@@ -424,30 +422,24 @@ export function planAutoChatSend(input: AutoChatPlanInput): AutoChatPlan {
   if (!config.enabled) {
     return { action: 'idle', reason: 'Auto-chat is off.' };
   }
-  if (!input.chatReady) {
-    return { action: 'idle', reason: 'Chat input not available (signed out or chat closed).' };
-  }
-  if (config.requirePlaying && !input.playing) {
-    return { action: 'idle', reason: 'Player is not playing.' };
-  }
   if (!sessionKey || !channelSlug) {
-    return { action: 'idle', reason: 'No channel detected on this tab.' };
+    return { action: 'idle', reason: 'no channel.' };
   }
   if (config.channels.length > 0 && !config.channels.includes(channelSlug.toLowerCase())) {
-    return { action: 'idle', reason: `Auto-chat is not enabled for ${channelSlug}.` };
+    return { action: 'idle', reason: 'not in the channel list.' };
   }
 
   const { runtime } = input;
   const session = runtime.sessions[sessionKey];
-  const sinceStartMs = nowMs - input.sessionStartedAtMs;
-  if (sinceStartMs < config.startDelaySeconds * 1000) {
-    return { action: 'idle', reason: 'Reading chat before the first message.' };
+  const firstAtMs = input.sessionStartedAtMs + config.startDelaySeconds * 1000;
+  if (nowMs < firstAtMs) {
+    return { action: 'idle', reason: `starting ${inMinutes(firstAtMs - nowMs)}.` };
   }
 
   const lastSentAtMs = runtime.lastSentAtIso ? Date.parse(runtime.lastSentAtIso) : Number.NaN;
   const hasLastSent = !Number.isNaN(lastSentAtMs);
   if (hasLastSent && nowMs - lastSentAtMs < config.minGapSeconds * 1000) {
-    return { action: 'idle', reason: 'Minimum gap between messages has not passed.' };
+    return { action: 'idle', reason: 'short pause after the last message.' };
   }
 
   if (config.copycat.enabled && (session?.copied ?? 0) < config.copycat.maxPerSession) {
@@ -465,11 +457,11 @@ export function planAutoChatSend(input: AutoChatPlanInput): AutoChatPlan {
 
   const pool = config.messages;
   if (pool.length === 0) {
-    return { action: 'idle', reason: 'No scheduled messages configured.' };
+    return { action: 'idle', reason: 'no scheduled messages written.' };
   }
   const sent = session?.sent ?? 0;
   if (sent >= config.maxPerSession) {
-    return { action: 'idle', reason: 'Daily message cap for this channel reached.' };
+    return { action: 'idle', reason: 'daily limit reached.' };
   }
 
   // The interval is per channel; only the minimum gap above is global.
@@ -479,17 +471,33 @@ export function planAutoChatSend(input: AutoChatPlanInput): AutoChatPlan {
       config.jitterSeconds > 0
         ? hashString(`${sessionKey}:${sent}`) % (config.jitterSeconds * 1000)
         : 0;
-    if (nowMs - lastHereMs < config.intervalMinutes * 60_000 + jitterMs) {
-      return { action: 'idle', reason: 'Next scheduled message is not due yet.' };
+    const dueAtMs = lastHereMs + config.intervalMinutes * 60_000 + jitterMs;
+    if (nowMs < dueAtMs) {
+      return { action: 'idle', reason: `next message ${inMinutes(dueAtMs - nowMs)}.` };
     }
   }
 
-  // Skip a line identical to the previous send; chats often reject duplicates.
+  const next = nextScheduledLine({ config, runtime });
+  return next
+    ? { action: 'send', source: 'scheduled', text: next, reason: 'scheduled message is due.' }
+    : { action: 'idle', reason: 'no scheduled messages written.' };
+}
+
+function inMinutes(ms: number): string {
+  return `in about ${Math.max(1, Math.ceil(ms / 60_000))} min`;
+}
+
+/**
+ * The next line in the rotation, or null when none is written. Skips a line
+ * identical to the previous send, because chats often reject duplicates.
+ */
+export function nextScheduledLine({ config, runtime }: AutoChatState): string | null {
+  const pool = config.messages;
+  if (pool.length === 0) return null;
   const lastText = runtime.lastSentText ? normalizeChatText(runtime.lastSentText) : null;
   const start = runtime.nextRotationIndex % pool.length;
   const ordered = [...pool.slice(start), ...pool.slice(0, start)];
-  const next = ordered.find((line) => normalizeChatText(line) !== lastText) ?? ordered[0];
-  return { action: 'send', source: 'scheduled', text: next, reason: 'Scheduled message is due.' };
+  return ordered.find((line) => normalizeChatText(line) !== lastText) ?? ordered[0];
 }
 
 export interface AutoChatSendRecord {

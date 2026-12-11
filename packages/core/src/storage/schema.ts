@@ -330,14 +330,14 @@ export interface AutoChatCopycatConfig {
 
 export interface AutoChatConfig {
   enabled: boolean; // MUST default to false
-  channels: string[]; // empty = every kick.com channel tab
+  channels: string[]; // empty = whichever channel the app is watching
   messages: string[]; // sent in order, then from the top again
   intervalMinutes: number;
   jitterSeconds: number; // deterministic spread so sends are not clockwork
   maxPerSession: number; // hard cap of scheduled lines per channel per day
   minGapSeconds: number; // floor between any two sends, scheduled or copycat
   startDelaySeconds: number; // read chat this long before the first send
-  requirePlaying: boolean; // only send while the player is actually playing
+  liveOnly: boolean; // only send while the stream is live
   copycat: AutoChatCopycatConfig;
 }
 

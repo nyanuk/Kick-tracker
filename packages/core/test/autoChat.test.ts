@@ -38,8 +38,6 @@ function plan(state: AutoChatState, overrides: Partial<AutoChatPlanInput> = {}) 
     nowMs,
     channelSlug,
     sessionKey: autoChatSessionKey(channelSlug, nowMs),
-    playing: true,
-    chatReady: true,
     sessionStartedAtMs: NOW - 10 * MINUTE,
     observations: [],
     ...overrides,
@@ -67,13 +65,10 @@ function train(text: string, senders: number, atMs: number): ChatObservation[] {
 }
 
 describe('planAutoChatSend', () => {
-  it('is off by default and stays idle when the page is not ready', () => {
+  it('is off by default and only runs on listed channels', () => {
     expect(createDefaultAutoChatState().config.enabled).toBe(false);
     expect(createDefaultAutoChatState().config.copycat.enabled).toBe(false);
     expect(plan(makeState({ enabled: false })).action).toBe('idle');
-    expect(plan(makeState(), { chatReady: false }).action).toBe('idle');
-    expect(plan(makeState(), { playing: false }).action).toBe('idle');
-    expect(plan(makeState({ requirePlaying: false }), { playing: false }).action).toBe('send');
     expect(plan(makeState({ channels: ['other'] })).action).toBe('idle');
   });
 

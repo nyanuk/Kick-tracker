@@ -21,6 +21,7 @@ import type {
   DesktopUpdateCheckResult,
 } from '../../shared/ipc.js';
 import { KICK_THEME } from '../theme.js';
+import { AutoChatSettings } from '../components/AutoChatSettings.js';
 import { CollapsibleSection } from '../components/CollapsibleSection.js';
 import { APP_VERSION } from '../appVersion.js';
 import {
@@ -876,6 +877,15 @@ export function SettingsTab({
           </details>
         </div>
       </CollapsibleSection>
+      )}
+
+      {showKick && onDispatch && (
+        <AutoChatSettings
+          autoChat={state.autoChat}
+          status={status?.autoChatStatus ?? null}
+          defaultOpen={Boolean(forcedSection)}
+          onDispatch={onDispatch}
+        />
       )}
 
       {showKick && (

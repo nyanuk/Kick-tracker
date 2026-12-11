@@ -6,13 +6,16 @@ import {
   type AutoChatCopycatConfig,
   type AutoChatState,
 } from '@kick-tracker/core';
-import { KICK_THEME } from '../../shared/theme.js';
-import { formatDateTimeCompact, type SubmitManualRewardResult } from '../../shared/trackerView.js';
+import type { DesktopRendererAction } from '../../shared/ipc.js';
+import { formatDateTimeCompact, type DesktopActionOutcome } from '../desktopView.js';
+import { CollapsibleSection } from './CollapsibleSection.js';
 
 export interface AutoChatSettingsProps {
   autoChat: AutoChatState | undefined;
-  onUpdateConfig: (patch: Partial<AutoChatConfig>) => Promise<SubmitManualRewardResult>;
-  onClearLog: () => Promise<SubmitManualRewardResult>;
+  /** Live line from the engine: what it is waiting for, or why a send failed. */
+  status: string | null;
+  defaultOpen?: boolean;
+  onDispatch: (action: DesktopRendererAction) => Promise<DesktopActionOutcome>;
 }
 
 interface NumberFieldProps {
@@ -56,52 +59,55 @@ function NumberField({ label, value, min, max, onCommit }: NumberFieldProps) {
   );
 }
 
-export function AutoChatSettings({ autoChat, onUpdateConfig, onClearLog }: AutoChatSettingsProps) {
+export function AutoChatSettings({
+  autoChat,
+  status,
+  defaultOpen,
+  onDispatch,
+}: AutoChatSettingsProps) {
   const { config, runtime } = autoChat ?? createDefaultAutoChatState();
   const savedMessages = config.messages.join('\n');
   const savedChannels = config.channels.join(', ');
   const [messagesDraft, setMessagesDraft] = useState(savedMessages);
   const [channelsDraft, setChannelsDraft] = useState(savedChannels);
   const [error, setError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
 
   useEffect(() => setMessagesDraft(savedMessages), [savedMessages]);
   useEffect(() => setChannelsDraft(savedChannels), [savedChannels]);
 
-  const run = async (action: Promise<SubmitManualRewardResult>): Promise<void> => {
+  const run = async (action: DesktopRendererAction): Promise<void> => {
     setError(null);
-    const res = await action;
+    const res = await onDispatch(action);
     if (!res.ok) setError(res.error);
   };
-  const update = (patch: Partial<AutoChatConfig>): void => void run(onUpdateConfig(patch));
+  const update = (patch: Partial<AutoChatConfig>): void =>
+    void run({ type: 'AUTO_CHAT_UPDATE_CONFIG', patch });
+  const sendNow = async (): Promise<void> => {
+    setSending(true);
+    await run({ type: 'AUTO_CHAT_SEND_NOW' }).finally(() => setSending(false));
+  };
   const updateCopycat = (patch: Partial<AutoChatCopycatConfig>): void =>
     update({ copycat: { ...config.copycat, ...patch } });
 
   const recentSends = runtime.log.slice(-10).reverse();
 
   return (
-    <section
-      className="kd-card"
-      style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
+    <CollapsibleSection
+      title="Auto-Chat"
+      subtitle="Posts your messages in Kick chat from this app, on a schedule. Off by default."
+      defaultOpen={defaultOpen}
+      summaryRight={
+        <span
+          className={
+            config.enabled ? 'kd-badge kd-pill-live kd-mono' : 'kd-badge kd-pill-muted kd-mono'
+          }
+        >
+          Auto-Chat: {config.enabled ? 'ON' : 'OFF'}
+        </span>
+      }
     >
-      <div style={{ marginBottom: '10px' }}>
-        <h2 className="kd-section-title">Auto-Chat</h2>
-        <p className="kd-muted kd-subtext">
-          Posts your messages in chat while you have a channel open. You must be signed in to Kick
-          and the chat panel must be visible. Changes reach open tabs within 15 seconds.
-        </p>
-      </div>
-
-      {error && <div className="kd-alert">{error}</div>}
-
-      <div
-        className="kd-alert"
-        style={{
-          background: 'rgba(245, 158, 11, 0.12)',
-          borderColor: 'rgba(245, 158, 11, 0.45)',
-          color: '#FDE68A',
-          marginBottom: '12px',
-        }}
-      >
+      <div className="kd-alert kd-alert-warn" style={{ marginBottom: '12px' }}>
         <strong>Risk:</strong> Moderators or Kick can time out or ban accounts for automated
         messages. Keep the count low.
       </div>
@@ -110,8 +116,8 @@ export function AutoChatSettings({ autoChat, onUpdateConfig, onClearLog }: AutoC
         <label className="kd-toggle-row">
           <div>
             <div style={{ fontWeight: 700 }}>Send messages for me</div>
-            <div className="kd-muted" style={{ fontSize: '11px' }}>
-              Off by default.
+            <div className="kd-meta-sm" role="status">
+              {status ?? 'Uses the Kick account you are signed in to here.'}
             </div>
           </div>
           <input
@@ -137,7 +143,7 @@ export function AutoChatSettings({ autoChat, onUpdateConfig, onClearLog }: AutoC
         </label>
 
         <label className="kd-field">
-          <span>Only in these channels (comma separated, empty = every channel you open)</span>
+          <span>Only in these channels (comma separated, empty = the one the app is watching)</span>
           <input
             type="text"
             className="kd-input"
@@ -176,18 +182,18 @@ export function AutoChatSettings({ autoChat, onUpdateConfig, onClearLog }: AutoC
         </div>
 
         <label className="kd-toggle-row">
-          <div style={{ fontWeight: 600 }}>Only while the stream is live and playing</div>
+          <div style={{ fontWeight: 600 }}>Only while the stream is live</div>
           <input
             type="checkbox"
-            checked={config.requirePlaying}
-            onChange={(e) => update({ requirePlaying: e.target.checked })}
+            checked={config.liveOnly}
+            onChange={(e) => update({ liveOnly: e.target.checked })}
           />
         </label>
 
         <label className="kd-toggle-row">
           <div>
             <div style={{ fontWeight: 600 }}>Copy what chat is repeating</div>
-            <div className="kd-muted" style={{ fontSize: '11px' }}>
+            <div className="kd-meta-sm">
               When several people post the same short message or emote, post it too. Links,
               mentions and commands are never copied.
             </div>
@@ -232,11 +238,31 @@ export function AutoChatSettings({ autoChat, onUpdateConfig, onClearLog }: AutoC
           </div>
         )}
 
+        <div className="kd-row" style={{ justifyContent: 'flex-start', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="kd-btn kd-btn-sm"
+            disabled={sending || config.messages.length === 0}
+            onClick={() => void sendNow()}
+          >
+            {sending ? 'Sending…' : 'Send one now'}
+          </button>
+          <span className="kd-meta-sm">
+            Posts your next message for real in{' '}
+            {config.channels[0] ?? 'the channel the app is watching'}.
+          </span>
+        </div>
+        {error && <div className="kd-alert">{error}</div>}
+
         {recentSends.length > 0 && (
           <div className="kd-subcard">
             <div className="kd-row" style={{ marginBottom: '8px' }}>
               <strong style={{ fontSize: '13px' }}>Recently sent</strong>
-              <button type="button" className="kd-btn" onClick={() => void run(onClearLog())}>
+              <button
+                type="button"
+                className="kd-btn kd-btn-sm"
+                onClick={() => void run({ type: 'AUTO_CHAT_CLEAR_LOG' })}
+              >
                 Clear list
               </button>
             </div>
@@ -250,6 +276,6 @@ export function AutoChatSettings({ autoChat, onUpdateConfig, onClearLog }: AutoC
           </div>
         )}
       </div>
-    </section>
+    </CollapsibleSection>
   );
 }

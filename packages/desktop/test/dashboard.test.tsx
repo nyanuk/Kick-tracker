@@ -595,6 +595,7 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
       createElement(SettingsTab, {
         state: snapshot.appState,
         desktopConfig: snapshot.desktopConfig,
+        onDispatch: async () => ({ ok: true as const }),
         onUpdateUiPrefs: async () => ({ ok: true as const }),
         onUpdateStreakResetHour: async () => ({ ok: true as const }),
         onUpdateKeeperConfig: async () => ({ ok: true as const }),
@@ -605,6 +606,7 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
       }),
     );
 
+    expect(html).toContain('Send one now');
     expect(html).toContain('Daily Reward Ready');
     expect(html).toContain('3-Hour Case Ready');
     expect(html).toContain('Priority #1 Live');

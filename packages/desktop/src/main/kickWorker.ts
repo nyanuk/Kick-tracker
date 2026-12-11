@@ -32,6 +32,14 @@ import type { SavedCookieSummary } from '../shared/ipc.js';
 import { WORKER_IPC_CHANNELS } from '../shared/workerIpc.js';
 import type { KickCookieVault, PersistedKickCookie } from './cookieVault.js';
 import type { DesktopKeeperActions, DesktopWorkerCommand } from './desktopKeeper.js';
+import {
+  fetchChatChannel,
+  fetchChatHistory,
+  sendKickChatMessage,
+  type ChatChannelInfo,
+  type ChatHistoryLine,
+  type ChatSendOutcome,
+} from './kickChat.js';
 import { installResourceFilter, type ResourceFilterSession } from './resourceFilter.js';
 
 export const KICK_WORKER_PARTITION = 'persist:kick';
@@ -2382,6 +2390,23 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
         sessionToken,
         campaignId,
         rewardId,
+      });
+    },
+
+    fetchChatChannel(slug: string): Promise<ChatChannelInfo | null> {
+      return fetchChatChannel(slug, resolveSessionFetch() ?? globalThis.fetch);
+    },
+
+    fetchChatHistory(channelId: number): Promise<ChatHistoryLine[]> {
+      return fetchChatHistory(channelId, resolveSessionFetch() ?? globalThis.fetch);
+    },
+
+    async sendChatMessage(chatroomId: number, text: string): Promise<ChatSendOutcome> {
+      return sendKickChatMessage({
+        chatroomId,
+        text,
+        sessionToken: decodeCookieToken(await readRawSessionToken()),
+        fetchFn: resolveSessionFetch() ?? globalThis.fetch,
       });
     },
 

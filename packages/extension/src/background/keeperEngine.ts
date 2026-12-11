@@ -4,14 +4,11 @@ import {
   appendXpSample,
   buildRewardDedupeKey,
   computeStreakTimers,
-  createDefaultAutoChatState,
   isAutoClaimCutoffReached,
-  normalizeAutoChatConfig,
   importStateFromJson,
   parseDomProfileSnapshot,
   parseDomRewardsModalSnapshot,
   parseKickApiPayload,
-  recordAutoChatSend,
   recordWatchHeartbeat,
   resolveTargetChannel,
   sanitizeDebugPayload,
@@ -1843,44 +1840,6 @@ export async function applyRuntimeMessage(
         state,
         response: { ok: true, state },
       };
-    }
-
-    case 'AUTO_CHAT_UPDATE_CONFIG': {
-      const autoChat = state.autoChat ?? createDefaultAutoChatState();
-      const nextState: AppState = {
-        ...state,
-        autoChat: {
-          ...autoChat,
-          config: normalizeAutoChatConfig({ ...autoChat.config, ...msg.patch }),
-        },
-      };
-      return { state: nextState, response: { ok: true, state: nextState } };
-    }
-
-    case 'AUTO_CHAT_SENT': {
-      const nextState: AppState = {
-        ...state,
-        autoChat: recordAutoChatSend(state.autoChat ?? createDefaultAutoChatState(), {
-          atIso: nowIso,
-          channelSlug: msg.channelSlug,
-          sessionKey: msg.sessionKey,
-          text: msg.text,
-          source: msg.source,
-        }),
-      };
-      return { state: nextState, response: { ok: true, state: nextState } };
-    }
-
-    case 'AUTO_CHAT_CLEAR_LOG': {
-      if (!state.autoChat) return { state, response: { ok: true, state } };
-      const nextState: AppState = {
-        ...state,
-        autoChat: {
-          ...state.autoChat,
-          runtime: { ...state.autoChat.runtime, log: [] },
-        },
-      };
-      return { state: nextState, response: { ok: true, state: nextState } };
     }
 
     case 'KEEPER_CLEAR_AUTH_BLOCKED': {

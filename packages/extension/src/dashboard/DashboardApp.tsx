@@ -453,15 +453,6 @@ export function DashboardApp({
             onUpdateUiPrefs={handleUpdateUiPrefs}
             onUpdateStreakResetHour={handleUpdateStreakResetHour}
             onUpdateKeeperConfig={handleUpdateKeeperConfig}
-            onUpdateAutoChatConfig={(patch) =>
-              sendMutation(
-                { type: 'AUTO_CHAT_UPDATE_CONFIG', patch },
-                'Failed to update Auto-Chat settings.',
-              )
-            }
-            onClearAutoChatLog={() =>
-              sendMutation({ type: 'AUTO_CHAT_CLEAR_LOG' }, 'Failed to clear the Auto-Chat list.')
-            }
             onImportState={handleImportState}
           />
         )}

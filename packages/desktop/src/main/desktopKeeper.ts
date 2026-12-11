@@ -7,6 +7,7 @@ import {
   buildBacklogRewardsFromCatalog,
   buildRewardDedupeKey,
   computeStreakTimers,
+  createDefaultAutoChatState,
   extractClaimedDropRewards,
   formatWatchMinutes,
   formatWatchMinutesText,
@@ -17,6 +18,7 @@ import {
   parseDomProfileSnapshot,
   parseDomRewardsModalSnapshot,
   parseGamificationChallengesPayload,
+  normalizeAutoChatConfig,
   parseKickApiPayload,
   parseUserRewardsInventoryPayload,
   recordWatchHeartbeat,
@@ -62,6 +64,7 @@ import type {
   CookieImportOutcome,
   DropClaimOutcome,
 } from './kickWorker.js';
+import { createAutoChatRunner, type AutoChatActions, type AutoChatRunInput } from './autoChat.js';
 import type { DesktopNotifier } from './notifier.js';
 
 const HEALTHY_RESET_DURATION_MS = 30_000;
@@ -81,7 +84,7 @@ export interface DesktopWorkerCommand {
   cycleKey?: string;
 }
 
-export interface DesktopKeeperActions {
+export interface DesktopKeeperActions extends Partial<AutoChatActions> {
   navigateWorker(url: string): Promise<void>;
   reloadWorker(): Promise<void>;
   setWorkerMuted(muted: boolean): Promise<void>;
@@ -187,6 +190,8 @@ export interface DesktopKeeperEngine {
     nowMs?: number,
   ): Promise<DesktopStateSnapshot>;
   checkWatchdog(nowMs?: number): Promise<DesktopStateSnapshot>;
+  /** Auto-Chat step; resolves to null when nothing changed. */
+  runAutoChat(nowMs?: number): Promise<DesktopStateSnapshot | null>;
   reconcileStartup(nowMs?: number): Promise<DesktopStateSnapshot>;
   setKickWindowVisible(visible: boolean, nowMs?: number): Promise<DesktopStateSnapshot>;
   updateSavedCookieSummary(summary: SavedCookieSummary): Promise<DesktopStateSnapshot>;
@@ -587,6 +592,20 @@ export function createDesktopKeeperEngine(
       workerLoadedAtMs = null;
     },
   };
+
+  const { fetchChatChannel, fetchChatHistory, sendChatMessage } = rawActions;
+  const autoChatRunner =
+    fetchChatChannel && fetchChatHistory && sendChatMessage
+      ? createAutoChatRunner({ fetchChatChannel, fetchChatHistory, sendChatMessage })
+      : null;
+
+  function autoChatInput(state: AppState, nowMs: number): AutoChatRunInput {
+    return {
+      autoChat: state.autoChat ?? createDefaultAutoChatState(),
+      watchedSlug: state.keeperConfig.enabled ? state.keeperRuntime.activeChannelSlug : null,
+      nowMs,
+    };
+  }
 
   let runtimeStatus: DesktopRuntimeStatus = createDefaultRuntimeStatus();
   let lastHeartbeatTracker: WorkerPlaybackTracker = {
@@ -2614,6 +2633,49 @@ export function createDesktopKeeperEngine(
             return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
           }
 
+          case 'AUTO_CHAT_UPDATE_CONFIG': {
+            const { autoChat } = autoChatInput(state, nowMs);
+            const config = normalizeAutoChatConfig({ ...autoChat.config, ...action.patch });
+            if (config.enabled !== autoChat.config.enabled) {
+              runtimeStatus.autoChatStatus = config.enabled ? 'Starting…' : null;
+            }
+            const saved = await persistIfChanged(state, {
+              ...state,
+              autoChat: { ...autoChat, config },
+            });
+            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
+          }
+
+          case 'AUTO_CHAT_SEND_NOW': {
+            if (!autoChatRunner) {
+              return {
+                ok: false,
+                error: 'Chat is not available.',
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            const result = await autoChatRunner.sendNow(autoChatInput(state, nowMs));
+            runtimeStatus.autoChatStatus = result.status;
+            if (result.error) {
+              return {
+                ok: false,
+                error: result.error,
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            const saved = await persistIfChanged(state, { ...state, autoChat: result.autoChat });
+            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
+          }
+
+          case 'AUTO_CHAT_CLEAR_LOG': {
+            const { autoChat } = autoChatInput(state, nowMs);
+            const saved = await persistIfChanged(state, {
+              ...state,
+              autoChat: { ...autoChat, runtime: { ...autoChat.runtime, log: [] } },
+            });
+            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
+          }
+
           case 'UPDATE_UI_PREFS': {
             const patch = action.patch;
             const dailyWatchGoalHours =
@@ -3775,6 +3837,23 @@ export function createDesktopKeeperEngine(
         const saved = await persistIfChanged(state, nextState);
         await evaluateXpStagnation(saved, desktopConfig, nowMs);
         return buildSnapshot(saved, desktopConfig);
+      });
+    },
+
+    runAutoChat(nowMs = Date.now()): Promise<DesktopStateSnapshot | null> {
+      return enqueue(async () => {
+        const state = await store.loadAppState();
+        if (!autoChatRunner || !state.autoChat) return null;
+        const result = await autoChatRunner.tick(autoChatInput(state, nowMs));
+        const sent = result.autoChat !== state.autoChat;
+        // While off, leave the answer to a "send one now" click on screen.
+        const status = result.status ?? runtimeStatus.autoChatStatus;
+        if (!sent && status === runtimeStatus.autoChatStatus) return null;
+        runtimeStatus.autoChatStatus = status;
+        const saved = sent
+          ? await persistIfChanged(state, { ...state, autoChat: result.autoChat })
+          : state;
+        return buildSnapshot(saved, await store.loadDesktopConfig());
       });
     },
 

@@ -80,6 +80,7 @@ import { createTwitchWorkerManager } from './twitchWorker.js';
 const POLL_INTERVAL_MS = 60_000;
 const TWITCH_POLL_INTERVAL_MS = 60_000;
 const WATCHDOG_INTERVAL_MS = 60_000;
+const AUTO_CHAT_INTERVAL_MS = 15_000;
 const DROPS_SCAN_INTERVAL_MS = 5 * 60_000;
 const BADGE_SCAN_INTERVAL_MS = 2 * 60 * 60_000;
 
@@ -154,6 +155,7 @@ if (!gotSingleInstanceLock) {
   let dashboardWindow: BrowserWindow | null = null;
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   let watchdogTimer: ReturnType<typeof setInterval> | null = null;
+  let autoChatTimer: ReturnType<typeof setInterval> | null = null;
   let dropsTimer: ReturnType<typeof setInterval> | null = null;
   let twitchPollTimer: ReturnType<typeof setInterval> | null = null;
   let idleAutoStartTimer: ReturnType<typeof setInterval> | null = null;
@@ -821,6 +823,10 @@ if (!gotSingleInstanceLock) {
         clearInterval(watchdogTimer);
         watchdogTimer = null;
       }
+      if (autoChatTimer !== null) {
+        clearInterval(autoChatTimer);
+        autoChatTimer = null;
+      }
       if (dropsTimer !== null) {
         clearInterval(dropsTimer);
         dropsTimer = null;
@@ -1168,6 +1174,13 @@ if (!gotSingleInstanceLock) {
         publishAccountSnapshot(runtime.accountId, snap);
       }).catch(() => {});
     }, WATCHDOG_INTERVAL_MS);
+
+    autoChatTimer = setInterval(() => {
+      void forEachRuntime(async (runtime) => {
+        const snap = await runtime.engine.runAutoChat();
+        if (snap) publishAccountSnapshot(runtime.accountId, snap);
+      }).catch(() => {});
+    }, AUTO_CHAT_INTERVAL_MS);
 
     dropsTimer = setInterval(() => {
       void runAccountSyncTickAll().catch(() => {});

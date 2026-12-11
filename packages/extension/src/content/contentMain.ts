@@ -1,5 +1,4 @@
 import type { DomProfileSnapshot, DomRewardsModalSnapshot } from '@kick-tracker/core';
-import { startAutoChat } from './autoChat.js';
 import { startDesktopAuthHandoff } from './desktopAuthHandoff.js';
 import { startDomObserver } from './domObserver.js';
 import { mountHud } from './hud/mountHud.js';
@@ -51,14 +50,7 @@ export function startContentMain(win: Window, doc: Document): () => void {
     const stopPlayerMonitor = startPlayerMonitor(doc);
     const unmountHud = mountHud(doc);
     const stopDesktopHandoff = startDesktopAuthHandoff(win, doc);
-    const stopAutoChat = startAutoChat(win, doc);
-    cleanups.push(
-      stopDomObserver,
-      stopPlayerMonitor,
-      unmountHud,
-      stopDesktopHandoff,
-      stopAutoChat,
-    );
+    cleanups.push(stopDomObserver, stopPlayerMonitor, unmountHud, stopDesktopHandoff);
   };
 
   if (doc.readyState !== 'loading' && doc.body) {
