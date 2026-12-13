@@ -48,6 +48,9 @@ export {
   type AutoChatSession,
   type AutoChatRuntime,
   type AutoChatState,
+  type AutoChatOrder,
+  type AutoChatSchedule,
+  type AutoChatTimeWindow,
   type AppState,
   type BadgePlatform,
   type BadgeCostKind,
@@ -71,6 +74,19 @@ export {
   type AutoChatPlan,
   type AutoChatSendRecord,
 } from './chat/autoChat.js';
+export {
+  AUTO_CHAT_DAY_NAMES,
+  AUTO_CHAT_WEEK_DAYS,
+  checkAutoChatSchedule,
+  createDefaultAutoChatSchedule,
+  formatAutoChatMoment,
+  formatMinuteOfDay,
+  isInTimeWindow,
+  isWeeklyTimeAllowed,
+  normalizeAutoChatSchedule,
+  parseMinuteOfDay,
+  type AutoChatScheduleCheck,
+} from './chat/autoChatSchedule.js';
 
 export {
   accumulateLifetimeStats,

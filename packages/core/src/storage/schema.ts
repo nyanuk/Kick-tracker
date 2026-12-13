@@ -328,16 +328,35 @@ export interface AutoChatCopycatConfig {
   blocklist: string[]; // substrings that are never copied
 }
 
+/** A weekly time range in local time; the day is `Date#getDay()` (0 = Sunday). */
+export interface AutoChatTimeWindow {
+  days: number[];
+  startMinute: number; // minutes after midnight
+  endMinute: number; // not after start = runs past midnight
+}
+
+export interface AutoChatSchedule {
+  windows: AutoChatTimeWindow[]; // only send inside these; empty = any time
+  blackouts: AutoChatTimeWindow[]; // never send inside these, wins over windows
+  startDate: string | null; // local YYYY-MM-DD, inclusive
+  endDate: string | null; // local YYYY-MM-DD, inclusive
+}
+
+export type AutoChatOrder = 'in_order' | 'shuffle';
+
 export interface AutoChatConfig {
   enabled: boolean; // MUST default to false
   channels: string[]; // empty = whichever channel the app is watching
   messages: string[]; // sent in order, then from the top again
+  order: AutoChatOrder;
   intervalMinutes: number;
   jitterSeconds: number; // deterministic spread so sends are not clockwork
   maxPerSession: number; // hard cap of scheduled lines per channel per day
   minGapSeconds: number; // floor between any two sends, scheduled or copycat
   startDelaySeconds: number; // read chat this long before the first send
   liveOnly: boolean; // only send while the stream is live
+  schedule: AutoChatSchedule;
+  pausedUntilIso: string | null; // "pause for an hour" and friends
   copycat: AutoChatCopycatConfig;
 }
 

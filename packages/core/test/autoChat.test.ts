@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   autoChatSessionKey,
   createDefaultAppState,
+  createDefaultAutoChatSchedule,
   createDefaultAutoChatState,
+  formatAutoChatMoment,
+  formatMinuteOfDay,
+  isInTimeWindow,
+  isWeeklyTimeAllowed,
+  nextScheduledLine,
+  parseMinuteOfDay,
   exportStateToJson,
   findRepeatedChatMessage,
   importStateFromJson,
@@ -14,6 +21,7 @@ import {
   recordAutoChatSend,
   type AutoChatConfig,
   type AutoChatPlanInput,
+  type AutoChatSchedule,
   type AutoChatState,
   type ChatObservation,
 } from '../src/index.js';
@@ -164,5 +172,81 @@ describe('auto-chat storage', () => {
     expect(replaced.ok && replaced.state.autoChat).toEqual(autoChat);
     const merged = importStateFromJson(exportStateToJson(createDefaultAppState()), state, 'merge');
     expect(merged.ok && merged.state.autoChat).toEqual(autoChat);
+  });
+});
+
+describe('auto-chat send times', () => {
+  // NOW is Friday 11 Dec 2026, 15:00 local time.
+  const at = (day: number, h: number, m = 0) => new Date(2026, 11, day, h, m).getTime();
+  const evenings = { days: [1, 2, 3, 4, 5], startMinute: 18 * 60, endMinute: 23 * 60 };
+  const withSchedule = (schedule: Partial<AutoChatSchedule>, patch: Partial<AutoChatConfig> = {}) =>
+    makeState({ schedule: { ...createDefaultAutoChatSchedule(), ...schedule }, ...patch });
+
+  it('only sends inside the send times and says when the next one starts', () => {
+    const state = withSchedule({ windows: [evenings] });
+    expect(plan(state)).toEqual({ action: 'idle', reason: 'outside your send times, next 18:00.' });
+    expect(plan(state, { nowMs: at(11, 18, 0) }).action).toBe('send');
+    expect(plan(state, { nowMs: at(11, 23, 0) }).reason).toBe('outside your send times, next Mon 18:00.');
+  });
+
+  it('lets "never" times win and runs late windows past midnight', () => {
+    const lateNight = { days: [5], startMinute: 22 * 60, endMinute: 2 * 60 };
+    const state = withSchedule({
+      windows: [lateNight],
+      blackouts: [{ days: [6], startMinute: 0, endMinute: 60 }],
+    });
+    expect(plan(state, { nowMs: at(11, 23, 30) }).action).toBe('send');
+    expect(plan(state, { nowMs: at(12, 0, 30) }).reason).toBe('inside a "never send" time, next 01:00.');
+    expect(plan(state, { nowMs: at(12, 1, 30) }).action).toBe('send');
+    expect(plan(state, { nowMs: at(12, 2, 0) }).action).toBe('idle');
+    expect(isWeeklyTimeAllowed(state.config.schedule, 6, 90)).toBe(true);
+    expect(isInTimeWindow({ days: [0], startMinute: 0, endMinute: 0 }, 0, 1439)).toBe(true);
+  });
+
+  it('keeps to the event dates', () => {
+    const before = withSchedule({ startDate: '2026-12-14', windows: [evenings] });
+    expect(plan(before).reason).toBe('the start date has not come yet, next Mon 18:00.');
+    const over = withSchedule({ endDate: '2026-12-10' });
+    expect(plan(over).reason).toBe('the end date has passed.');
+    expect(plan(withSchedule({ startDate: '2026-12-11', endDate: '2026-12-11' })).action).toBe('send');
+  });
+
+  it('pauses until the given time', () => {
+    const paused = makeState({ pausedUntilIso: new Date(NOW + 30 * MINUTE).toISOString() });
+    expect(plan(paused).reason).toBe('paused until 15:30.');
+    expect(plan(paused, { nowMs: NOW + 31 * MINUTE }).action).toBe('send');
+  });
+
+  it('shuffles without repeating the last line', () => {
+    let state = makeState({ messages: ['a', 'b', 'c'], order: 'shuffle' });
+    const seen = new Set<string>();
+    for (let i = 0; i < 12; i += 1) {
+      const line = nextScheduledLine(state) as string;
+      expect(line).not.toBe(state.runtime.lastSentText);
+      seen.add(line);
+      state = sent(state, line, NOW + i * 20 * MINUTE);
+    }
+    expect(seen.size).toBe(3);
+  });
+
+  it('cleans stored schedules and reads times', () => {
+    const config = normalizeAutoChatConfig({
+      order: 'random',
+      pausedUntilIso: 'soon',
+      schedule: { windows: [{ days: [9, 5, 5, 1], startMinute: 5000, endMinute: -3 }], startDate: '12/24' },
+    });
+    expect(config.order).toBe('in_order');
+    expect(config.pausedUntilIso).toBeNull();
+    expect(config.schedule).toEqual({
+      windows: [{ days: [1, 5], startMinute: 1439, endMinute: 0 }],
+      blackouts: [],
+      startDate: null,
+      endDate: null,
+    });
+    expect(parseMinuteOfDay('7:05')).toBe(425);
+    expect(parseMinuteOfDay('24:00')).toBeNull();
+    expect(formatMinuteOfDay(425)).toBe('07:05');
+    expect(formatAutoChatMoment(at(24, 20), NOW)).toBe('24 Dec 20:00');
+    expect(formatAutoChatMoment(at(12, 9), NOW)).toBe('tomorrow 09:00');
   });
 });

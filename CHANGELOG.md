@@ -6,9 +6,11 @@ All notable changes to Kick Tracker are documented here.
 
 ### Added
 - **Auto-Chat in the app (built with Claude Code):**
-  - New **Kick Settings → Auto-Chat** section posts your own messages in Kick chat on a schedule, with a per-channel daily cap, an optional channel list and a wait before the first message. Off by default, and set separately for each Kick account.
+  - New **Kick → Auto-Chat** page posts your own messages in Kick chat on a schedule, with a per-channel daily cap, an optional channel list and a wait before the first message. Off by default, and set separately for each Kick account.
   - The app sends through Kick's own chat request with the account signed in to the app, so no browser tab has to be open. The section shows what it is waiting for, or why Kick refused a message (followers-only, slow mode, banned and so on); after a refusal it waits two minutes.
   - **Send one now** posts the next message straight away, to check that it works.
+  - **Send times**: only send inside chosen weekly time ranges (presets for evenings, weekdays and weekends; ranges may run past midnight), never inside "never send" ranges, and only between optional event dates. A week grid shows when messages may go out, and the status says when the next allowed time is.
+  - **Pause 1 hour** / **Pause for today**, random or top-to-bottom message order, an editable copy blocklist, and today's count per channel.
   - Optional **Copy what chat is repeating**: when several people post the same short line or emote, it is posted too after a short delay. Links, mentions and commands are never copied.
 
 ## [0.6.0] - 2026-12-08

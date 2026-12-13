@@ -9,6 +9,7 @@ import {
   RARITY_ORDER,
   type AppState,
   type RewardUnpackRecord,
+  createDefaultAutoChatState,
 } from '@kick-tracker/core';
 import { createDefaultDesktopConfig, type DesktopConfig } from '../src/shared/desktopConfig.js';
 import { createDefaultRuntimeStatus, type DesktopStateSnapshot } from '../src/shared/ipc.js';
@@ -595,7 +596,6 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
       createElement(SettingsTab, {
         state: snapshot.appState,
         desktopConfig: snapshot.desktopConfig,
-        onDispatch: async () => ({ ok: true as const }),
         onUpdateUiPrefs: async () => ({ ok: true as const }),
         onUpdateStreakResetHour: async () => ({ ok: true as const }),
         onUpdateKeeperConfig: async () => ({ ok: true as const }),
@@ -606,7 +606,6 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
       }),
     );
 
-    expect(html).toContain('Send one now');
     expect(html).toContain('Daily Reward Ready');
     expect(html).toContain('3-Hour Case Ready');
     expect(html).toContain('Priority #1 Live');
@@ -661,6 +660,48 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(html).toContain('Open Kick Window');
   });
 
+  it('renders the Auto-Chat page with its schedule and today counts', () => {
+    const base = createDefaultAutoChatState();
+    const day = new Date(NOW_MS);
+    const key = `streamer|${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+    const snapshot = createPopulatedSnapshot({
+      appState: {
+        ...createPopulatedAppState(),
+        autoChat: {
+          config: {
+            ...base.config,
+            enabled: true,
+            messages: ['hello chat'],
+            channels: ['streamer'],
+            pausedUntilIso: new Date(NOW_MS + 30 * 60_000).toISOString(),
+            schedule: {
+              ...base.config.schedule,
+              windows: [{ days: [1, 2, 3, 4, 5], startMinute: 18 * 60, endMinute: 2 * 60 }],
+              startDate: '2026-12-01',
+            },
+          },
+          runtime: {
+            ...base.runtime,
+            sessions: { [key]: { sent: 2, copied: 1, lastSentAtIso: new Date(NOW_MS).toISOString() } },
+          },
+        },
+      },
+    });
+    const html = renderToStaticMarkup(
+      createElement(DashboardApp, { initialSnapshot: snapshot, initialTab: 'auto-chat', nowMsOverride: NOW_MS }),
+    );
+    expect(html).toContain('Auto-Chat · ON');
+    expect(html).toContain('PAUSED until');
+    expect(html).toContain('Resume');
+    expect(html).toContain('streamer 2/5 +1 copied');
+    expect(html).toContain('Next up: hello chat');
+    expect(html).toContain('Only send at these times');
+    expect(html).toContain('runs past midnight');
+    expect(html).toContain('value="2026-12-01"');
+    // Mon-Fri 18:00-24:00 plus the next morning to 02:00, and one legend swatch.
+    expect(html.match(/kd-week-cell is-on/g)?.length).toBe(5 * 16 + 1);
+  });
+
   it('handles empty default AppState and Fallback status gracefully across all 4 tabs', () => {
     const emptySnapshot: DesktopStateSnapshot = {
       appState: createDefaultAppState('2026-11-28T15:00:00.000Z'),
@@ -668,7 +709,7 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
       status: createDefaultRuntimeStatus(),
     };
 
-    for (const tab of ['overview', 'rewards', 'channels', 'settings'] as const) {
+    for (const tab of ['overview', 'rewards', 'channels', 'auto-chat', 'settings'] as const) {
       const html = renderToStaticMarkup(
         createElement(DashboardApp, {
           initialSnapshot: emptySnapshot,

@@ -2833,6 +2833,55 @@
           transition-timing-function: linear !important;
         }
       }
+
+      /* Auto-Chat week overview */
+      .kd-week {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+      .kd-week-row {
+        display: grid;
+        grid-template-columns: 36px 1fr;
+        align-items: center;
+        gap: 8px;
+      }
+      .kd-week-day {
+        font-size: 11px;
+        color: #9CA3AF;
+      }
+      .kd-week-hours {
+        display: grid;
+        grid-template-columns: repeat(8, 1fr);
+        font-size: 10px;
+        color: #6B7280;
+      }
+      .kd-week-cells {
+        display: grid;
+        grid-template-columns: repeat(48, 1fr);
+        gap: 1px;
+      }
+      .kd-week-cell {
+        display: inline-block;
+        height: 14px;
+        border-radius: 2px;
+        background: #1C2126;
+      }
+      .kd-week-cell.is-on {
+        background: rgba(83, 252, 24, 0.55);
+      }
+      .kd-week-cell.is-blocked {
+        background: rgba(239, 68, 68, 0.45);
+      }
+      .kd-week-cell.is-now {
+        outline: 2px solid #F9FAFB;
+        outline-offset: -1px;
+      }
+      .kd-week-key {
+        width: 12px;
+        height: 12px;
+        vertical-align: -2px;
+      }
     </style>
   </head>
   <body style="margin: 0; background-color: #0B0E0F; color: #F9FAFB;">

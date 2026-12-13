@@ -22,6 +22,7 @@ import {
   type StatusTone,
 } from './desktopView.js';
 import { ChannelsTab } from './tabs/ChannelsTab.js';
+import { AutoChatTab } from './tabs/AutoChatTab.js';
 import { CollectiblesInventoryView } from './components/CollectiblesInventoryView.js';
 import { DropsTab } from './tabs/DropsTab.js';
 import { OverviewTab } from './tabs/OverviewTab.js';
@@ -47,6 +48,7 @@ export type DashboardTabId =
   | 'rewards'
   | 'collectibles'
   | 'channels'
+  | 'auto-chat'
   | 'settings'
   | 'badges'
   | 'kick-settings';
@@ -85,6 +87,7 @@ const KICK_TABS: Array<{ id: DashboardTabId; label: string; shortcut: string | n
   { id: 'rewards', label: 'Rewards', shortcut: 'Alt+4' },
   { id: 'collectibles', label: 'Collectibles', shortcut: 'Alt+5' },
   { id: 'channels', label: 'Channels', shortcut: 'Alt+6' },
+  { id: 'auto-chat', label: 'Auto-Chat', shortcut: null },
   { id: 'kick-settings', label: 'Kick Settings', shortcut: null },
 ];
 
@@ -99,6 +102,7 @@ function resolveInitialTab(initialTab?: DashboardTabId): DashboardTabId {
       hash === 'rewards' ||
       hash === 'collectibles' ||
       hash === 'channels' ||
+      hash === 'auto-chat' ||
       hash === 'settings' ||
       hash === 'badges' ||
       hash === 'kick-settings'
@@ -603,6 +607,8 @@ export function DashboardApp({
         return 'tab open page config preferences discord token updates sign in cookie export import';
       case 'badges':
         return 'tab open page badge radar streamdatabase badgebase free paid alerts';
+      case 'auto-chat':
+        return 'tab open page auto chat messages send schedule spam copy badge event';
       case 'kick-settings':
         return 'tab open page kick settings login cookie auto-claim cutoff streak reset discord backup export';
     }
@@ -618,6 +624,13 @@ export function DashboardApp({
       keywords: tabKeywords(tab.id),
       run: () => handleSelectTab(tab.id),
     })),
+    {
+      id: 'nav-auto-chat',
+      label: 'Go to Auto-Chat',
+      group: 'Navigate',
+      keywords: tabKeywords('auto-chat'),
+      run: () => handleSelectTab('auto-chat'),
+    },
     {
       id: 'nav-kick-settings',
       label: 'Go to Kick Settings',
@@ -1259,7 +1272,11 @@ export function DashboardApp({
               {KICK_TABS.map((tab) => {
                 const active = activeTab === tab.id;
                 const label =
-                  tab.id === 'drops' && dropsBadgeCount > 0 ? `${tab.label} (${dropsBadgeCount})` : tab.label;
+                  tab.id === 'drops' && dropsBadgeCount > 0
+                    ? `${tab.label} (${dropsBadgeCount})`
+                    : tab.id === 'auto-chat' && appState.autoChat?.config.enabled
+                      ? `${tab.label} · ON`
+                      : tab.label;
                 return (
                   <button
                     key={tab.id}
@@ -1731,6 +1748,15 @@ export function DashboardApp({
             onScanDrops={() => dispatch({ type: 'SCAN_DROPS_NOW' })}
             onExportChannelsCsv={() => handleExportCsvDialog('channels')}
             onNavigateTab={handleSelectTab}
+          />
+        )}
+
+        {activeTab === 'auto-chat' && (
+          <AutoChatTab
+            autoChat={appState.autoChat}
+            status={status.autoChatStatus}
+            nowMs={nowMs}
+            onDispatch={dispatch}
           />
         )}
 

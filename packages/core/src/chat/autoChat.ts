@@ -7,6 +7,12 @@ import type {
   AutoChatSource,
   AutoChatState,
 } from '../storage/schema.js';
+import {
+  checkAutoChatSchedule,
+  createDefaultAutoChatSchedule,
+  formatAutoChatMoment,
+  normalizeAutoChatSchedule,
+} from './autoChatSchedule.js';
 
 const MAX_AUTO_CHAT_LOG_ENTRIES = 50;
 const MAX_AUTO_CHAT_MESSAGE_LENGTH = 200;
@@ -36,12 +42,15 @@ export function createDefaultAutoChatConfig(): AutoChatConfig {
     enabled: false,
     channels: [],
     messages: [],
+    order: 'in_order',
     intervalMinutes: 10,
     jitterSeconds: 45,
     maxPerSession: 5,
     minGapSeconds: 45,
     startDelaySeconds: 60,
     liveOnly: true,
+    schedule: createDefaultAutoChatSchedule(),
+    pausedUntilIso: null,
     copycat: {
       enabled: false,
       minDistinctSenders: 4,
@@ -158,6 +167,7 @@ export function normalizeAutoChatConfig(raw: unknown): AutoChatConfig {
     enabled: value.enabled === true,
     channels: normalizeSlugList(value.channels),
     messages: normalizeMessages(value.messages),
+    order: value.order === 'shuffle' ? 'shuffle' : 'in_order',
     intervalMinutes: clampInt(
       value.intervalMinutes,
       MIN_AUTO_CHAT_INTERVAL_MINUTES,
@@ -174,6 +184,11 @@ export function normalizeAutoChatConfig(raw: unknown): AutoChatConfig {
     ),
     startDelaySeconds: clampInt(value.startDelaySeconds, 0, 3600, defaults.startDelaySeconds),
     liveOnly: value.liveOnly !== false,
+    schedule: normalizeAutoChatSchedule(value.schedule),
+    pausedUntilIso:
+      typeof value.pausedUntilIso === 'string' && !Number.isNaN(Date.parse(value.pausedUntilIso))
+        ? value.pausedUntilIso
+        : null,
     copycat: normalizeCopycat(value.copycat),
   };
 }
@@ -429,6 +444,16 @@ export function planAutoChatSend(input: AutoChatPlanInput): AutoChatPlan {
     return { action: 'idle', reason: 'not in the channel list.' };
   }
 
+  const pausedUntilMs = config.pausedUntilIso ? Date.parse(config.pausedUntilIso) : Number.NaN;
+  if (nowMs < pausedUntilMs) {
+    return { action: 'idle', reason: `paused until ${formatAutoChatMoment(pausedUntilMs, nowMs)}.` };
+  }
+  const schedule = checkAutoChatSchedule(config.schedule, nowMs);
+  if (!schedule.open) {
+    const next = schedule.opensAtMs ? `, next ${formatAutoChatMoment(schedule.opensAtMs, nowMs)}` : '';
+    return { action: 'idle', reason: `${schedule.reason}${next}.` };
+  }
+
   const { runtime } = input;
   const session = runtime.sessions[sessionKey];
   const firstAtMs = input.sessionStartedAtMs + config.startDelaySeconds * 1000;
@@ -488,13 +513,19 @@ function inMinutes(ms: number): string {
 }
 
 /**
- * The next line in the rotation, or null when none is written. Skips a line
- * identical to the previous send, because chats often reject duplicates.
+ * The next line in the rotation (or a random one when shuffled), or null when
+ * none is written. Skips a line identical to the previous send, because chats
+ * often reject duplicates.
  */
 export function nextScheduledLine({ config, runtime }: AutoChatState): string | null {
   const pool = config.messages;
   if (pool.length === 0) return null;
   const lastText = runtime.lastSentText ? normalizeChatText(runtime.lastSentText) : null;
+  if (config.order === 'shuffle') {
+    const fresh = pool.filter((line) => normalizeChatText(line) !== lastText);
+    const choices = fresh.length > 0 ? fresh : pool;
+    return choices[hashString(`${runtime.lastSentAtIso}|${runtime.log.length}`) % choices.length];
+  }
   const start = runtime.nextRotationIndex % pool.length;
   const ordered = [...pool.slice(start), ...pool.slice(0, start)];
   return ordered.find((line) => normalizeChatText(line) !== lastText) ?? ordered[0];
