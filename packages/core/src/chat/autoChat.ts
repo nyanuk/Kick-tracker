@@ -13,6 +13,12 @@ import {
   formatAutoChatMoment,
   normalizeAutoChatSchedule,
 } from './autoChatSchedule.js';
+import {
+  MAX_AUTO_CHAT_MENTIONS,
+  markAutoChatMentionsAnswered,
+  normalizeAutoChatMention,
+} from './autoChatMentions.js';
+import type { AutoChatMention } from '../storage/schema.js';
 
 const MAX_AUTO_CHAT_LOG_ENTRIES = 50;
 const MAX_AUTO_CHAT_MESSAGE_LENGTH = 200;
@@ -70,6 +76,7 @@ export function createDefaultAutoChatRuntime(): AutoChatRuntime {
     lastSentText: null,
     nextRotationIndex: 0,
     log: [],
+    mentions: [],
   };
 }
 
@@ -206,7 +213,7 @@ function normalizeLogEntry(raw: unknown): AutoChatLogEntry | null {
     at: value.at,
     channelSlug: typeof value.channelSlug === 'string' ? value.channelSlug : null,
     text,
-    source: value.source === 'copycat' ? 'copycat' : 'scheduled',
+    source: value.source === 'copycat' || value.source === 'reply' ? value.source : 'scheduled',
   };
 }
 
@@ -252,6 +259,12 @@ export function normalizeAutoChatRuntime(raw: unknown): AutoChatRuntime {
     lastSentText: cleanLine(value.lastSentText) || null,
     nextRotationIndex: clampInt(value.nextRotationIndex, 0, 10_000, 0),
     log,
+    mentions: Array.isArray(value.mentions)
+      ? value.mentions
+          .map(normalizeAutoChatMention)
+          .filter((item): item is AutoChatMention => item !== null)
+          .slice(-MAX_AUTO_CHAT_MENTIONS)
+      : [],
   };
 }
 
@@ -411,7 +424,7 @@ export interface AutoChatPlanInput {
 
 export type AutoChatPlan =
   | { action: 'idle'; reason: string }
-  | { action: 'send'; source: AutoChatSource; text: string; reason: string };
+  | { action: 'send'; source: 'scheduled' | 'copycat'; text: string; reason: string };
 
 function recentlySentNormalized(runtime: AutoChatRuntime, nowMs: number, lookbackMs: number): Set<string> {
   const out = new Set<string>();
@@ -549,6 +562,9 @@ export function recordAutoChatSend(state: AutoChatState, record: AutoChatSendRec
     return state;
   }
   const { runtime } = state;
+  if (record.source === 'reply') {
+    throw new Error('Use recordAutoChatReply for replies.');
+  }
   const scheduled = record.source === 'scheduled';
   const previous = runtime.sessions[record.sessionKey];
   const pool = state.config.messages;
@@ -573,9 +589,38 @@ export function recordAutoChatSend(state: AutoChatState, record: AutoChatSendRec
       lastSentText: text,
       nextRotationIndex:
         sentIndex >= 0 ? (sentIndex + 1) % pool.length : runtime.nextRotationIndex,
+      mentions: runtime.mentions,
       log: [
         ...runtime.log,
         { at: record.atIso, channelSlug: record.channelSlug, text, source: record.source },
+      ].slice(-MAX_AUTO_CHAT_LOG_ENTRIES),
+    },
+  };
+}
+
+/**
+ * Log a line the user wrote themselves (in the app or from the phone). It does
+ * not count toward the daily caps, but it does restart the minimum gap, and it
+ * marks the ping it answers.
+ */
+export function recordAutoChatReply(
+  state: AutoChatState,
+  record: { atIso: string; channelSlug: string; text: string; mentionId: string | null },
+): AutoChatState {
+  const text = cleanLine(record.text);
+  if (!text) return state;
+  const answered = record.mentionId
+    ? markAutoChatMentionsAnswered(state, record.mentionId, record.atIso)
+    : state;
+  return {
+    ...answered,
+    runtime: {
+      ...answered.runtime,
+      lastSentAtIso: record.atIso,
+      lastSentText: text,
+      log: [
+        ...answered.runtime.log,
+        { at: record.atIso, channelSlug: record.channelSlug, text, source: 'reply' as const },
       ].slice(-MAX_AUTO_CHAT_LOG_ENTRIES),
     },
   };

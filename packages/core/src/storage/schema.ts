@@ -314,8 +314,19 @@ export interface TwitchState {
   dropsLastScannedAt: string | null;
 }
 
-/** Why an auto-chat line was sent. */
-export type AutoChatSource = 'scheduled' | 'copycat';
+/** Why an auto-chat line was sent; `reply` is one the user wrote (in the app or on the phone). */
+export type AutoChatSource = 'scheduled' | 'copycat' | 'reply';
+
+/** Someone in chat @mentioned the account or replied to one of its messages. */
+export interface AutoChatMention {
+  id: string; // Kick's message id
+  at: string;
+  channelSlug: string;
+  sender: string;
+  text: string;
+  kind: 'mention' | 'reply';
+  answeredAt: string | null;
+}
 
 /** Opt-in "join the spam train" behaviour: repeat what chat is repeating. */
 export interface AutoChatCopycatConfig {
@@ -380,6 +391,7 @@ export interface AutoChatRuntime {
   lastSentText: string | null;
   nextRotationIndex: number;
   log: AutoChatLogEntry[]; // cap 50
+  mentions: AutoChatMention[]; // pings while auto-chat was on, cap 100
 }
 
 export interface AutoChatState {

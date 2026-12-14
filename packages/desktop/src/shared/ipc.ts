@@ -97,6 +97,14 @@ export interface BadgeRadarStatus {
   sourceCounts: Record<string, number>;
 }
 
+/** Connection to the phone app through the relay. */
+export interface PhoneLinkStatus {
+  state: 'off' | 'connecting' | 'online' | 'error';
+  detail: string;
+  /** Last time the phone sent anything, or null when it never has. */
+  lastPhoneSeenAt: string | null;
+}
+
 export interface DesktopRuntimeStatus {
   isKickWindowVisible: boolean;
   isPreviewUnmuted: boolean;
@@ -128,6 +136,8 @@ export interface DesktopRuntimeStatus {
   twitch?: TwitchRuntimeStatus;
   /** Badge Radar scan results; attached by the main process when loaded. */
   badgeRadar?: BadgeRadarStatus;
+  /** Phone app link; attached by the main process. */
+  phoneLink?: PhoneLinkStatus;
 }
 
 /** One line per Kick account for the dashboard switcher and the tray menu. */
@@ -195,6 +205,11 @@ export type DesktopRendererAction =
   | { type: 'AUTO_CHAT_UPDATE_CONFIG'; patch: Partial<AutoChatConfig> }
   | { type: 'AUTO_CHAT_SEND_NOW' }
   | { type: 'AUTO_CHAT_CLEAR_LOG' }
+  | { type: 'AUTO_CHAT_REPLY'; channelSlug: string; text: string; mentionId?: string | null }
+  | { type: 'AUTO_CHAT_CLEAR_MENTIONS' }
+  | { type: 'PHONE_LINK_PAIR' }
+  | { type: 'PHONE_LINK_UNPAIR' }
+  | { type: 'PHONE_LINK_TEST' }
   | { type: 'SCAN_BADGE_RADAR' }
   | TwitchRendererAction;
 

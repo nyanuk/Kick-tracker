@@ -17,6 +17,17 @@ export interface KickAccountConfig {
   enabled: boolean;
 }
 
+/** Shared secret for the phone app; it is also what the pairing QR code holds. */
+export interface PhoneLinkConfig {
+  /** ntfy server both sides talk through. */
+  relayUrl: string;
+  /** Random topic name; the PC listens on `<topic>-c`, the phone on `<topic>-p`. */
+  topic: string;
+  /** 32-byte AES-256-GCM key, base64url. */
+  key: string;
+  pairedAt: string;
+}
+
 export interface DesktopConfig {
   workerMode: DesktopWorkerMode;
   resourceSaverEnabled: boolean;
@@ -37,6 +48,8 @@ export interface DesktopConfig {
   discordBotToken: string | null;
   /** Optional Discord Channel ID to scan for obtainable badge announcements. */
   discordChannelId: string | null;
+  /** Phone app pairing, or null when no phone is paired. */
+  phoneLink: PhoneLinkConfig | null;
   /** Every Kick account slot, in switcher order. */
   kickAccounts: KickAccountConfig[];
   /** Which account the dashboard is currently showing. */
@@ -110,6 +123,7 @@ export function createDefaultDesktopConfig(): DesktopConfig {
     githubUpdateToken: null,
     discordBotToken: null,
     discordChannelId: null,
+    phoneLink: null,
     kickAccounts: createDefaultKickAccounts(),
     activeKickAccountId: PRIMARY_KICK_ACCOUNT_ID,
   };
@@ -198,6 +212,7 @@ export function normalizeDesktopConfig(raw: unknown): DesktopConfig {
       : null;
 
   const kickAccounts = normalizeKickAccounts(raw.kickAccounts);
+  const phoneLink = normalizePhoneLink(raw.phoneLink);
 
   // Never point the dashboard at a slot that is switched off.
   const requestedActiveId = isKickAccountId(raw.activeKickAccountId)
@@ -220,7 +235,25 @@ export function normalizeDesktopConfig(raw: unknown): DesktopConfig {
     githubUpdateToken,
     discordBotToken,
     discordChannelId,
+    phoneLink,
     kickAccounts,
     activeKickAccountId,
   };
+}
+
+function normalizePhoneLink(raw: unknown): PhoneLinkConfig | null {
+  if (!isPlainObject(raw)) return null;
+  const { relayUrl, topic, key, pairedAt } = raw;
+  if (
+    typeof relayUrl !== 'string' ||
+    !/^https:\/\/[^\s/]+$/.test(relayUrl) ||
+    typeof topic !== 'string' ||
+    !/^[A-Za-z0-9_-]{16,64}$/.test(topic) ||
+    typeof key !== 'string' ||
+    !/^[A-Za-z0-9_-]{43}$/.test(key) ||
+    typeof pairedAt !== 'string'
+  ) {
+    return null;
+  }
+  return { relayUrl, topic, key, pairedAt };
 }

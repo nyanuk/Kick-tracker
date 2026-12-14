@@ -658,6 +658,7 @@ describe('desktopKeeperEngine', () => {
       autoStartOnIdleMinutes: 30,
       workerRecycleHours: 6,
       githubUpdateToken: null,
+      phoneLink: null,
       discordBotToken: null,
       discordChannelId: null,
       kickAccounts: createDefaultKickAccounts(),

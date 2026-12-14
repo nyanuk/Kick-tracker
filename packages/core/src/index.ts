@@ -51,6 +51,7 @@ export {
   type AutoChatOrder,
   type AutoChatSchedule,
   type AutoChatTimeWindow,
+  type AutoChatMention,
   type AppState,
   type BadgePlatform,
   type BadgeCostKind,
@@ -68,6 +69,7 @@ export {
   nextScheduledLine,
   planAutoChatSend,
   recordAutoChatSend,
+  recordAutoChatReply,
   type ChatObservation,
   type RepeatedChatMessage,
   type AutoChatPlanInput,
@@ -87,6 +89,13 @@ export {
   parseMinuteOfDay,
   type AutoChatScheduleCheck,
 } from './chat/autoChatSchedule.js';
+export {
+  findChatMentions,
+  markAutoChatMentionsAnswered,
+  recordAutoChatMentions,
+  MAX_AUTO_CHAT_MENTIONS,
+  type ChatLineForMentions,
+} from './chat/autoChatMentions.js';
 
 export {
   accumulateLifetimeStats,

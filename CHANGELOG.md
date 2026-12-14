@@ -4,6 +4,11 @@ All notable changes to Kick Tracker are documented here.
 
 ## [Unreleased]
 
+### Added
+- **Pings and phone replies for Auto-Chat (built with Claude Code):**
+  - While Auto-Chat is on, the app catches every @mention of your name and every reply to your messages. **Kick → Auto-Chat → Pings** lists them, and you can answer each one from there.
+  - **Phone**: pair the new Kick Tracker Remote Android app with a QR code. Pings show up on the phone as notifications with a Reply button, and the reply is posted in that chat by the PC. Messages go through the free ntfy.sh relay, encrypted with a key only your PC and phone have.
+
 ### Changed
 - **Cleaner pages (built with Claude Code):** Settings, Overview, Drops, Rewards, Channels and Auto-Chat now show a short list of rows with their current value. Click a row to open just that part; **Back** or Esc returns to the list. Settings shows every group (Kick, Twitch, App) in one list instead of category tabs.
 

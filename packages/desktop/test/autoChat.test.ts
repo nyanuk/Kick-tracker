@@ -30,6 +30,7 @@ function setup(config: Partial<AutoChatConfig>, overrides: Partial<AutoChatActio
   const env = {
     now: START,
     watchedSlug: 'watched' as string | null,
+    myUsername: null as string | null,
     status: null as string | null,
     autoChat: {
       ...base,
@@ -44,7 +45,12 @@ function setup(config: Partial<AutoChatConfig>, overrides: Partial<AutoChatActio
       },
     },
   };
-  const input = () => ({ autoChat: env.autoChat, watchedSlug: env.watchedSlug, nowMs: env.now });
+  const input = () => ({
+    autoChat: env.autoChat,
+    watchedSlug: env.watchedSlug,
+    myUsername: env.myUsername,
+    nowMs: env.now,
+  });
   const run = async (minutes: number): Promise<void> => {
     for (let t = 0; t < minutes * 60_000; t += TICK_MS) {
       const res = await runner.tick(input());
@@ -143,6 +149,40 @@ describe('auto-chat runner', () => {
     const empty = setup({ messages: [] });
     expect((await empty.runner.sendNow(empty.input())).error).toContain('at least one message');
   });
+
+  it('catches pings even while paused, and sends replies without using the daily cap', async () => {
+    const history = [
+      { id: 'old', at: START - 60_000, sender: 'v0', text: '@me from before' },
+      { id: 'm1', at: START + 5_000, sender: 'v1', text: 'are you there @Me' },
+      { id: 'r1', at: START + 6_000, sender: 'v2', text: 'agreed', replyToSender: 'me' },
+      { id: 'x', at: START + 7_000, sender: 'v3', text: 'unrelated' },
+    ];
+    const { env, runner, input, actions } = setup(
+      { pausedUntilIso: new Date(START + 60 * 60_000).toISOString() },
+      { fetchChatHistory: vi.fn(async () => history) },
+    );
+    env.myUsername = 'me';
+    const first = await runner.tick(input());
+    expect(first.newMentions?.map((m) => m.id)).toEqual(['m1', 'r1']);
+    expect(first.status).toContain('paused until');
+    env.autoChat = first.autoChat;
+    env.now += TICK_MS;
+    const second = await runner.tick(input());
+    expect(second.newMentions).toBeUndefined();
+    expect(second.autoChat.runtime.mentions).toHaveLength(2);
+
+    const replied = await runner.reply(
+      { ...input(), autoChat: second.autoChat },
+      { channelSlug: 'Watched', text: '  @v1   yes  ', mentionId: 'm1' },
+    );
+    expect(replied.error).toBeUndefined();
+    expect(actions.sendChatMessage).toHaveBeenCalledWith(2, '@v1 yes');
+    expect(replied.autoChat.runtime.mentions.find((m) => m.id === 'm1')?.answeredAt).not.toBeNull();
+    expect(replied.autoChat.runtime.sessions).toEqual({});
+    expect((await runner.reply(input(), { channelSlug: 'x', text: ' ', mentionId: null })).error).toBe(
+      'Write a message first.',
+    );
+  });
 });
 
 describe('kick chat requests', () => {
@@ -198,8 +238,16 @@ describe('kick chat requests', () => {
       { id: 'a', content: 'gg', sender: { username: 'U' }, created_at: '2026-12-11T07:57:32Z' },
       { id: 'b', content: 'no sender', created_at: '2026-12-11T07:57:32Z' },
     ];
-    expect(await fetchChatHistory(7, reply(200, { data: { messages } }))).toEqual([
-      { id: 'a', at: Date.parse('2026-12-11T07:57:32Z'), sender: 'U', text: 'gg' },
+    const replyLine = {
+      id: 'c',
+      content: 'yes',
+      sender: { username: 'V' },
+      created_at: '2026-12-11T07:57:33Z',
+      metadata: JSON.stringify({ original_sender: { id: 1, username: 'Me' } }),
+    };
+    expect(await fetchChatHistory(7, reply(200, { data: { messages: [...messages, replyLine] } }))).toEqual([
+      { id: 'a', at: Date.parse('2026-12-11T07:57:32Z'), sender: 'U', text: 'gg', replyToSender: null },
+      { id: 'c', at: Date.parse('2026-12-11T07:57:33Z'), sender: 'V', text: 'yes', replyToSender: 'Me' },
     ]);
   });
 });
@@ -238,6 +286,18 @@ describe('auto-chat in the engine', () => {
     chat.sendChatMessage.mockResolvedValue({ ok: false, error: 'this chat is in slow mode' });
     const refused = await engine.dispatchAction({ type: 'AUTO_CHAT_SEND_NOW' }, START + 60_000);
     expect(refused).toMatchObject({ ok: false, error: 'streamer: not sent, this chat is in slow mode.' });
+
+    chat.sendChatMessage.mockResolvedValue({ ok: true });
+    const replied = await engine.dispatchAction(
+      { type: 'AUTO_CHAT_REPLY', channelSlug: 'streamer', text: 'thanks!' },
+      START + 120_000,
+    );
+    expect(replied.ok).toBe(true);
+    expect(replied.snapshot.appState.autoChat?.runtime.log.at(-1)).toMatchObject({
+      source: 'reply',
+      text: 'thanks!',
+    });
+    expect(engine.takeAutoChatMentions()).toEqual([]);
 
     const cleared = await engine.dispatchAction({ type: 'AUTO_CHAT_CLEAR_LOG' });
     expect(cleared.snapshot.appState.autoChat?.runtime.log).toEqual([]);

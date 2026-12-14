@@ -28,6 +28,7 @@ import {
   selectNextDropCampaign,
   upsertRewardUnpack,
   type AccountSyncSummary,
+  type AutoChatMention,
   type AppState,
   type ChannelLiveInfo,
   type CollectibleCatalogItem,
@@ -192,6 +193,8 @@ export interface DesktopKeeperEngine {
   checkWatchdog(nowMs?: number): Promise<DesktopStateSnapshot>;
   /** Auto-Chat step; resolves to null when nothing changed. */
   runAutoChat(nowMs?: number): Promise<DesktopStateSnapshot | null>;
+  /** Pings found since the last call (for the phone app); empties the queue. */
+  takeAutoChatMentions(): AutoChatMention[];
   reconcileStartup(nowMs?: number): Promise<DesktopStateSnapshot>;
   setKickWindowVisible(visible: boolean, nowMs?: number): Promise<DesktopStateSnapshot>;
   updateSavedCookieSummary(summary: SavedCookieSummary): Promise<DesktopStateSnapshot>;
@@ -603,10 +606,12 @@ export function createDesktopKeeperEngine(
     return {
       autoChat: state.autoChat ?? createDefaultAutoChatState(),
       watchedSlug: state.keeperConfig.enabled ? state.keeperRuntime.activeChannelSlug : null,
+      myUsername: state.profileProgress?.username ?? null,
       nowMs,
     };
   }
 
+  let pendingMentions: AutoChatMention[] = [];
   let runtimeStatus: DesktopRuntimeStatus = createDefaultRuntimeStatus();
   let lastHeartbeatTracker: WorkerPlaybackTracker = {
     channelSlug: null,
@@ -2303,6 +2308,12 @@ export function createDesktopKeeperEngine(
           case 'SET_KICK_ACCOUNT_ENABLED':
           case 'RENAME_KICK_ACCOUNT':
           case 'FOR_ACCOUNT':
+          case 'PHONE_LINK_PAIR':
+          case 'PHONE_LINK_UNPAIR':
+          case 'PHONE_LINK_TEST':
+            // App-wide; the main process handles these before they reach an account.
+            return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
+
           case 'SCAN_BADGE_RADAR': {
             await refreshWorkerMemoryMb();
             return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
@@ -2664,6 +2675,40 @@ export function createDesktopKeeperEngine(
               };
             }
             const saved = await persistIfChanged(state, { ...state, autoChat: result.autoChat });
+            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
+          }
+
+          case 'AUTO_CHAT_REPLY': {
+            if (!autoChatRunner) {
+              return {
+                ok: false,
+                error: 'Chat is not available.',
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            const result = await autoChatRunner.reply(autoChatInput(state, nowMs), {
+              channelSlug: action.channelSlug,
+              text: action.text,
+              mentionId: action.mentionId ?? null,
+            });
+            if (result.error) {
+              return {
+                ok: false,
+                error: result.error,
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            runtimeStatus.autoChatStatus = result.status;
+            const saved = await persistIfChanged(state, { ...state, autoChat: result.autoChat });
+            return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
+          }
+
+          case 'AUTO_CHAT_CLEAR_MENTIONS': {
+            const { autoChat } = autoChatInput(state, nowMs);
+            const saved = await persistIfChanged(state, {
+              ...state,
+              autoChat: { ...autoChat, runtime: { ...autoChat.runtime, mentions: [] } },
+            });
             return { ok: true, snapshot: buildSnapshot(saved, desktopConfig) };
           }
 
@@ -3845,6 +3890,7 @@ export function createDesktopKeeperEngine(
         const state = await store.loadAppState();
         if (!autoChatRunner || !state.autoChat) return null;
         const result = await autoChatRunner.tick(autoChatInput(state, nowMs));
+        if (result.newMentions) pendingMentions.push(...result.newMentions);
         const sent = result.autoChat !== state.autoChat;
         // While off, leave the answer to a "send one now" click on screen.
         const status = result.status ?? runtimeStatus.autoChatStatus;
@@ -3855,6 +3901,12 @@ export function createDesktopKeeperEngine(
           : state;
         return buildSnapshot(saved, await store.loadDesktopConfig());
       });
+    },
+
+    takeAutoChatMentions(): AutoChatMention[] {
+      const taken = pendingMentions;
+      pendingMentions = [];
+      return taken;
     },
 
     reconcileStartup(nowMs = Date.now()): Promise<DesktopStateSnapshot> {

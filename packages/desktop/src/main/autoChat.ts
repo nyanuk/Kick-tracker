@@ -1,8 +1,12 @@
 import {
   autoChatSessionKey,
+  findChatMentions,
   nextScheduledLine,
   planAutoChatSend,
+  recordAutoChatMentions,
+  recordAutoChatReply,
   recordAutoChatSend,
+  type AutoChatMention,
   type AutoChatSource,
   type AutoChatState,
   type ChatObservation,
@@ -24,6 +28,8 @@ export interface AutoChatRunInput {
   autoChat: AutoChatState;
   /** Channel the background player is on, used when no channels are listed. */
   watchedSlug: string | null;
+  /** The signed-in Kick username, used to spot pings. */
+  myUsername: string | null;
   nowMs: number;
 }
 
@@ -32,6 +38,8 @@ export interface AutoChatRunResult {
   /** One line for the Settings page, or null while switched off. */
   status: string | null;
   error?: string;
+  /** Pings found during this step, already added to `autoChat`. */
+  newMentions?: AutoChatMention[];
 }
 
 export interface AutoChatRunner {
@@ -39,6 +47,11 @@ export interface AutoChatRunner {
   tick(input: AutoChatRunInput): Promise<AutoChatRunResult>;
   /** The "send one now" button: skips the schedule and the live check. */
   sendNow(input: AutoChatRunInput): Promise<AutoChatRunResult>;
+  /** A line the user wrote (in the app or from the phone), sent to one channel. */
+  reply(
+    input: AutoChatRunInput,
+    reply: { channelSlug: string; text: string; mentionId: string | null },
+  ): Promise<AutoChatRunResult>;
 }
 
 interface ChannelTracker {
@@ -58,23 +71,29 @@ function targetSlugs({ autoChat, watchedSlug }: AutoChatRunInput): string[] {
 export function createAutoChatRunner(actions: AutoChatActions): AutoChatRunner {
   const trackers = new Map<string, ChannelTracker>();
 
-  async function readChat(slug: string, tracker: ChannelTracker, nowMs: number): Promise<void> {
+  async function readChat(
+    slug: string,
+    tracker: ChannelTracker,
+    nowMs: number,
+  ): Promise<ChatHistoryLine[]> {
     tracker.channelId ??= (await actions.fetchChatChannel(slug))?.channelId ?? null;
-    if (tracker.channelId === null) return;
-    for (const { id, at, sender, text } of await actions.fetchChatHistory(tracker.channelId)) {
+    if (tracker.channelId === null) return [];
+    const history = await actions.fetchChatHistory(tracker.channelId);
+    for (const { id, at, sender, text } of history) {
       if (!tracker.lines.has(id)) tracker.lines.set(id, { at: Math.min(at, nowMs), sender, text });
     }
     for (const id of tracker.lines.keys()) {
       if (tracker.lines.size <= MAX_OBSERVATIONS) break;
       tracker.lines.delete(id);
     }
+    return history;
   }
 
   function sent(
     input: AutoChatRunInput,
     slug: string,
     text: string,
-    source: AutoChatSource,
+    source: Exclude<AutoChatSource, 'reply'>,
   ): AutoChatRunResult {
     return {
       autoChat: recordAutoChatSend(input.autoChat, {
@@ -89,25 +108,27 @@ export function createAutoChatRunner(actions: AutoChatActions): AutoChatRunner {
   }
 
   return {
-    async tick(input) {
-      const { autoChat, nowMs } = input;
-      const { config } = autoChat;
+    async tick(rawInput) {
+      const { nowMs } = rawInput;
+      const { config } = rawInput.autoChat;
       if (!config.enabled) {
         trackers.clear();
-        return { autoChat, status: null };
+        return { autoChat: rawInput.autoChat, status: null };
       }
-      const targets = targetSlugs(input);
+      const targets = targetSlugs(rawInput);
       for (const slug of trackers.keys()) {
         if (!targets.includes(slug)) trackers.delete(slug);
       }
       if (targets.length === 0) {
         return {
-          autoChat,
+          autoChat: rawInput.autoChat,
           status: 'Waiting: no channel is listed and the app is not watching one.',
         };
       }
 
-      const waiting: string[] = [];
+      // Read every chat first: pings are caught even while sending is paused.
+      let autoChat = rawInput.autoChat;
+      const newMentions: AutoChatMention[] = [];
       for (const slug of targets) {
         let tracker = trackers.get(slug);
         if (!tracker) {
@@ -120,11 +141,29 @@ export function createAutoChatRunner(actions: AutoChatActions): AutoChatRunner {
           };
           trackers.set(slug, tracker);
         }
+        const history = await readChat(slug, tracker, nowMs);
+        if (!rawInput.myUsername) continue;
+        const found = findChatMentions(history, {
+          username: rawInput.myUsername,
+          channelSlug: slug,
+          sinceMs: tracker.startedAtMs,
+        });
+        const recorded = recordAutoChatMentions(autoChat, found);
+        autoChat = recorded.state;
+        newMentions.push(...recorded.added);
+      }
+      const input: AutoChatRunInput = { ...rawInput, autoChat };
+      const withMentions = (result: AutoChatRunResult): AutoChatRunResult =>
+        newMentions.length > 0 ? { ...result, newMentions } : result;
+
+      const waiting: string[] = [];
+      for (const slug of targets) {
+        const tracker = trackers.get(slug);
+        if (!tracker) continue;
         if (nowMs < tracker.retryAfterMs) {
           waiting.push(`${slug}: ${tracker.retryReason}`);
           continue;
         }
-        if (config.copycat.enabled) await readChat(slug, tracker, nowMs);
 
         const plan = planAutoChatSend({
           config,
@@ -154,7 +193,7 @@ export function createAutoChatRunner(actions: AutoChatActions): AutoChatRunner {
           };
         } else {
           const outcome = await actions.sendChatMessage(channel.chatroomId, plan.text);
-          if (outcome.ok) return sent(input, slug, plan.text, plan.source);
+          if (outcome.ok) return withMentions(sent(input, slug, plan.text, plan.source));
           failure = {
             reason: `not sent, ${outcome.error ?? 'unknown error'}.`,
             backoffMs: FAILURE_BACKOFF_MS,
@@ -164,7 +203,7 @@ export function createAutoChatRunner(actions: AutoChatActions): AutoChatRunner {
         tracker.retryReason = failure.reason;
         waiting.push(`${slug}: ${failure.reason}`);
       }
-      return { autoChat, status: waiting.join(' · ') };
+      return withMentions({ autoChat, status: waiting.join(' · ') });
     },
 
     async sendNow(input) {
@@ -180,6 +219,28 @@ export function createAutoChatRunner(actions: AutoChatActions): AutoChatRunner {
       return outcome.ok
         ? sent(input, slug, text, 'scheduled')
         : failed(`${slug}: not sent, ${outcome.error ?? 'unknown error'}.`);
+    },
+
+    async reply(input, { channelSlug, text, mentionId }) {
+      const { autoChat, nowMs } = input;
+      const slug = channelSlug.trim().toLowerCase();
+      const line = text.replace(/\s+/g, ' ').trim();
+      const failed = (error: string): AutoChatRunResult => ({ autoChat, status: error, error });
+      if (!slug) return failed('Pick a channel first.');
+      if (!line) return failed('Write a message first.');
+      const channel = await actions.fetchChatChannel(slug);
+      if (!channel) return failed(`${slug}: could not load the channel, check the name.`);
+      const outcome = await actions.sendChatMessage(channel.chatroomId, line);
+      if (!outcome.ok) return failed(`${slug}: not sent, ${outcome.error ?? 'unknown error'}.`);
+      return {
+        autoChat: recordAutoChatReply(autoChat, {
+          atIso: new Date(nowMs).toISOString(),
+          channelSlug: slug,
+          text: line,
+          mentionId,
+        }),
+        status: `${slug}: sent your reply.`,
+      };
     },
   };
 }

@@ -17,15 +17,20 @@ import {
   type AutoChatState,
   type AutoChatTimeWindow,
 } from '@kick-tracker/core';
-import type { DesktopRendererAction } from '../../shared/ipc.js';
+import type { PhoneLinkConfig } from '../../shared/desktopConfig.js';
+import type { DesktopRendererAction, PhoneLinkStatus } from '../../shared/ipc.js';
 import { formatDateTimeCompact, type DesktopActionOutcome } from '../desktopView.js';
 import { DrillInGroup, DrillSection } from '../components/DrillIn.js';
+import { PhonePanel, PingsPanel, phoneSummary } from '../components/PhonePanels.js';
 
 export interface AutoChatTabProps {
   autoChat: AutoChatState | undefined;
   /** Live line from the engine: what it is waiting for, or why a send failed. */
   status: string | null;
   nowMs?: number;
+  /** Phone app pairing (app-wide) and its live connection state. */
+  phoneLink?: PhoneLinkConfig | null;
+  phoneStatus?: PhoneLinkStatus;
   onDispatch: (action: DesktopRendererAction) => Promise<DesktopActionOutcome>;
 }
 
@@ -235,7 +240,14 @@ function WeekPreview({ schedule, nowMs }: { schedule: AutoChatSchedule; nowMs: n
   );
 }
 
-export function AutoChatTab({ autoChat, status, nowMs = Date.now(), onDispatch }: AutoChatTabProps) {
+export function AutoChatTab({
+  autoChat,
+  status,
+  nowMs = Date.now(),
+  phoneLink = null,
+  phoneStatus,
+  onDispatch,
+}: AutoChatTabProps) {
   const state = autoChat ?? createDefaultAutoChatState();
   const { config, runtime } = state;
   const savedMessages = config.messages.join('\n');
@@ -288,6 +300,7 @@ export function AutoChatTab({ autoChat, status, nowMs = Date.now(), onDispatch }
     .filter(Boolean)
     .join(' · ');
   const todaySent = today.reduce((sum, s) => sum + s.sent + s.copied, 0);
+  const unanswered = runtime.mentions.filter((m) => !m.answeredAt).length;
 
   const stateLabel = !config.enabled
     ? 'OFF'
@@ -378,6 +391,22 @@ export function AutoChatTab({ autoChat, status, nowMs = Date.now(), onDispatch }
           low.
         </div>
       </section>
+
+      <DrillSection
+        title="Pings"
+        subtitle="Who mentioned you or replied to you, and answer them."
+        summaryRight={
+          unanswered > 0 ? (
+            <span className="kd-badge kd-pill-live">{unanswered} new</span>
+          ) : runtime.mentions.length > 0 ? (
+            `${runtime.mentions.length} answered`
+          ) : (
+            'none yet'
+          )
+        }
+      >
+        <PingsPanel mentions={runtime.mentions} onDispatch={onDispatch} />
+      </DrillSection>
 
       <DrillSection
         title="Messages"
@@ -662,10 +691,19 @@ export function AutoChatTab({ autoChat, status, nowMs = Date.now(), onDispatch }
                   <span className="kd-muted kd-mono">{formatDateTimeCompact(entry.at)}</span>{' '}
                   {entry.channelSlug}: {entry.text}
                   {entry.source === 'copycat' && <span className="kd-muted"> (copied)</span>}
+                  {entry.source === 'reply' && <span className="kd-muted"> (your reply)</span>}
                 </div>
               ))}
             </div>
           )}
+      </DrillSection>
+
+      <DrillSection
+        title="Phone"
+        subtitle="Get pings on your phone and reply from there."
+        summaryRight={phoneSummary(phoneLink, phoneStatus)}
+      >
+        <PhonePanel config={phoneLink} status={phoneStatus} onDispatch={onDispatch} />
       </DrillSection>
     </div>
     </DrillInGroup>

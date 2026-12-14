@@ -31,6 +31,7 @@ import {
 } from '../shared/ipc.js';
 import type { DesktopConfig } from '../shared/desktopConfig.js';
 import {
+  isKickAccountId,
   KICK_ACCOUNT_IDS,
   PRIMARY_KICK_ACCOUNT_ID,
   type KickAccountId,
@@ -52,6 +53,14 @@ import {
   GITHUB_RELEASES_URL,
 } from './appUpdater.js';
 import { createBadgeRadarScanner, type BadgeRadarScanner } from './badgeRadarScanner.js';
+import {
+  createPhoneLink,
+  createPhoneLinkConfig,
+  toPhonePing,
+  type PhoneLink,
+  type PhonePing,
+  type PhoneToPcMessage,
+} from './phoneLink.js';
 import { detectDefaultBrowser, type DefaultBrowserInfo } from './defaultBrowser.js';
 import {
   createCollectiblesCache,
@@ -250,6 +259,7 @@ if (!gotSingleInstanceLock) {
     let openDashboardRef: (() => void) | null = null;
     let twitchKeeperRef: TwitchKeeper | null = null;
     let badgeRadarRef: BadgeRadarScanner | null = null;
+    let phoneLinkRef: PhoneLink | null = null;
     let lastEngineSnapshot: DesktopStateSnapshot | null = null;
 
     // One runtime per account slot: its own partition, state file, vault,
@@ -324,12 +334,12 @@ if (!gotSingleInstanceLock) {
         accountId: activeAccountId,
         accounts: buildAccountSummaries(),
       };
-      if (!badgeRadarRef) return withAccounts;
       return {
         ...withAccounts,
         status: {
           ...withAccounts.status,
-          badgeRadar: badgeRadarRef.getStatus(),
+          ...(badgeRadarRef ? { badgeRadar: badgeRadarRef.getStatus() } : {}),
+          ...(phoneLinkRef ? { phoneLink: phoneLinkRef.getStatus() } : {}),
         },
       };
     };
@@ -583,6 +593,84 @@ if (!gotSingleInstanceLock) {
     badgeRadarRef = badgeRadarScanner;
     await badgeRadarScanner.load();
 
+    // ---- Phone app link -------------------------------------------------
+    /** Recent pings of every account, oldest first, for a phone that (re)connects. */
+    const recentPhonePings = (): PhonePing[] =>
+      enabledRuntimes()
+        .flatMap((runtime) =>
+          (lastSnapshotByAccount.get(runtime.accountId)?.appState.autoChat?.runtime.mentions ?? [])
+            .slice(-20)
+            .map((m) => toPhonePing(runtime.accountId, m)),
+        )
+        .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+        .slice(-30);
+
+    const handlePhoneMessage = async (message: PhoneToPcMessage): Promise<void> => {
+      if (!phoneLinkRef) return;
+      if (message.t === 'hello' || message.t === 'sync') {
+        if (message.t === 'hello') await phoneLinkRef.send({ t: 'hello', test: false });
+        await phoneLinkRef.sendPings(recentPhonePings());
+        return;
+      }
+      const accountId =
+        isKickAccountId(message.account) && runtimes.has(message.account)
+          ? message.account
+          : PRIMARY_KICK_ACCOUNT_ID;
+      const result = await dispatchAndPublish(
+        {
+          type: 'AUTO_CHAT_REPLY',
+          channelSlug: message.channel,
+          text: message.text,
+          mentionId: message.mentionId,
+        },
+        accountId,
+      ).catch((err: unknown) => ({
+        ok: false as const,
+        error: err instanceof Error ? err.message : 'Could not send.',
+      }));
+      await phoneLinkRef.send({
+        t: 'result',
+        req: message.req,
+        ok: result.ok,
+        ...(result.ok ? {} : { error: result.error }),
+      });
+    };
+
+    const phoneLink = createPhoneLink({
+      fetchFn: (input, init) => fetch(input, init),
+      onStatus: publishTwitchChange,
+      onMessage: (message) => {
+        void handlePhoneMessage(message).catch(() => {});
+      },
+    });
+    phoneLinkRef = phoneLink;
+    phoneLink.configure(initialConfig.phoneLink);
+
+    /** Pair, unpair or test the phone; these are app-wide, not per account. */
+    const handlePhoneLinkAction = async (
+      action: Extract<
+        DesktopRendererAction,
+        { type: 'PHONE_LINK_PAIR' | 'PHONE_LINK_UNPAIR' | 'PHONE_LINK_TEST' }
+      >,
+    ): Promise<DesktopActionResult> => {
+      const snapshotNow = async (): Promise<DesktopStateSnapshot> =>
+        attachAllStatus(await activeRuntime().engine.getSnapshot());
+      if (action.type === 'PHONE_LINK_TEST') {
+        const error = await phoneLink.send({ t: 'hello', test: true });
+        return error ? { ok: false, error } : { ok: true, snapshot: await snapshotNow() };
+      }
+      const current = await configStore.loadDesktopConfig();
+      const saved = await configStore.saveDesktopConfig({
+        ...current,
+        phoneLink: action.type === 'PHONE_LINK_PAIR' ? createPhoneLinkConfig() : null,
+      });
+      currentConfig = saved;
+      phoneLink.configure(saved.phoneLink);
+      const snapshot = await snapshotNow();
+      publishSnapshot(snapshot);
+      return { ok: true, snapshot };
+    };
+
     /** Create or tear down a runtime so it matches the slot's enabled flag. */
     const syncRuntimeForSlot = (accountId: KickAccountId, enabled: boolean): void => {
       const existing = runtimes.get(accountId);
@@ -681,6 +769,14 @@ if (!gotSingleInstanceLock) {
         return handleAccountSlotAction(action);
       }
 
+      if (
+        action.type === 'PHONE_LINK_PAIR' ||
+        action.type === 'PHONE_LINK_UNPAIR' ||
+        action.type === 'PHONE_LINK_TEST'
+      ) {
+        return handlePhoneLinkAction(action);
+      }
+
       const runtime = runtimeFor(accountId) ?? activeRuntime();
       const engine = runtime.engine;
       const publish = (snap: DesktopStateSnapshot): void =>
@@ -710,6 +806,7 @@ if (!gotSingleInstanceLock) {
           : await engine.dispatchAction(action);
       if (action.type === 'UPDATE_DESKTOP_CONFIG') {
         currentConfig = result.snapshot.desktopConfig;
+        phoneLink.configure(currentConfig.phoneLink);
         for (const other of enabledRuntimes()) {
           await other.worker.syncDesktopConfig(result.snapshot.desktopConfig);
         }
@@ -841,6 +938,7 @@ if (!gotSingleInstanceLock) {
       }
       twitchKeeper.destroy();
       twitchWorker.destroy();
+      phoneLink.stop();
       for (const runtime of enabledRuntimes()) {
         runtime.destroy();
       }
@@ -1179,6 +1277,9 @@ if (!gotSingleInstanceLock) {
       void forEachRuntime(async (runtime) => {
         const snap = await runtime.engine.runAutoChat();
         if (snap) publishAccountSnapshot(runtime.accountId, snap);
+        for (const mention of runtime.engine.takeAutoChatMentions()) {
+          await phoneLink.send({ t: 'ping', ping: toPhonePing(runtime.accountId, mention) });
+        }
       }).catch(() => {});
     }, AUTO_CHAT_INTERVAL_MS);
 

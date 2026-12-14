@@ -10,6 +10,8 @@ export interface ChatChannelInfo {
 
 export interface ChatHistoryLine extends ChatObservation {
   id: string;
+  /** Username of the author this line replies to, when it is a reply. */
+  replyToSender?: string | null;
 }
 
 export interface ChatSendOutcome {
@@ -77,6 +79,20 @@ export async function fetchChatChannel(
   return { channelId, chatroomId, isLive: livestream !== null && livestream.is_live !== false };
 }
 
+/** Who a reply line answers. Kick sends the metadata as an object or a JSON string. */
+function replyTarget(message: Record<string, unknown>): string | null {
+  let metadata: unknown = message.metadata;
+  if (typeof metadata === 'string') {
+    try {
+      metadata = JSON.parse(metadata);
+    } catch {
+      return null;
+    }
+  }
+  const username = asRecord(asRecord(metadata)?.original_sender)?.username;
+  return typeof username === 'string' ? username : null;
+}
+
 /** Read the most recent chat lines of a channel. */
 export async function fetchChatHistory(
   channelId: number,
@@ -100,7 +116,7 @@ export async function fetchChatHistory(
       typeof sender === 'string' &&
       Number.isFinite(at)
     ) {
-      lines.push({ id: message.id, at, sender, text: message.content });
+      lines.push({ id: message.id, at, sender, text: message.content, replyToSender: replyTarget(message) });
     }
   }
   return lines;

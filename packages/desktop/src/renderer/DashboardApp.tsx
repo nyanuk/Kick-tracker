@@ -1756,6 +1756,8 @@ export function DashboardApp({
             autoChat={appState.autoChat}
             status={status.autoChatStatus}
             nowMs={nowMs}
+            phoneLink={desktopConfig.phoneLink}
+            phoneStatus={status.phoneLink}
             onDispatch={dispatch}
           />
         )}
