@@ -15,6 +15,7 @@ import type { DesktopConfig, DesktopWorkerMode } from '../../shared/desktopConfi
 import type { DesktopDialogResult, DesktopRendererAction } from '../../shared/ipc.js';
 import { KICK_THEME } from '../theme.js';
 import { CollapsibleSection } from '../components/CollapsibleSection.js';
+import { DrillInGroup } from '../components/DrillIn.js';
 import {
   EXTERNAL_LINK_REL,
   cleanChannelSlug,
@@ -451,6 +452,7 @@ export function ChannelsTab({
     : undefined;
 
   return (
+    <DrillInGroup>
     <div className="kd-stack">
       {channelError && <div className="kd-alert">{channelError}</div>}
 
@@ -1560,5 +1562,6 @@ export function ChannelsTab({
         )}
       </CollapsibleSection>
     </div>
+    </DrillInGroup>
   );
 }

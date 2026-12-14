@@ -18,6 +18,7 @@ import type { DesktopRuntimeStatus } from '../../shared/ipc.js';
 import { KICK_THEME } from '../theme.js';
 import { CollectiblesInventoryView } from '../components/CollectiblesInventoryView.js';
 import { CollapsibleSection } from '../components/CollapsibleSection.js';
+import { DrillInGroup } from '../components/DrillIn.js';
 import { ModalPortal } from '../components/ModalPortal.js';
 import {
   CASE_TYPE_OPTIONS,
@@ -490,6 +491,7 @@ export function RewardsTab({
   };
 
   return (
+    <DrillInGroup>
     <div className="kd-stack">
       <section
         className="kd-card"
@@ -1509,5 +1511,6 @@ export function RewardsTab({
         </ModalPortal>
       )}
     </div>
+    </DrillInGroup>
   );
 }

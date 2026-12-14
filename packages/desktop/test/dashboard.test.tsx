@@ -700,6 +700,11 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(html).toContain('value="2026-12-01"');
     // Mon-Fri 18:00-24:00 plus the next morning to 02:00, and one legend swatch.
     expect(html.match(/kd-week-cell is-on/g)?.length).toBe(5 * 16 + 1);
+    // Each part is a row that says its current value and opens its own page.
+    expect(html.match(/class="kd-drill-row"/g)?.length).toBe(5);
+    expect(html).toContain('1 message · top to bottom');
+    expect(html).toContain('1 time range · event dates');
+    expect(html).toContain('3 today');
   });
 
   it('handles empty default AppState and Fallback status gracefully across all 4 tabs', () => {
@@ -1503,6 +1508,7 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(overviewHtml).toContain('1 badges • 1 emotes active');
     expect(overviewHtml).toContain('Event Drops Radar');
     expect(overviewHtml).toContain('Open Drops Planner');
-    expect(overviewHtml).toContain('kd-disclosure');
+    // Extra sections are click-through rows that open their own page.
+    expect(overviewHtml).toContain('kd-drill-row');
   });
 });

@@ -19,6 +19,7 @@ import {
 } from '@kick-tracker/core';
 import type { DesktopRendererAction } from '../../shared/ipc.js';
 import { formatDateTimeCompact, type DesktopActionOutcome } from '../desktopView.js';
+import { DrillInGroup, DrillSection } from '../components/DrillIn.js';
 
 export interface AutoChatTabProps {
   autoChat: AutoChatState | undefined;
@@ -278,6 +279,16 @@ export function AutoChatTab({ autoChat, status, nowMs = Date.now(), onDispatch }
   const target = config.channels[0] ?? 'the channel the app is watching';
   const { startDate, endDate } = config.schedule;
 
+  const { windows, blackouts } = config.schedule;
+  const timesSummary = [
+    windows.length === 0 ? 'Any time' : `${windows.length} time range${windows.length === 1 ? '' : 's'}`,
+    blackouts.length > 0 ? `${blackouts.length} blocked` : '',
+    startDate || endDate ? 'event dates' : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const todaySent = today.reduce((sum, s) => sum + s.sent + s.copied, 0);
+
   const stateLabel = !config.enabled
     ? 'OFF'
     : paused
@@ -285,6 +296,7 @@ export function AutoChatTab({ autoChat, status, nowMs = Date.now(), onDispatch }
       : 'ON';
 
   return (
+    <DrillInGroup>
     <div className="kd-stack">
       <section className="kd-card kd-stack" style={{ gap: '14px' }}>
         <div className="kd-row" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
@@ -361,16 +373,17 @@ export function AutoChatTab({ autoChat, status, nowMs = Date.now(), onDispatch }
           </span>
         </div>
         {error && <div className="kd-alert">{error}</div>}
-
-        <div className="kd-alert kd-alert-warn">
-          <strong>Risk:</strong> Moderators or Kick can time out or ban accounts for automated
-          messages. Keep the count low.
+        <div className="kd-meta-sm">
+          Moderators or Kick can time out or ban accounts for automated messages. Keep the count
+          low.
         </div>
       </section>
 
-      <div className="kd-grid-2">
-        <section className="kd-card kd-stack" style={{ gap: '12px' }}>
-          <h3 className="kd-section-title">Messages</h3>
+      <DrillSection
+        title="Messages"
+        subtitle="What to post, and in which order."
+        summaryRight={`${config.messages.length} message${config.messages.length === 1 ? '' : 's'} · ${config.order === 'shuffle' ? 'random' : 'top to bottom'}`}
+      >
           <label className="kd-field">
             <span>One per line ({config.messages.length}/30)</span>
             <textarea
@@ -408,10 +421,13 @@ export function AutoChatTab({ autoChat, status, nowMs = Date.now(), onDispatch }
             {nextLine ? `Next up: ${nextLine}.` : 'Write at least one message.'} Kick emotes work as{' '}
             <span className="kd-mono">[emote:id:name]</span>.
           </div>
-        </section>
+      </DrillSection>
 
-        <section className="kd-card kd-stack" style={{ gap: '12px' }}>
-          <h3 className="kd-section-title">Where and how often</h3>
+      <DrillSection
+        title="Where and how often"
+        subtitle="Channels, time between messages, daily limit."
+        summaryRight={`every ${config.intervalMinutes} min · max ${config.maxPerSession}/day`}
+      >
           <label className="kd-field">
             <span>Channels (comma separated)</span>
             <input
@@ -473,17 +489,17 @@ export function AutoChatTab({ autoChat, status, nowMs = Date.now(), onDispatch }
               onChange={(e) => update({ liveOnly: e.target.checked })}
             />
           </label>
-        </section>
-      </div>
+      </DrillSection>
 
-      <section className="kd-card kd-stack" style={{ gap: '12px' }}>
-        <div>
-          <h3 className="kd-section-title">Send times</h3>
-          <p className="kd-muted kd-subtext">
-            Your computer&apos;s local time. Outside these times nothing is sent, not even copied
-            lines. &quot;Send one now&quot; ignores them.
-          </p>
-        </div>
+      <DrillSection
+        title="Send times"
+        subtitle="When it may post, and when never."
+        summaryRight={timesSummary}
+      >
+        <p className="kd-muted kd-subtext" style={{ margin: 0 }}>
+          Your computer&apos;s local time. Outside these times nothing is sent, not even copied
+          lines. &quot;Send one now&quot; ignores them.
+        </p>
         <WeekPreview schedule={config.schedule} nowMs={nowMs} />
         <div className="kd-stack" style={{ gap: '12px' }}>
           <WindowList
@@ -496,7 +512,7 @@ export function AutoChatTab({ autoChat, status, nowMs = Date.now(), onDispatch }
           />
           <WindowList
             title="Never send at these times"
-            hint="Wins over the times on the left."
+            hint="Wins over the send times above."
             emptyText="No blocked times."
             windows={config.schedule.blackouts}
             presets={[
@@ -543,10 +559,13 @@ export function AutoChatTab({ autoChat, status, nowMs = Date.now(), onDispatch }
               : 'Both days included. Empty = no limit.'}
           </span>
         </div>
-      </section>
+      </DrillSection>
 
-      <div className="kd-grid-2">
-        <section className="kd-card kd-stack" style={{ gap: '12px' }}>
+      <DrillSection
+        title="Copy chat"
+        subtitle="Post what many people in chat are repeating."
+        summaryRight={config.copycat.enabled ? 'On' : 'Off'}
+      >
           <label className="kd-toggle-row">
             <div>
               <div style={{ fontWeight: 700 }}>Copy what chat is repeating</div>
@@ -616,11 +635,14 @@ export function AutoChatTab({ autoChat, status, nowMs = Date.now(), onDispatch }
               </label>
             </>
           )}
-        </section>
+      </DrillSection>
 
-        <section className="kd-card kd-stack" style={{ gap: '10px' }}>
-          <div className="kd-row">
-            <h3 className="kd-section-title">Sent messages</h3>
+      <DrillSection
+        title="Sent messages"
+        subtitle="Everything it has posted."
+        summaryRight={`${todaySent} today`}
+      >
+          <div className="kd-row" style={{ justifyContent: 'flex-end' }}>
             {runtime.log.length > 0 && (
               <button
                 type="button"
@@ -644,8 +666,8 @@ export function AutoChatTab({ autoChat, status, nowMs = Date.now(), onDispatch }
               ))}
             </div>
           )}
-        </section>
-      </div>
+      </DrillSection>
     </div>
+    </DrillInGroup>
   );
 }

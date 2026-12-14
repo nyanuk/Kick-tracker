@@ -11,6 +11,7 @@ import {
 import type { DesktopRendererAction, DesktopRuntimeStatus } from '../../shared/ipc.js';
 import { KICK_THEME } from '../theme.js';
 import { CollapsibleSection } from '../components/CollapsibleSection.js';
+import { DrillInGroup } from '../components/DrillIn.js';
 import {
   EXTERNAL_LINK_REL,
   deriveDashboardMetrics,
@@ -346,6 +347,7 @@ export function OverviewTab({
   };
 
   return (
+    <DrillInGroup>
     <div className="kd-stack">
       {/* ---------- Row 1: platform status ---------- */}
       <div className="kd-grid-2">
@@ -1229,5 +1231,6 @@ export function OverviewTab({
         </div>
       </CollapsibleSection>
     </div>
+    </DrillInGroup>
   );
 }

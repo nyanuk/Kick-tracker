@@ -2882,6 +2882,114 @@
         height: 12px;
         vertical-align: -2px;
       }
+
+      /* Click-through pages: rows that open one topic at a time. */
+      .kd-drill-group {
+        display: block;
+        scroll-margin-top: 12px;
+      }
+      /* While a row is open, hide everything but that page and page-level alerts. */
+      .kd-drill-group.is-open
+        :not(.kd-drill-active, .kd-drill-active *, :has(.kd-drill-active), .kd-alert, .kd-alert *) {
+        display: none !important;
+      }
+      .kd-drill-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 14px 18px;
+        background: #14171A;
+        border: 1px solid #24292E;
+        border-radius: 12px;
+        cursor: pointer;
+        user-select: none;
+        transition: border-color 140ms ease, background-color 140ms ease;
+      }
+      .kd-drill-row:hover,
+      .kd-drill-row:focus-visible {
+        background: #181C20;
+        border-color: #353D45;
+        outline: none;
+      }
+      .kd-drill-row-text {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+        flex: 1 1 auto;
+      }
+      .kd-drill-row-title {
+        font-weight: 700;
+        font-size: 14px;
+        color: #F3F4F6;
+      }
+      .kd-drill-row-sub {
+        font-size: 12px;
+        color: #8B949E;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .kd-drill-value {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        flex: 0 1 auto;
+        font-size: 12px;
+        color: #C9D1D9;
+      }
+      .kd-drill-chevron {
+        color: #6B7280;
+        font-size: 20px;
+        line-height: 1;
+        flex-shrink: 0;
+      }
+      .kd-drill-row:hover .kd-drill-chevron {
+        color: var(--kd-accent, #53FC18);
+      }
+      .kd-drill-heading {
+        margin: 8px 2px -6px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #6B7280;
+      }
+      .kd-drill-page {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .kd-drill-back {
+        align-self: flex-start;
+        background: none;
+        border: 1px solid #2E353D;
+        border-radius: 8px;
+        color: #C9D1D9;
+        padding: 5px 12px;
+        font: inherit;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      .kd-drill-back:hover {
+        border-color: var(--kd-accent, #53FC18);
+        color: #F9FAFB;
+      }
+      .kd-drill-page-head {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding-bottom: 12px;
+        border-bottom: 1px solid #24292E;
+      }
+      .kd-drill-body {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
     </style>
   </head>
   <body style="margin: 0; background-color: #0B0E0F; color: #F9FAFB;">

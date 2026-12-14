@@ -22,6 +22,7 @@ import type {
 } from '../../shared/ipc.js';
 import { KICK_THEME } from '../theme.js';
 import { CollapsibleSection } from '../components/CollapsibleSection.js';
+import { DrillHeading, DrillInGroup } from '../components/DrillIn.js';
 import { APP_VERSION } from '../appVersion.js';
 import {
   BrowserSignInProgress,
@@ -101,9 +102,7 @@ export function SettingsTab({
   state,
   desktopConfig,
   status,
-  initialSection,
   forcedSection,
-  externalSection = null,
   onDispatch,
   onOpenInAppLogin,
   onStartBrowserLogin,
@@ -154,18 +153,10 @@ export function SettingsTab({
   const [discordChannelDraft, setDiscordChannelDraft] = useState<string>(
     desktopConfig.discordChannelId ?? '',
   );
-  const [section, setSection] = useState<SettingsSectionFilter>(initialSection ?? 'all');
   const [twitchCookieDraft, setTwitchCookieDraft] = useState<string>('');
 
-  useEffect(() => {
-    if (initialSection) setSection(initialSection);
-  }, [initialSection]);
-
-  useEffect(() => {
-    if (externalSection) setSection(externalSection.section);
-  }, [externalSection]);
-
-  const activeSection: SettingsSectionFilter = forcedSection ?? section;
+  const activeSection: SettingsSectionFilter = forcedSection ?? 'all';
+  const showHeadings = !forcedSection;
   const showKick = activeSection === 'all' || activeSection === 'kick';
   const showTwitch = activeSection === 'all' || activeSection === 'twitch';
   const showApp = activeSection === 'all' || activeSection === 'app';
@@ -528,35 +519,8 @@ export function SettingsTab({
   };
 
   return (
+    <DrillInGroup>
     <div className="kd-stack">
-      {!forcedSection && (
-        <div className="kd-folder-bar" role="tablist" aria-label="Settings category">
-          {(
-            [
-              { id: 'app', label: 'App & Updates' },
-              { id: 'kick', label: 'Kick' },
-              { id: 'twitch', label: 'Twitch' },
-              { id: 'all', label: 'Show All' },
-            ] as const
-          ).map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              role="tab"
-              aria-selected={section === opt.id}
-              className={section === opt.id ? 'kd-folder-tab is-active' : 'kd-folder-tab'}
-              onClick={() => setSection(opt.id)}
-            >
-              {opt.label}
-            </button>
-          ))}
-          <span className="kd-folder-spacer" />
-          <span className="kd-meta-sm" style={{ paddingRight: '8px' }}>
-            Kick &amp; Twitch settings also live inside their workspaces.
-          </span>
-        </div>
-      )}
-
       {settingsError && <div className="kd-alert">{settingsError}</div>}
       {syncFeedback && (
         <div className={`kd-alert ${syncFeedback.tone === 'success' ? 'kd-alert-success' : ''}`}>
@@ -564,10 +528,11 @@ export function SettingsTab({
         </div>
       )}
 
+      {showHeadings && <DrillHeading>Kick</DrillHeading>}
       {showKick && (
       <CollapsibleSection
         title="Kick Account & Authentication"
-        subtitle="Manage your Kick authentication state and session cookies for tracking and rewards."
+        subtitle="Sign in, sign out, or fix a broken sign-in."
         defaultOpen={true}
         summaryRight={
           <div className="kd-row" style={{ gap: '8px' }}>
@@ -881,7 +846,7 @@ export function SettingsTab({
       {showKick && (
         <CollapsibleSection
           title="Auto-Claim & Daily Streak"
-          subtitle="Disabled by default. Opt-in case & drop claiming, claim cutoff hour, and streak reset timing."
+          subtitle="Claim cases and drops by itself. Off by default."
           defaultOpen={Boolean(forcedSection)}
           summaryRight={
             <span
@@ -1005,7 +970,7 @@ export function SettingsTab({
       {showKick && (
         <CollapsibleSection
           title="Badge Radar & Discord Alerts"
-          subtitle="Optional Discord Bot Token + Channel ID to scan a Discord badge-alert channel alongside StreamDatabase and BadgeBase."
+          subtitle="Optional: also watch a Discord channel for badge news."
           defaultOpen={false}
           summaryRight={
             <span className="kd-badge kd-mono">
@@ -1093,7 +1058,7 @@ export function SettingsTab({
       {showKick && (
         <CollapsibleSection
           title="Backup & Export"
-          subtitle="Extension sync & data portability: full JSON backups plus rewards / channels CSV."
+          subtitle="Save or load all your data, or export a CSV."
           defaultOpen={false}
           summaryRight={<span className="kd-badge kd-mono">JSON • CSV</span>}
         >
@@ -1166,10 +1131,11 @@ export function SettingsTab({
         </CollapsibleSection>
       )}
 
+      {showHeadings && <DrillHeading>Twitch</DrillHeading>}
       {showTwitch && (
         <CollapsibleSection
           title="Twitch Account & Automation Settings"
-          subtitle="Manage your Twitch session, Drops farming, Channel Points auto-claim, and 160p eco mode."
+          subtitle="Twitch sign-in, drops, channel points and eco mode."
           defaultOpen={true}
           summaryRight={
             <span
@@ -1305,9 +1271,10 @@ export function SettingsTab({
 
       {showApp && (
       <>
+      {showHeadings && <DrillHeading>App</DrillHeading>}
       <CollapsibleSection
         title="Windows Notifications & Desktop Startup"
-        subtitle="Configure Windows notification alerts, tray startup behavior, and XP stagnation thresholds."
+        subtitle="Windows alerts, start with Windows, tray."
         defaultOpen={false}
         summaryRight={
           <span className="kd-badge kd-mono">
@@ -1396,7 +1363,7 @@ export function SettingsTab({
 
       <CollapsibleSection
         title="Debug Payload Inspector"
-        subtitle="Inspect the last 30 sanitized Kick API and DOM captures (auth tokens and cookies are stripped)."
+        subtitle="Recent Kick responses, for troubleshooting."
         defaultOpen={false}
         summaryRight={
           <span className="kd-badge kd-mono">
@@ -1461,7 +1428,7 @@ export function SettingsTab({
 
       <CollapsibleSection
         title="About & Keyboard Shortcuts"
-        subtitle="Version info and the fastest ways to get around the dashboard."
+        subtitle="Version, updates and shortcuts."
         defaultOpen={false}
         summaryRight={<span className="kd-badge kd-mono">v{APP_VERSION}</span>}
       >
@@ -1603,5 +1570,6 @@ export function SettingsTab({
       </>
       )}
     </div>
+    </DrillInGroup>
   );
 }

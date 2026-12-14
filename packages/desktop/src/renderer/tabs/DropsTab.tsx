@@ -12,6 +12,7 @@ import {
 import type { DesktopRuntimeStatus } from '../../shared/ipc.js';
 import { KICK_THEME } from '../theme.js';
 import { CollapsibleSection } from '../components/CollapsibleSection.js';
+import { DrillInGroup } from '../components/DrillIn.js';
 import {
   deriveWatchTimeRewardCalculations,
   formatDateTimeCompact,
@@ -502,6 +503,7 @@ export function DropsTab({
   };
 
   return (
+    <DrillInGroup>
     <div className="kd-stack">
       {error && <div className="kd-alert">{error}</div>}
 
@@ -1013,5 +1015,6 @@ export function DropsTab({
         )}
       </CollapsibleSection>
     </div>
+    </DrillInGroup>
   );
 }

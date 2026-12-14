@@ -4,6 +4,9 @@ All notable changes to Kick Tracker are documented here.
 
 ## [Unreleased]
 
+### Changed
+- **Cleaner pages (built with Claude Code):** Settings, Overview, Drops, Rewards, Channels and Auto-Chat now show a short list of rows with their current value. Click a row to open just that part; **Back** or Esc returns to the list. Settings shows every group (Kick, Twitch, App) in one list instead of category tabs.
+
 ## [0.7.0] - 2026-12-14
 
 ### Added

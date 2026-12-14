@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { DrillSection, useDrillIn } from './DrillIn.js';
 
 export interface CollapsibleSectionProps {
   title: string;
@@ -22,6 +23,14 @@ export function CollapsibleSection({
   className,
   children,
 }: CollapsibleSectionProps) {
+  // Inside a click-through group the section becomes a row that opens a page.
+  if (useDrillIn()) {
+    return (
+      <DrillSection title={title} subtitle={subtitle} summaryRight={summaryRight}>
+        {children}
+      </DrillSection>
+    );
+  }
   const classes = ['kd-card', 'kd-disclosure', className].filter(Boolean).join(' ');
   return (
     <details className={classes} open={defaultOpen ? true : undefined}>
