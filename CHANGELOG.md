@@ -4,6 +4,8 @@ All notable changes to Kick Tracker are documented here.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-14
+
 ### Added
 - **Auto-Chat in the app (built with Claude Code):**
   - New **Kick → Auto-Chat** page posts your own messages in Kick chat on a schedule, with a per-channel daily cap, an optional channel list and a wait before the first message. Off by default, and set separately for each Kick account.
