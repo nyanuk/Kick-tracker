@@ -1,3 +1,4 @@
+import { normalizeBadgeWatchProgress } from '../drops/badgeWatch.js';
 import {
   CURRENT_SCHEMA_VERSION,
   DEFAULT_CATEGORY_247_KEYWORDS,
@@ -394,6 +395,7 @@ function normalizeTwitchState(raw: unknown): TwitchState {
       ecoMode160p: pickBoolean(cfg.ecoMode160p, dc.ecoMode160p),
       tabMute: pickBoolean(cfg.tabMute, dc.tabMute),
       pollIntervalSeconds,
+      badgeWatchEnabled: pickBoolean(cfg.badgeWatchEnabled, dc.badgeWatchEnabled),
     },
     runtime: {
       username: pickNullableString(rt.username, dr.username),
@@ -416,6 +418,7 @@ function normalizeTwitchState(raw: unknown): TwitchState {
       ? src.dropsCampaigns.filter(isDropCampaignProgress)
       : [],
     dropsLastScannedAt: pickNullableString(src.dropsLastScannedAt, defaults.dropsLastScannedAt),
+    badgeWatch: normalizeBadgeWatchProgress(src.badgeWatch),
   };
 }
 
@@ -722,6 +725,7 @@ function mergeTwitchState(
     channelStats: mergeChannelStats(existing.channelStats, incoming.channelStats),
     dropsCampaigns: incomingScanIsNewer ? incoming.dropsCampaigns : existing.dropsCampaigns,
     dropsLastScannedAt: maxIsoTimestamp(existing.dropsLastScannedAt, incoming.dropsLastScannedAt),
+    badgeWatch: existing.badgeWatch ?? incoming.badgeWatch ?? null,
   };
 }
 

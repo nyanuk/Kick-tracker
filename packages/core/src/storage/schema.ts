@@ -1,3 +1,5 @@
+import type { BadgeWatchProgress } from '../drops/badgeWatch.js';
+
 export const CURRENT_SCHEMA_VERSION = 1 as const;
 
 export const MAX_XP_SAMPLES = 500;
@@ -293,6 +295,8 @@ export interface TwitchConfig {
   ecoMode160p: boolean;
   tabMute: boolean;
   pollIntervalSeconds: number; // default 60
+  /** Watch 30 min a day in a badge quest category (Pokémon chat badges). Default true. */
+  badgeWatchEnabled: boolean;
 }
 
 export interface TwitchRuntime {
@@ -312,6 +316,8 @@ export interface TwitchState {
   channelStats: Record<string, ChannelStats>;
   dropsCampaigns: DropCampaignProgress[];
   dropsLastScannedAt: string | null;
+  /** Today's daily badge watch (UTC day). */
+  badgeWatch?: BadgeWatchProgress | null;
 }
 
 /** Why an auto-chat line was sent; `reply` is one the user wrote (in the app or on the phone). */
@@ -418,6 +424,7 @@ export function createDefaultTwitchState(): TwitchState {
       ecoMode160p: true,
       tabMute: true,
       pollIntervalSeconds: 60,
+      badgeWatchEnabled: true,
     },
     runtime: {
       username: null,
@@ -432,6 +439,7 @@ export function createDefaultTwitchState(): TwitchState {
     channelStats: {},
     dropsCampaigns: [],
     dropsLastScannedAt: null,
+    badgeWatch: null,
   };
 }
 

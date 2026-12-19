@@ -557,6 +557,18 @@ export function TwitchTab({
             </dd>
             <dt>Drops claimed</dt>
             <dd className="kd-mono">{String(twitch.runtime.dropsClaimedCount ?? 0)}</dd>
+            {runtimeStatus?.badgeWatch && (
+              <>
+                <dt>Daily badge watch</dt>
+                <dd className="kd-mono" title={runtimeStatus.badgeWatch.questNames.join(', ')}>
+                  {!runtimeStatus.badgeWatch.enabled
+                    ? 'off'
+                    : runtimeStatus.badgeWatch.secondsToday >= runtimeStatus.badgeWatch.targetSeconds
+                      ? 'done for today'
+                      : `${Math.floor(runtimeStatus.badgeWatch.secondsToday / 60)} / ${Math.round(runtimeStatus.badgeWatch.targetSeconds / 60)} min today`}
+                </dd>
+              </>
+            )}
           </dl>
 
           <div className="kd-card-foot" style={{ paddingTop: 0 }}>
@@ -841,6 +853,13 @@ export function TwitchTab({
               checked={config.autoClaimChannelPointsEnabled}
               disabled={busy}
               onChange={(v) => persist({ autoClaimChannelPointsEnabled: v })}
+            />
+            <ToggleRow
+              title="Daily Badge Watch"
+              description="Watch 30 min a day in Just Chatting or a Pokémon category, for the free Pokémon badges and their evolutions. Never buys anything."
+              checked={config.badgeWatchEnabled}
+              disabled={busy}
+              onChange={(v) => persist({ badgeWatchEnabled: v })}
             />
             <ToggleRow
               title="Eco Mode (160p)"

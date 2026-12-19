@@ -1,4 +1,11 @@
 import {
+  activeBadgeWatch,
+  addBadgeWatchSeconds,
+  BADGE_WATCH_DISCOVERY_CATEGORY,
+  badgeWatchSecondsToday,
+  isBadgeWatchCategory,
+  BADGE_WATCH_QUESTS,
+  type BadgeWatchQuest,
   createDefaultTwitchState,
   findLiveEligibleChannelsForDrop,
   MAX_HEALTH_LOG_ENTRIES,
@@ -86,6 +93,8 @@ export interface TwitchKeeperOptions {
   notify?: (key: string, title: string, message: string) => Promise<void>;
   logDiagnostic?: (line: string) => void;
   now?: () => number;
+  /** Badge quests for the daily badge watch (tests swap them). */
+  badgeWatchQuests?: readonly BadgeWatchQuest[];
   /** Timer hooks (tests). */
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -153,6 +162,7 @@ export function sanitizeTwitchConfigPatch(patch: unknown): Partial<TwitchConfig>
     'autoClaimChannelPointsEnabled',
     'ecoMode160p',
     'tabMute',
+    'badgeWatchEnabled',
   ] as const;
   for (const key of boolKeys) {
     if (typeof patch[key] === 'boolean') out[key] = patch[key] as boolean;
@@ -292,6 +302,7 @@ export function createTwitchPreservingStore(
 export function createTwitchKeeper(options: TwitchKeeperOptions): TwitchKeeper {
   const { store, worker } = options;
   const now = options.now ?? (() => Date.now());
+  const badgeQuests = options.badgeWatchQuests ?? BADGE_WATCH_QUESTS;
   const setTimer =
     options.setTimer ??
     ((fn: () => void, ms: number): unknown => {
@@ -542,6 +553,31 @@ export function createTwitchKeeper(options: TwitchKeeperOptions): TwitchKeeper {
     const cfg = twitch.config;
     const priorities = uniqueStrings(cfg.priorityChannels, normalizeTwitchChannelSlug);
     const isFresh = (key: string): boolean => nowMs - (probedAt.get(key) ?? 0) < TWITCH_PROBE_COOLDOWN_MS;
+
+    // Daily badge watch first: 30 minutes in a badge quest category moves every
+    // free Pokémon badge and evolution forward. Afterwards, drops as usual.
+    const badgeWatch = cfg.badgeWatchEnabled ? activeBadgeWatch(nowMs, badgeQuests) : null;
+    if (badgeWatch && badgeWatchSecondsToday(twitch.badgeWatch, nowMs) < badgeWatch.targetSeconds) {
+      const counts = (slug: string): boolean => {
+        const info = liveChannels[slug];
+        return info?.isLive === true && info.hasError !== true && isBadgeWatchCategory(badgeWatch, info);
+      };
+      const current = twitch.runtime.activeChannelSlug;
+      const pick =
+        (current && counts(current) ? current : null) ??
+        priorities.find(counts) ??
+        Object.values(liveChannels)
+          .filter((info) => counts(info.slug))
+          .sort((a, b) => (b.viewerCount ?? 0) - (a.viewerCount ?? 0))[0]?.slug;
+      if (pick) return { kind: 'channel', slug: pick, reason: 'switched_fallback' };
+      if (!isFresh('badge-watch:directory')) {
+        return {
+          kind: 'discover',
+          key: 'badge-watch:directory',
+          url: `${TWITCH_ORIGIN}/directory/category/${BADGE_WATCH_DISCOVERY_CATEGORY}`,
+        };
+      }
+    }
 
     activeDropCampaignId = null;
     if (cfg.autoDropsEnabled) {
@@ -899,6 +935,9 @@ export function createTwitchKeeper(options: TwitchKeeperOptions): TwitchKeeper {
       lastPlayingHeartbeatMs = null;
     }
     const playbackState = hb.isPlaying ? 'playing' : hb.isPaused ? 'paused' : 'stalled';
+    const badgeWatch = activeBadgeWatch(nowMs, badgeQuests);
+    const badgeCredit = credit > 0 && badgeWatch && isBadgeWatchCategory(badgeWatch, liveChannels[slug]) ? credit : 0;
+    const badgeBefore = badgeWatchSecondsToday(twitch.badgeWatch, nowMs);
 
     await persist((t) => {
       let channelStats = t.channelStats;
@@ -927,12 +966,18 @@ export function createTwitchKeeper(options: TwitchKeeperOptions): TwitchKeeper {
       return {
         ...t,
         channelStats,
+        ...(badgeCredit > 0 ? { badgeWatch: addBadgeWatchSeconds(t.badgeWatch, badgeCredit, nowMs) } : {}),
         runtime: { ...t.runtime, playbackState, lastHeartbeatAt: nowIso },
       };
     });
     if (credit > 0) {
       creditedSlugThisSwitch = slug;
       if (session) session.watchSeconds += credit;
+    }
+    if (badgeWatch && badgeCredit > 0 && badgeBefore < badgeWatch.targetSeconds) {
+      if (badgeWatchSecondsToday(twitch.badgeWatch, nowMs) >= badgeWatch.targetSeconds) {
+        pushGain('Daily badge watch done');
+      }
     }
     changed();
   }
@@ -994,6 +1039,19 @@ export function createTwitchKeeper(options: TwitchKeeperOptions): TwitchKeeper {
       dropsCampaigns: [...twitch.dropsCampaigns],
       activeDropCampaignId,
       dropsLastScannedAt: twitch.dropsLastScannedAt,
+      badgeWatch: buildBadgeWatchStatus(),
+    };
+  }
+
+  function buildBadgeWatchStatus(): TwitchRuntimeStatus['badgeWatch'] {
+    const nowMs = now();
+    const watch = activeBadgeWatch(nowMs, badgeQuests);
+    if (!watch) return null;
+    return {
+      enabled: twitch.config.badgeWatchEnabled,
+      secondsToday: Math.floor(badgeWatchSecondsToday(twitch.badgeWatch, nowMs)),
+      targetSeconds: watch.targetSeconds,
+      questNames: watch.quests.map((q) => q.name),
     };
   }
 

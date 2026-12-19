@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createDefaultAppState, createDefaultTwitchState, type AppState } from '@kick-tracker/core';
+import {
+  createDefaultAppState,
+  createDefaultTwitchState,
+  type AppState,
+  type BadgeWatchQuest,
+} from '@kick-tracker/core';
 import { createDefaultDesktopConfig } from '../src/shared/desktopConfig.js';
 import { createDefaultRuntimeStatus, isTwitchRendererAction } from '../src/shared/ipc.js';
 import type { DesktopFileStore } from '../src/main/fileStore.js';
@@ -102,7 +107,7 @@ interface FakeTimer {
   cancelled: boolean;
 }
 
-function setup(initial?: AppState) {
+function setup(initial?: AppState, badgeWatchQuests: readonly BadgeWatchQuest[] = []) {
   const store = createMemoryStore(initial);
   const fake = createFakeWorker();
   let clock = NOW;
@@ -112,6 +117,7 @@ function setup(initial?: AppState) {
     store,
     worker: fake.worker,
     now: () => clock,
+    badgeWatchQuests,
     notify,
     // Timers are captured, never auto-fired; tests run them explicitly.
     setTimer: (fn, ms) => {
@@ -446,6 +452,96 @@ describe('createTwitchKeeper', () => {
     expect(snap.appState.twitch?.config.priorityChannels).toEqual(['alpha']);
     expect(snap.status.twitch).toBeDefined();
     expect(snap.status.twitch?.hasSavedSessionCookie).toBe(true);
+  });
+});
+
+describe('Twitch keeper daily badge watch', () => {
+  const QUEST: BadgeWatchQuest = {
+    id: 'pokemon',
+    name: 'Pokémon badges',
+    startsAt: '2026-12-01T00:00:00.000Z',
+    endsAt: '2026-12-31T00:00:00.000Z',
+    dailyMinutes: 20,
+    categories: ['Just Chatting', 'Pokémon GO'],
+  };
+  const chatting = (login: string, viewers: number) => ({
+    data: {
+      user: {
+        login,
+        displayName: login,
+        stream: {
+          id: login,
+          title: 'hi',
+          viewersCount: viewers,
+          game: { displayName: 'Just Chatting', slug: 'just-chatting' },
+        },
+      },
+    },
+  });
+  const hb = (slug: string, at: number) => ({
+    url: `https://www.twitch.tv/${slug}`,
+    isPlaying: true,
+    isPaused: false,
+    isMuted: true,
+    at: new Date(at).toISOString(),
+  });
+
+  it('finds a Just Chatting stream, watches it 30 minutes, then returns to drops', async () => {
+    const t = setup(undefined, [QUEST]);
+    await t.keeper.init();
+    t.setUrl('https://www.twitch.tv/drops/inventory');
+    await t.keeper.handleGqlTap({ payload: CAMPAIGN_PAYLOAD, capturedAt: t.nowIso() });
+    await t.keeper.handleGqlTap({ payload: liveUserPayload('alpha', true), capturedAt: t.nowIso() });
+    await t.keeper.handleAction({ type: 'TWITCH_UPDATE_CONFIG', patch: { autoDropsEnabled: true } });
+    await t.keeper.handleAction({ type: 'TWITCH_START' });
+    await settle();
+    // No badge-category stream known yet: open the Just Chatting directory.
+    expect(t.calls.navigate.at(-1)).toBe('https://www.twitch.tv/directory/category/just-chatting');
+
+    await t.keeper.handleGqlTap({ payload: chatting('small', 5), capturedAt: t.nowIso() });
+    await t.keeper.handleGqlTap({ payload: chatting('big', 900), capturedAt: t.nowIso() });
+    t.fireTimers(TWITCH_SCAN_DWELL_MS);
+    await settle();
+    expect(t.calls.navigate.at(-1)).toBe('https://www.twitch.tv/big');
+    expect(t.keeper.getRuntimeStatus().badgeWatch).toMatchObject({
+      enabled: true,
+      secondsToday: 0,
+      targetSeconds: 1800,
+    });
+
+    let at = NOW;
+    for (let i = 0; i <= 61; i++) {
+      await t.keeper.handleHeartbeat(hb('big', at));
+      at += 30_000;
+    }
+    t.advance(31 * 60_000);
+    expect(t.store.peek().twitch?.badgeWatch?.seconds).toBeGreaterThanOrEqual(1800);
+    expect(t.keeper.getRuntimeStatus().badgeWatch?.secondsToday).toBeGreaterThanOrEqual(1800);
+
+    // Done for today: after the regular drops rescan, back to the drop campaign channel.
+    await t.keeper.runPollTick();
+    expect(t.calls.navigate.at(-1)).toBe('https://www.twitch.tv/drops/inventory');
+    await t.keeper.handleGqlTap({ payload: CAMPAIGN_PAYLOAD, capturedAt: t.nowIso() });
+    t.fireTimers(TWITCH_SCAN_DWELL_MS);
+    await settle();
+    expect(t.calls.navigate.at(-1)).toBe('https://www.twitch.tv/alpha');
+  });
+
+  it('does not count other categories and can be turned off', async () => {
+    const t = setup(undefined, [QUEST]);
+    await t.keeper.init();
+    await t.keeper.handleGqlTap({ payload: liveUserPayload('alpha', true), capturedAt: t.nowIso() });
+    await t.keeper.handleAction({
+      type: 'TWITCH_UPDATE_CONFIG',
+      patch: { priorityChannels: ['alpha'], badgeWatchEnabled: false },
+    });
+    await t.keeper.handleAction({ type: 'TWITCH_START' });
+    await settle();
+    expect(t.calls.navigate.at(-1)).toBe('https://www.twitch.tv/alpha');
+    await t.keeper.handleHeartbeat(hb('alpha', NOW));
+    await t.keeper.handleHeartbeat(hb('alpha', NOW + 30_000));
+    expect(t.store.peek().twitch?.badgeWatch ?? null).toBeNull();
+    expect(t.keeper.getRuntimeStatus().badgeWatch?.enabled).toBe(false);
   });
 });
 

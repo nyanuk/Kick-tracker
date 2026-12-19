@@ -4,7 +4,10 @@ All notable changes to Kick Tracker are documented here.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-19
+
 ### Added
+- **Daily badge watch on Twitch (built with Claude Code):** while the Pokémon chat badge events run (until 2 March 2027), the Twitch player first watches 30 minutes a day of a Just Chatting or Pokémon stream, then goes back to drops. That one daily watch counts for every free Pokémon badge and evolution (Piplup → Prinplup → Empoleon, and evolutions of badges you already have). It never buys anything. **Twitch → Settings → Daily Badge Watch** turns it off; **Twitch → Overview** shows today's minutes.
 - **Pings and phone replies for Auto-Chat (built with Claude Code):**
   - While Auto-Chat is on, the app catches every @mention of your name and every reply to your messages. **Kick → Auto-Chat → Pings** lists them, and you can answer each one from there.
   - **Phone**: pair the new Kick Tracker Remote Android app with a QR code. Pings show up on the phone as notifications with a Reply button, and the reply is posted in that chat by the PC. Messages go through the free ntfy.sh relay, encrypted with a key only your PC and phone have.

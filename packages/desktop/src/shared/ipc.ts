@@ -86,6 +86,13 @@ export interface TwitchRuntimeStatus {
   dropsCampaigns: DropCampaignProgress[];
   activeDropCampaignId: string | null;
   dropsLastScannedAt: string | null;
+  /** Daily badge watch, or null when no badge quest is running. */
+  badgeWatch?: {
+    enabled: boolean;
+    secondsToday: number;
+    targetSeconds: number;
+    questNames: string[];
+  } | null;
 }
 
 /** Runtime status of the multi-source Badge Radar scanner. */

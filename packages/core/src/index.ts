@@ -188,6 +188,20 @@ export {
   type DropCampaignScheduleEntry,
   type DropSchedulePlan,
 } from './drops/dropPlanner.js';
+export {
+  BADGE_WATCH_DISCOVERY_CATEGORY,
+  BADGE_WATCH_QUESTS,
+  activeBadgeWatch,
+  addBadgeWatchSeconds,
+  badgeWatchCategoryKey,
+  badgeWatchDayKey,
+  badgeWatchSecondsToday,
+  isBadgeWatchCategory,
+  normalizeBadgeWatchProgress,
+  type ActiveBadgeWatch,
+  type BadgeWatchProgress,
+  type BadgeWatchQuest,
+} from './drops/badgeWatch.js';
 
 export {
   formatWatchMinutes,
