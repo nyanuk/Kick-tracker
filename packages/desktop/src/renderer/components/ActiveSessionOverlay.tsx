@@ -1,12 +1,19 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import type { AppState, DropCampaignProgress } from '@kick-tracker/core';
+import {
+  formatAutoChatMoment,
+  nextScheduledLine,
+  type AppState,
+  type DropCampaignProgress,
+} from '@kick-tracker/core';
 import type {
   ActiveSessionTelemetry,
   DesktopRuntimeStatus,
   DesktopUpdateCheckResult,
 } from '../../shared/ipc.js';
 import {
+  AUTO_CHAT_SOURCE_LABEL,
   EXTERNAL_LINK_REL,
+  formatAgo,
   formatDateTimeCompact,
   formatMinutesCompact,
   kickChannelUrl,
@@ -342,6 +349,54 @@ function TwitchSessionSection({
   );
 }
 
+/** Compact Auto-Chat readout for the focus view: state, last messages sent, what is next. */
+function AutoChatSessionPanel({ appState, nowMs }: { appState: AppState; nowMs: number }) {
+  const autoChat = appState.autoChat;
+  if (!autoChat || (!autoChat.config.enabled && autoChat.runtime.log.length === 0)) return null;
+  const { config, runtime } = autoChat;
+  const pausedUntilMs = config.pausedUntilIso ? Date.parse(config.pausedUntilIso) : Number.NaN;
+  const paused = nowMs < pausedUntilMs;
+  const stateLabel = !config.enabled ? 'OFF' : paused ? `PAUSED until ${formatAutoChatMoment(pausedUntilMs, nowMs)}` : 'ON';
+  const recent = [...runtime.log].reverse().slice(0, 4);
+  const next = config.enabled && !paused ? nextScheduledLine(autoChat) : null;
+  return (
+    <section className="kd-session-drop" aria-label="Auto-Chat">
+      <div className="kd-row" style={{ gap: '10px', flexWrap: 'wrap' }}>
+        <div className="kd-session-label">Auto-Chat</div>
+        <span
+          className={config.enabled && !paused ? 'kd-badge kd-pill-live kd-mono' : 'kd-badge kd-pill-muted kd-mono'}
+        >
+          {stateLabel}
+        </span>
+      </div>
+      {recent.length === 0 ? (
+        <div className="kd-muted" style={{ fontSize: '12px', marginTop: '8px' }}>
+          Nothing sent yet.
+        </div>
+      ) : (
+        <ul style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, display: 'grid', gap: '4px' }}>
+          {recent.map((entry) => (
+            <li
+              key={`${entry.at}-${entry.text}`}
+              style={{ display: 'flex', gap: '10px', alignItems: 'baseline', fontSize: '13px' }}
+            >
+              <span className="kd-meta-sm kd-mono" style={{ flex: '0 0 74px' }} title={formatDateTimeCompact(entry.at)}>
+                {formatAgo(entry.at, nowMs)}
+              </span>
+              <span style={{ flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' }}>{entry.text}</span>
+              <span className="kd-meta-sm" style={{ flex: '0 0 auto' }}>
+                {entry.channelSlug ?? 'chat'}
+                {AUTO_CHAT_SOURCE_LABEL[entry.source] ? ` · ${AUTO_CHAT_SOURCE_LABEL[entry.source]}` : ''}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {next && <div className="kd-session-drop-next kd-mono">Next: {next}</div>}
+    </section>
+  );
+}
+
 export function ActiveSessionOverlay({
   appState,
   status,
@@ -517,6 +572,8 @@ export function ActiveSessionOverlay({
                 </div>
               </div>
             </section>
+
+            <AutoChatSessionPanel appState={appState} nowMs={nowMs} />
 
             {campaign && (
               <section className="kd-session-drop" aria-label="Active drop target">

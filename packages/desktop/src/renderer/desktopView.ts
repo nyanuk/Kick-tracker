@@ -582,3 +582,18 @@ function computeWatchTimeRewardCalculations(
     },
   };
 }
+
+/** "4 min ago", "2 h ago", or a short date for older lines. */
+export function formatAgo(iso: string, nowMs: number): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return '--';
+  const diff = Math.max(0, nowMs - ms);
+  if (diff < 45_000) return 'just now';
+  const minutes = Math.round(diff / 60_000);
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  return formatDateTimeCompact(iso);
+}
+
+export const AUTO_CHAT_SOURCE_LABEL: Record<string, string> = { copycat: 'copied', reply: 'your reply' };

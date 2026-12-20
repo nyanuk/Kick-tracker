@@ -711,6 +711,36 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(html).toContain('3 today');
   });
 
+  it('shows recent Auto-Chat messages with their send time on the main page', () => {
+    const base = createDefaultAutoChatState();
+    const snapshot = createPopulatedSnapshot({
+      appState: {
+        ...createPopulatedAppState(),
+        autoChat: {
+          config: { ...base.config, enabled: true, messages: ['hello chat', 'second line'] },
+          runtime: {
+            ...base.runtime,
+            log: [
+              { at: new Date(NOW_MS - 5 * 60_000).toISOString(), channelSlug: 'streamer', text: 'earlier line', source: 'scheduled' },
+              { at: new Date(NOW_MS - 60_000).toISOString(), channelSlug: 'streamer', text: 'KEKW', source: 'copycat' },
+            ],
+          },
+        },
+      },
+    });
+    const html = renderToStaticMarkup(
+      createElement(DashboardApp, { initialSnapshot: snapshot, initialTab: 'auto-chat', nowMsOverride: NOW_MS }),
+    );
+    expect(html).toContain('Recent messages');
+    expect(html).toContain('1 min ago');
+    expect(html).toContain('5 min ago');
+    expect(html).toContain('streamer · copied');
+    // Newest first.
+    expect(html.indexOf('KEKW')).toBeLessThan(html.indexOf('earlier line'));
+    // The message editor is one row per message.
+    expect(html).toContain('aria-label="Message 2"');
+  });
+
   it('handles empty default AppState and Fallback status gracefully across all 4 tabs', () => {
     const emptySnapshot: DesktopStateSnapshot = {
       appState: createDefaultAppState('2026-11-28T15:00:00.000Z'),

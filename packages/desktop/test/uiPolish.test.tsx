@@ -1,7 +1,11 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { createDefaultAppState, createDefaultTwitchState } from '@kick-tracker/core';
+import {
+  createDefaultAppState,
+  createDefaultAutoChatState,
+  createDefaultTwitchState,
+} from '@kick-tracker/core';
 import { createDefaultDesktopConfig } from '../src/shared/desktopConfig.js';
 import { createDefaultRuntimeStatus, type DesktopStateSnapshot } from '../src/shared/ipc.js';
 import { DashboardApp } from '../src/renderer/DashboardApp.js';
@@ -349,6 +353,51 @@ describe('Twitch tab & Twitch Live Focus', () => {
     expect(html).toContain('Channel Points bonus on shroud');
     expect(html).toContain('Preview Twitch Window');
     expect(html).toContain('Stop Twitch Player');
+  });
+
+  it('ActiveSessionOverlay lists recent Auto-Chat messages with when they were sent', () => {
+    const snap = makeTwitchSnapshot({ kickEnabled: true, twitchEnabled: false });
+    const base = createDefaultAutoChatState();
+    const appState = {
+      ...snap.appState,
+      autoChat: {
+        config: { ...base.config, enabled: true, messages: ['hello chat', 'second line'] },
+        runtime: {
+          ...base.runtime,
+          log: [
+            { at: new Date(NOW_MS - 12 * 60_000).toISOString(), channelSlug: 'xqc', text: 'older line', source: 'scheduled' as const },
+            { at: new Date(NOW_MS - 2 * 60_000).toISOString(), channelSlug: 'xqc', text: 'newest line', source: 'scheduled' as const },
+          ],
+        },
+      },
+    };
+    const html = renderToStaticMarkup(
+      createElement(ActiveSessionOverlay, {
+        appState,
+        status: snap.status,
+        nowMsOverride: NOW_MS,
+        onShowDashboard: () => undefined,
+        onPreviewKickWindow: () => undefined,
+        onStopPlayer: () => undefined,
+      }),
+    ).replace(/<!-- -->/g, '');
+    expect(html).toContain('aria-label="Auto-Chat"');
+    expect(html).toContain('2 min ago');
+    expect(html).toContain('12 min ago');
+    expect(html.indexOf('newest line')).toBeLessThan(html.indexOf('older line'));
+    expect(html).toContain('Next: ');
+    // Hidden when Auto-Chat was never used.
+    const plain = renderToStaticMarkup(
+      createElement(ActiveSessionOverlay, {
+        appState: snap.appState,
+        status: snap.status,
+        nowMsOverride: NOW_MS,
+        onShowDashboard: () => undefined,
+        onPreviewKickWindow: () => undefined,
+        onStopPlayer: () => undefined,
+      }),
+    );
+    expect(plain).not.toContain('aria-label="Auto-Chat"');
   });
 
   it('ActiveSessionOverlay shows only the Twitch session when Kick is stopped', () => {

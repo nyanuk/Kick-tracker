@@ -19,8 +19,8 @@ import {
 } from '@kick-tracker/core';
 import type { PhoneLinkConfig } from '../../shared/desktopConfig.js';
 import type { DesktopRendererAction, PhoneLinkStatus } from '../../shared/ipc.js';
-import { formatDateTimeCompact, type DesktopActionOutcome } from '../desktopView.js';
-import { DrillInGroup, DrillSection } from '../components/DrillIn.js';
+import { AUTO_CHAT_SOURCE_LABEL as SOURCE_LABEL, formatAgo, formatDateTimeCompact, type DesktopActionOutcome } from '../desktopView.js';
+import { DrillInGroup, DrillSection, useDrillIn } from '../components/DrillIn.js';
 import { PhonePanel, PingsPanel, phoneSummary } from '../components/PhonePanels.js';
 
 export interface AutoChatTabProps {
@@ -198,6 +198,188 @@ function WindowList({ title, hint, emptyText, windows, presets, onChange }: Wind
   );
 }
 
+const RECENT_COUNT = 6;
+
+/** The last few things Auto-Chat posted, right on the main page. */
+function RecentMessages({
+  log,
+  nextLine,
+  nowMs,
+}: {
+  log: AutoChatState['runtime']['log'];
+  nextLine: string | null;
+  nowMs: number;
+}) {
+  const drill = useDrillIn();
+  const recent = [...log].reverse().slice(0, RECENT_COUNT);
+  return (
+    <section className="kd-card kd-stack" style={{ gap: '10px' }} aria-label="Recent messages">
+      <div className="kd-row">
+        <h3 className="kd-section-title" style={{ margin: 0, fontSize: '14px' }}>
+          Recent messages
+        </h3>
+        {log.length > RECENT_COUNT && drill && (
+          <button type="button" className="kd-btn kd-btn-sm" onClick={() => drill.open('Sent messages')}>
+            See all {log.length}
+          </button>
+        )}
+      </div>
+      {recent.length === 0 ? (
+        <div className="kd-muted" style={{ fontSize: '12px' }}>
+          Nothing sent yet. Posted messages show up here with the time they went out.
+        </div>
+      ) : (
+        <ul className="kd-stack" style={{ gap: '6px', listStyle: 'none', margin: 0, padding: 0 }}>
+          {recent.map((entry) => (
+            <li
+              key={`${entry.at}-${entry.text}`}
+              className="kd-subcard"
+              style={{ display: 'flex', gap: '10px', alignItems: 'baseline', padding: '8px 10px' }}
+            >
+              <span
+                className="kd-meta-sm kd-mono"
+                style={{ flex: '0 0 74px' }}
+                title={formatDateTimeCompact(entry.at)}
+              >
+                {formatAgo(entry.at, nowMs)}
+              </span>
+              <span style={{ flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere', fontSize: '13px' }}>
+                {entry.text}
+              </span>
+              <span className="kd-meta-sm" style={{ flex: '0 0 auto', textAlign: 'right' }}>
+                {entry.channelSlug ?? 'chat'}
+                {SOURCE_LABEL[entry.source] ? ` · ${SOURCE_LABEL[entry.source]}` : ''}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {nextLine && (
+        <div className="kd-meta-sm">
+          Next up: <span style={{ color: 'var(--kd-accent)' }}>{nextLine}</span>
+        </div>
+      )}
+    </section>
+  );
+}
+
+const MAX_MESSAGES = 30;
+
+function MessageRow({
+  index,
+  total,
+  text,
+  isNext,
+  onEdit,
+  onMove,
+  onRemove,
+}: {
+  index: number;
+  total: number;
+  text: string;
+  isNext: boolean;
+  onEdit: (text: string) => void;
+  onMove: (delta: -1 | 1) => void;
+  onRemove: () => void;
+}) {
+  const [draft, setDraft] = useState(text);
+  useEffect(() => setDraft(text), [text]);
+  return (
+    <div className="kd-subcard kd-row" style={{ gap: '8px', padding: '6px 8px', flexWrap: 'nowrap' }}>
+      <span className="kd-meta-sm kd-mono" style={{ width: '22px', textAlign: 'right' }}>
+        {index + 1}
+      </span>
+      <input
+        type="text"
+        className="kd-input"
+        aria-label={`Message ${index + 1}`}
+        style={{ flex: '1 1 auto', minWidth: 0 }}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => {
+          if (draft !== text) onEdit(draft);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+        }}
+      />
+      {isNext && <span className="kd-badge kd-pill-live">next</span>}
+      <button type="button" className="kd-btn kd-btn-sm" aria-label="Move up" disabled={index === 0} onClick={() => onMove(-1)}>
+        ↑
+      </button>
+      <button type="button" className="kd-btn kd-btn-sm" aria-label="Move down" disabled={index === total - 1} onClick={() => onMove(1)}>
+        ↓
+      </button>
+      <button type="button" className="kd-btn kd-btn-sm" aria-label="Remove message" onClick={onRemove}>
+        ✕
+      </button>
+    </div>
+  );
+}
+
+/** One row per message: edit, reorder, remove, add. Saves as you leave a field. */
+function MessageList({
+  messages,
+  nextLine,
+  onChange,
+}: {
+  messages: string[];
+  nextLine: string | null;
+  onChange: (messages: string[]) => void;
+}) {
+  const [adding, setAdding] = useState('');
+  const full = messages.length >= MAX_MESSAGES;
+  const add = (): void => {
+    const line = adding.trim();
+    if (!line || full) return;
+    onChange([...messages, line]);
+    setAdding('');
+  };
+  return (
+    <div className="kd-stack" style={{ gap: '6px' }}>
+      <div className="kd-meta-sm">
+        {messages.length}/{MAX_MESSAGES} messages. Empty rows are dropped when you save.
+      </div>
+      {messages.length === 0 && (
+        <div className="kd-muted" style={{ fontSize: '12px' }}>No messages yet. Add one below.</div>
+      )}
+      {messages.map((line, index) => (
+        <MessageRow
+          key={`${index}-${line}`}
+          index={index}
+          total={messages.length}
+          text={line}
+          isNext={line === nextLine}
+          onEdit={(text) => onChange(messages.map((m, i) => (i === index ? text : m)))}
+          onMove={(delta) => {
+            const next = [...messages];
+            [next[index], next[index + delta]] = [next[index + delta], next[index]];
+            onChange(next);
+          }}
+          onRemove={() => onChange(messages.filter((_, i) => i !== index))}
+        />
+      ))}
+      <div className="kd-row" style={{ gap: '8px' }}>
+        <input
+          type="text"
+          className="kd-input"
+          style={{ flex: '1 1 auto', minWidth: 0 }}
+          placeholder={full ? 'Limit reached' : 'Add a message and press Enter'}
+          disabled={full}
+          value={adding}
+          onChange={(e) => setAdding(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') add();
+          }}
+        />
+        <button type="button" className="kd-btn kd-btn-sm" disabled={full || adding.trim() === ''} onClick={add}>
+          Add
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** Seven rows of half-hour cells showing when messages may go out. */
 function WeekPreview({ schedule, nowMs }: { schedule: AutoChatSchedule; nowMs: number }) {
   const now = new Date(nowMs);
@@ -250,16 +432,13 @@ export function AutoChatTab({
 }: AutoChatTabProps) {
   const state = autoChat ?? createDefaultAutoChatState();
   const { config, runtime } = state;
-  const savedMessages = config.messages.join('\n');
   const savedChannels = config.channels.join(', ');
   const savedBlocklist = config.copycat.blocklist.join(', ');
-  const [messagesDraft, setMessagesDraft] = useState(savedMessages);
   const [channelsDraft, setChannelsDraft] = useState(savedChannels);
   const [blocklistDraft, setBlocklistDraft] = useState(savedBlocklist);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
 
-  useEffect(() => setMessagesDraft(savedMessages), [savedMessages]);
   useEffect(() => setChannelsDraft(savedChannels), [savedChannels]);
   useEffect(() => setBlocklistDraft(savedBlocklist), [savedBlocklist]);
 
@@ -392,6 +571,8 @@ export function AutoChatTab({
         </div>
       </section>
 
+      <RecentMessages log={runtime.log} nextLine={nextLine} nowMs={nowMs} />
+
       <DrillSection
         title="Pings"
         subtitle="Who mentioned you or replied to you, and answer them."
@@ -413,20 +594,11 @@ export function AutoChatTab({
         subtitle="What to post, and in which order."
         summaryRight={`${config.messages.length} message${config.messages.length === 1 ? '' : 's'} · ${config.order === 'shuffle' ? 'random' : 'top to bottom'}`}
       >
-          <label className="kd-field">
-            <span>One per line ({config.messages.length}/30)</span>
-            <textarea
-              rows={8}
-              className="kd-input"
-              value={messagesDraft}
-              onChange={(e) => setMessagesDraft(e.target.value)}
-              onBlur={() => {
-                if (messagesDraft !== savedMessages) {
-                  update({ messages: parseAutoChatLines(messagesDraft) });
-                }
-              }}
-            />
-          </label>
+          <MessageList
+            messages={config.messages}
+            nextLine={nextLine}
+            onChange={(messages) => update({ messages: parseAutoChatLines(messages.join('\n')) })}
+          />
           <div className="kd-row" style={{ justifyContent: 'flex-start', gap: '6px' }}>
             <span className="kd-meta-sm">Order:</span>
             {(
