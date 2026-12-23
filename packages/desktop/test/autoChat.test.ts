@@ -120,6 +120,28 @@ describe('auto-chat runner', () => {
     expect(sendChatMessage).toHaveBeenCalledTimes(2);
   });
 
+  it('skips a line Kick refuses for its text and keeps the rotation going', async () => {
+    const sendChatMessage = vi.fn(async (_room: number, text: string) =>
+      text === 'see x.al'
+        ? { ok: false, error: 'links are not allowed in this chat', lineRefused: true }
+        : { ok: true },
+    );
+    const { env, run } = setup({ messages: ['see x.al', 'two', 'three'] }, { sendChatMessage });
+    await run(2);
+    expect(sendChatMessage.mock.calls.map((call) => call[1])).toEqual(['see x.al', 'two', 'three']);
+    expect(env.status).toContain('skipping "see x.al": links are not allowed in this chat');
+    await run(2);
+    expect(sendChatMessage.mock.calls.map((call) => call[1]).slice(3)).toEqual(['two', 'three']);
+
+    // Editing the refused line lets it be tried again.
+    env.autoChat = {
+      ...env.autoChat,
+      config: { ...env.autoChat.config, messages: ['see you', 'two', 'three'] },
+    };
+    await run(1);
+    expect(env.status).not.toContain('skipping');
+  });
+
   it('copies a line several people repeat, counting each chat message once', async () => {
     const { copycat } = createDefaultAutoChatState().config;
     const line = (i: number) => ({ id: `m${i}`, at: START + 20_000, sender: `user${i}`, text: 'gg' });
@@ -209,6 +231,13 @@ describe('kick chat requests', () => {
   it('turns every kind of refusal into a readable reason', async () => {
     const refusal = { status: { error: true, code: 400, message: 'SLOW_MODE_ERROR' } };
     expect((await send(reply(200, refusal))).error).toBe('this chat is in slow mode');
+    expect(await send(reply(200, refusal))).not.toHaveProperty('lineRefused');
+    const link = { status: { error: true, code: 400, message: 'NO_LINKS_ERROR' } };
+    expect(await send(reply(200, link))).toEqual({
+      ok: false,
+      error: 'links are not allowed in this chat',
+      lineRefused: true,
+    });
     expect((await send(reply(400, refusal))).error).toBe('this chat is in slow mode');
     expect((await send(reply(403, { message: 'User is not authenticated.' }))).error).toContain(
       'sign in again',

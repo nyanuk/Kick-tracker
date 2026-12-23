@@ -420,6 +420,8 @@ export interface AutoChatPlanInput {
   /** When auto-chat started on this channel, used for the read-first delay. */
   sessionStartedAtMs: number;
   observations: ChatObservation[];
+  /** Lines Kick refused to post (normalized), skipped instead of retried. */
+  refusedLines?: ReadonlySet<string>;
 }
 
 export type AutoChatPlan =
@@ -483,7 +485,11 @@ export function planAutoChatSend(input: AutoChatPlanInput): AutoChatPlan {
   if (config.copycat.enabled && (session?.copied ?? 0) < config.copycat.maxPerSession) {
     const alreadySent = recentlySentNormalized(runtime, nowMs, 30 * 60 * 1000);
     const repeated = findRepeatedChatMessage(input.observations, nowMs, config.copycat);
-    if (repeated && !alreadySent.has(repeated.normalized)) {
+    if (
+      repeated &&
+      !alreadySent.has(repeated.normalized) &&
+      !input.refusedLines?.has(repeated.normalized)
+    ) {
       return {
         action: 'send',
         source: 'copycat',
@@ -515,7 +521,7 @@ export function planAutoChatSend(input: AutoChatPlanInput): AutoChatPlan {
     }
   }
 
-  const next = nextScheduledLine({ config, runtime });
+  const next = nextScheduledLine({ config, runtime }, input.refusedLines);
   return next
     ? { action: 'send', source: 'scheduled', text: next, reason: 'scheduled message is due.' }
     : { action: 'idle', reason: 'no scheduled messages written.' };
@@ -528,10 +534,15 @@ function inMinutes(ms: number): string {
 /**
  * The next line in the rotation (or a random one when shuffled), or null when
  * none is written. Skips a line identical to the previous send, because chats
- * often reject duplicates.
+ * often reject duplicates, and any line Kick already refused.
  */
-export function nextScheduledLine({ config, runtime }: AutoChatState): string | null {
-  const pool = config.messages;
+export function nextScheduledLine(
+  { config, runtime }: AutoChatState,
+  refusedLines?: ReadonlySet<string>,
+): string | null {
+  const pool = refusedLines?.size
+    ? config.messages.filter((line) => !refusedLines.has(normalizeChatText(line)))
+    : config.messages;
   if (pool.length === 0) return null;
   const lastText = runtime.lastSentText ? normalizeChatText(runtime.lastSentText) : null;
   if (config.order === 'shuffle') {
@@ -539,8 +550,11 @@ export function nextScheduledLine({ config, runtime }: AutoChatState): string | 
     const choices = fresh.length > 0 ? fresh : pool;
     return choices[hashString(`${runtime.lastSentAtIso}|${runtime.log.length}`) % choices.length];
   }
-  const start = runtime.nextRotationIndex % pool.length;
-  const ordered = [...pool.slice(start), ...pool.slice(0, start)];
+  // The rotation index points into the full list; start at the first allowed line from there.
+  const all = config.messages;
+  const from = all.length > 0 ? runtime.nextRotationIndex % all.length : 0;
+  const rotated = [...all.slice(from), ...all.slice(0, from)];
+  const ordered = rotated.filter((line) => pool.includes(line));
   return ordered.find((line) => normalizeChatText(line) !== lastText) ?? ordered[0];
 }
 

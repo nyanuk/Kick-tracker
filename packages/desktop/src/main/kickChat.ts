@@ -17,7 +17,19 @@ export interface ChatHistoryLine extends ChatObservation {
 export interface ChatSendOutcome {
   ok: boolean;
   error?: string;
+  /** Kick refused this text itself (a link, too long, a bad emote): another line may go through. */
+  lineRefused?: boolean;
 }
+
+/** Refusals about the message text, not about the account or the chat. */
+const LINE_ERRORS = new Set([
+  'FOREIGN_CHANNEL_EMOTE_ERROR',
+  'INVALID_EMOTE_ERROR',
+  'MAX_SPECIAL_CHARS_ERROR',
+  'MESSAGE_CONTENT_LENGTH_ERROR',
+  'NO_LINKS_ERROR',
+  'SUBSCRIBERS_ONLY_EMOTE_ERROR',
+]);
 
 /** Kick's own refusal codes, in words the Settings page can show. */
 const SEND_ERRORS: Record<string, string> = {
@@ -168,7 +180,9 @@ export async function sendKickChatMessage(options: {
     | string
     | undefined;
   if (code && SEND_ERRORS[code]) {
-    return { ok: false, error: SEND_ERRORS[code] };
+    return LINE_ERRORS.has(code)
+      ? { ok: false, error: SEND_ERRORS[code], lineRefused: true }
+      : { ok: false, error: SEND_ERRORS[code] };
   }
   if (status === 401 || code === 'User is not authenticated.') {
     return { ok: false, error: 'your Kick sign-in has expired, sign in again' };

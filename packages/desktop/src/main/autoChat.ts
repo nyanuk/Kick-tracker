@@ -1,6 +1,7 @@
 import {
   autoChatSessionKey,
   findChatMentions,
+  normalizeChatText,
   nextScheduledLine,
   planAutoChatSend,
   recordAutoChatMentions,
@@ -70,6 +71,19 @@ function targetSlugs({ autoChat, watchedSlug }: AutoChatRunInput): string[] {
 /** Decide, send and account for the auto-chat lines of one Kick account. */
 export function createAutoChatRunner(actions: AutoChatActions): AutoChatRunner {
   const trackers = new Map<string, ChannelTracker>();
+  /** Lines Kick refused, by normalized text, with the reason. Editing a line clears it. */
+  const refused = new Map<string, { text: string; reason: string }>();
+
+  function refusedNote(config: AutoChatRunInput['autoChat']['config']): string | null {
+    const current = new Set(config.messages.map(normalizeChatText));
+    for (const key of refused.keys()) {
+      if (!current.has(key)) refused.delete(key);
+    }
+    const first = refused.values().next().value;
+    if (!first) return null;
+    const more = refused.size > 1 ? ` (+${refused.size - 1} more)` : '';
+    return `skipping "${first.text}"${more}: ${first.reason}, edit that message.`;
+  }
 
   async function readChat(
     slug: string,
@@ -173,6 +187,7 @@ export function createAutoChatRunner(actions: AutoChatActions): AutoChatRunner {
           sessionKey: autoChatSessionKey(slug, nowMs),
           sessionStartedAtMs: tracker.startedAtMs,
           observations: [...tracker.lines.values()],
+          refusedLines: new Set(refused.keys()),
         });
         if (plan.action === 'idle') {
           waiting.push(`${slug}: ${plan.reason}`);
@@ -193,7 +208,19 @@ export function createAutoChatRunner(actions: AutoChatActions): AutoChatRunner {
           };
         } else {
           const outcome = await actions.sendChatMessage(channel.chatroomId, plan.text);
-          if (outcome.ok) return withMentions(sent(input, slug, plan.text, plan.source));
+          if (outcome.ok) {
+            const done = sent(input, slug, plan.text, plan.source);
+            const note = refusedNote(config);
+            return withMentions(note ? { ...done, status: `${done.status} · ${note}` } : done);
+          }
+          if (outcome.lineRefused) {
+            // Retrying the same text fails forever; skip it and try the next line soon.
+            refused.set(normalizeChatText(plan.text), {
+              text: plan.text,
+              reason: outcome.error ?? 'Kick refused it',
+            });
+            continue;
+          }
           failure = {
             reason: `not sent, ${outcome.error ?? 'unknown error'}.`,
             backoffMs: FAILURE_BACKOFF_MS,
@@ -203,6 +230,8 @@ export function createAutoChatRunner(actions: AutoChatActions): AutoChatRunner {
         tracker.retryReason = failure.reason;
         waiting.push(`${slug}: ${failure.reason}`);
       }
+      const note = refusedNote(config);
+      if (note) waiting.push(note);
       return withMentions({ autoChat, status: waiting.join(' · ') });
     },
 
@@ -211,7 +240,7 @@ export function createAutoChatRunner(actions: AutoChatActions): AutoChatRunner {
       const failed = (error: string): AutoChatRunResult => ({ autoChat, status: error, error });
       const slug = targetSlugs(input)[0];
       if (!slug) return failed('Add a channel first, or start watching one.');
-      const text = nextScheduledLine(autoChat);
+      const text = nextScheduledLine(autoChat, new Set(refused.keys()));
       if (!text) return failed('Write at least one message first.');
       const channel = await actions.fetchChatChannel(slug);
       if (!channel) return failed(`${slug}: could not load the channel, check the name.`);
