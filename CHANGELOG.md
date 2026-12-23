@@ -4,6 +4,11 @@ All notable changes to Kick Tracker are documented here.
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-23
+
+### Fixed
+- **Auto-Chat got stuck on one message (fixed with Claude Code):** when Kick refuses a message because of its text (it looks like a link, is too long, or uses a bad emote), Auto-Chat now skips it and moves on to the next one instead of retrying the same line forever. The Auto-Chat status names the skipped message so you can edit it.
+
 ## [0.8.0] - 2026-12-19
 
 ### Added
