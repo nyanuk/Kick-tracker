@@ -4,6 +4,11 @@ All notable changes to Kick Tracker are documented here.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-28
+
+### Added
+- **StreamAlly badges (built with Claude Code):** Haiset's Hardcore Challenge badges on StreamAlly open for about 15 minutes when a goal is reached. The app now checks StreamAlly every 2 minutes while Haiset is live (every 10 minutes otherwise) and claims an open badge for every Kick account that is signed in to StreamAlly. **Badge Radar → StreamAlly badges** shows each account's sign-in, with a **Sign in to StreamAlly** button, plus open badges and recent claims. You get a Windows notification for each claim, or a warning if an account still needs to sign in. Never buys anything.
+
 ## [0.8.1] - 2026-12-23
 
 ### Fixed
