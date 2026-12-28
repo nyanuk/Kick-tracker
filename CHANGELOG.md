@@ -4,6 +4,11 @@ All notable changes to Kick Tracker are documented here.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-28
+
+### Changed
+- **A Twitch account for each Kick account (built with Claude Code):** every Kick account now has its own Twitch sign-in, player, drops and Channel Points, just like Kick. Pick the account at the top, then sign in to Twitch. The first account keeps the Twitch session it already had.
+
 ## [0.9.1] - 2026-12-28
 
 ### Added

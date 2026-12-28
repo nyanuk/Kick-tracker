@@ -1,3 +1,4 @@
+import { PRIMARY_KICK_ACCOUNT_ID } from '../shared/kickAccounts.js';
 import {
   app,
   BrowserWindow,
@@ -15,6 +16,11 @@ import { sanitizeBrowserUserAgent } from './kickWorker.js';
 import type { ResourceFilterSession } from './resourceFilter.js';
 
 export const TWITCH_WORKER_PARTITION = 'persist:twitch';
+
+/** Each Kick account slot gets its own Twitch session; the first keeps the original one. */
+export function twitchPartitionForAccount(accountId: string): string {
+  return accountId === PRIMARY_KICK_ACCOUNT_ID ? TWITCH_WORKER_PARTITION : `${TWITCH_WORKER_PARTITION}-${accountId}`;
+}
 export const TWITCH_HOME_URL = `${TWITCH_ORIGIN}/`;
 export const TWITCH_LOGIN_URL = `${TWITCH_ORIGIN}/login`;
 export const TWITCH_DROPS_INVENTORY_URL = `${TWITCH_ORIGIN}/drops/inventory`;
@@ -187,10 +193,11 @@ export function buildTwitchWorkerWindowOptions(
   config: DesktopConfig,
   preloadPath: string,
   purpose: TwitchWindowPurpose = 'background',
+  partition: string = TWITCH_WORKER_PARTITION,
 ): BrowserWindowConstructorOptions {
   const baseWebPreferences: Electron.WebPreferences = {
     backgroundThrottling: false,
-    partition: TWITCH_WORKER_PARTITION,
+    partition,
     contextIsolation: true,
     nodeIntegration: false,
     sandbox: false,
@@ -344,6 +351,8 @@ export interface TwitchWorkerManagerOptions {
   preloadPath: string;
   initialConfig: DesktopConfig;
   isAppQuitting: () => boolean;
+  /** Session partition; defaults to the original app-wide Twitch session. */
+  partition?: string;
   createWindow?: (options: BrowserWindowConstructorOptions) => TwitchManagedWindow;
   getSession?: () => ResourceFilterSession;
   /** Login confirmed by an `auth-token` cookie (in-app login or import). */
@@ -432,12 +441,13 @@ export function createTwitchWorkerManager(options: TwitchWorkerManagerOptions): 
   let tabMute = true;
 
   const retryDelay = options.retryDelayMs ?? DEFAULT_LOAD_RETRY_DELAY_MS;
+  const partition = options.partition ?? TWITCH_WORKER_PARTITION;
   const createWindowImpl =
     options.createWindow ??
     ((opts: BrowserWindowConstructorOptions): TwitchManagedWindow => new BrowserWindow(opts));
   const getSessionImpl =
     options.getSession ??
-    ((): ResourceFilterSession => session.fromPartition(TWITCH_WORKER_PARTITION));
+    ((): ResourceFilterSession => session.fromPartition(partition));
 
   function computePrefs(): TwitchWorkerPrefs {
     return {
@@ -604,7 +614,12 @@ export function createTwitchWorkerManager(options: TwitchWorkerManagerOptions): 
     const usePreview = isVisible && config.workerMode !== 'hidden';
     isPreviewWindow = usePreview;
     const win = createWindowImpl(
-      buildTwitchWorkerWindowOptions(config, options.preloadPath, usePreview ? 'preview' : 'background'),
+      buildTwitchWorkerWindowOptions(
+        config,
+        options.preloadPath,
+        usePreview ? 'preview' : 'background',
+        partition,
+      ),
     );
     workerWindow = win;
 
@@ -723,7 +738,7 @@ export function createTwitchWorkerManager(options: TwitchWorkerManagerOptions): 
       }
       loginInitialAuthToken = await readAuthCookieValue();
       loginPending = true;
-      const win = createWindowImpl(buildTwitchWorkerWindowOptions(config, options.preloadPath, 'login'));
+      const win = createWindowImpl(buildTwitchWorkerWindowOptions(config, options.preloadPath, 'login', partition));
       loginWindow = win;
       lockNavigation(win);
       win.webContents.on('did-navigate', () => {

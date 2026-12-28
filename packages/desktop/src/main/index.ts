@@ -94,7 +94,11 @@ import {
   createTwitchPreservingStore,
   type TwitchKeeper,
 } from './twitchKeeper.js';
-import { createTwitchWorkerManager } from './twitchWorker.js';
+import {
+  createTwitchWorkerManager,
+  twitchPartitionForAccount,
+  type TwitchWorkerManager,
+} from './twitchWorker.js';
 
 const POLL_INTERVAL_MS = 60_000;
 const TWITCH_POLL_INTERVAL_MS = 60_000;
@@ -268,11 +272,19 @@ if (!gotSingleInstanceLock) {
 
     let trayRef: ReturnType<typeof createTrayController> | null = null;
     let openDashboardRef: (() => void) | null = null;
-    let twitchKeeperRef: TwitchKeeper | null = null;
+    // One Twitch session, player and keeper per Kick account slot, like Kick.
+    interface TwitchAccount {
+      accountId: KickAccountId;
+      worker: TwitchWorkerManager;
+      keeper: TwitchKeeper;
+      authBridge: BrowserAuthBridge;
+    }
+    const twitchAccounts = new Map<KickAccountId, TwitchAccount>();
+    const twitchFor = (accountId: KickAccountId): TwitchAccount | null =>
+      twitchAccounts.get(accountId) ?? twitchAccounts.get(PRIMARY_KICK_ACCOUNT_ID) ?? null;
     let badgeRadarRef: BadgeRadarScanner | null = null;
     let phoneLinkRef: PhoneLink | null = null;
     let streamAllyRef: StreamAllyWatcher | null = null;
-    let twitchAuthBridgeRef: BrowserAuthBridge | null = null;
     let lastEngineSnapshot: DesktopStateSnapshot | null = null;
 
     // One runtime per account slot: its own partition, state file, vault,
@@ -337,7 +349,8 @@ if (!gotSingleInstanceLock) {
       });
 
     const attachAllStatus = (snapshot: DesktopStateSnapshot): DesktopStateSnapshot => {
-      const withTwitch = twitchKeeperRef ? twitchKeeperRef.attachStatus(snapshot) : snapshot;
+      const activeTwitch = twitchFor(activeAccountId);
+      const withTwitch = activeTwitch ? activeTwitch.keeper.attachStatus(snapshot) : snapshot;
       // A tick that started before an account slot changed still carries the
       // config it loaded back then. Publishing that would roll the switcher
       // back, so the account view always comes from the live config.
@@ -354,7 +367,7 @@ if (!gotSingleInstanceLock) {
           ...(badgeRadarRef ? { badgeRadar: badgeRadarRef.getStatus() } : {}),
           ...(phoneLinkRef ? { phoneLink: phoneLinkRef.getStatus() } : {}),
           ...(streamAllyRef ? { streamAlly: streamAllyRef.getStatus() } : {}),
-          ...(twitchAuthBridgeRef ? { twitchBrowserAuth: twitchAuthBridgeRef.getStatus() } : {}),
+          ...(activeTwitch ? { twitchBrowserAuth: activeTwitch.authBridge.getStatus() } : {}),
         },
       };
     };
@@ -413,9 +426,12 @@ if (!gotSingleInstanceLock) {
 
     let defaultBrowserInfo: DefaultBrowserInfo | undefined;
 
-    // The primary account's engine writes the AppState that also holds the
+    // Each account's engine writes the AppState that also holds that account's
     // Twitch block; wrap its store so Kick writes can never clobber Twitch.
-    let twitchPreservingStore: ReturnType<typeof createTwitchPreservingStore> | null = null;
+    const twitchPreservingStores = new Map<
+      KickAccountId,
+      ReturnType<typeof createTwitchPreservingStore>
+    >();
 
     const createRuntimeFor = (accountId: KickAccountId): KickAccountRuntime =>
       createKickAccountRuntime({
@@ -437,14 +453,11 @@ if (!gotSingleInstanceLock) {
         getBrowserInfo: () => defaultBrowserInfo,
         openDashboard: () => openDashboardRef?.(),
         publishSnapshot: publishAccountSnapshot,
-        ...(accountId === PRIMARY_KICK_ACCOUNT_ID
-          ? {
-              wrapEngineStore: (inner) => {
-                twitchPreservingStore = createTwitchPreservingStore(inner);
-                return twitchPreservingStore;
-              },
-            }
-          : {}),
+        wrapEngineStore: (inner) => {
+          const wrapped = createTwitchPreservingStore(inner);
+          twitchPreservingStores.set(accountId, wrapped);
+          return wrapped;
+        },
       });
 
     for (const accountId of KICK_ACCOUNT_IDS) {
@@ -457,56 +470,71 @@ if (!gotSingleInstanceLock) {
     if (!primaryRuntime) throw new Error('Failed to create the primary Kick account runtime.');
     if (!runtimes.has(activeAccountId)) activeAccountId = PRIMARY_KICK_ACCOUNT_ID;
 
-    const twitchWorker = createTwitchWorkerManager({
-      preloadPath: twitchPreloadPath,
-      initialConfig,
-      logDiagnostic: appendWorkerLog,
-      isAppQuitting: () => isQuitting,
-      onLoginDetected: () => {
-        openDashboardRef?.();
-        void twitchKeeperRef?.handleLoginDetected().catch(() => {});
-      },
-      onAuthCookieChanged: (hasAuthCookie) => {
-        twitchKeeperRef?.handleAuthCookieChanged(hasAuthCookie);
-      },
-      onUserClosedWindow: () => {
-        twitchKeeperRef?.handleWindowClosedByUser();
-      },
-      onLoginWindowClosed: publishTwitchChange,
-    });
-
-    const twitchKeeper = createTwitchKeeper({
-      store: primaryRuntime.store,
-      worker: twitchWorker,
-      onChange: publishTwitchChange,
-      notify: async (key, title, message) => {
-        await notifier.notifyOnce(key, title, message);
-      },
-      logDiagnostic: appendWorkerLog,
-    });
-    twitchKeeperRef = twitchKeeper;
-
-    // Twitch sign-in through the companion extension, like Kick's: the browser
-    // you are signed in to Twitch with hands over its auth-token cookie.
-    const twitchAuthBridge = createBrowserAuthBridge({
-      platform: 'twitch',
-      openExternalUrl: (targetUrl) => shell.openExternal(targetUrl),
-      openInEdge: (targetUrl) => shell.openExternal(`microsoft-edge:${targetUrl}`),
-      getBrowserInfo: () => defaultBrowserInfo,
-      onCookiesReceived: async (cookies) => {
-        const token = cookies.find((c) => c.name === 'auth-token')?.value ?? '';
-        const res = await twitchKeeper.handleAction({ type: 'TWITCH_IMPORT_COOKIE', cookieValue: token });
-        publishTwitchChange();
-        if (res.ok) openDashboardRef?.();
-        return res.ok ? { ok: true } : { ok: false, error: res.error ?? 'Twitch sign-in failed.' };
-      },
-      onStatusChanged: publishTwitchChange,
-    });
-    twitchAuthBridgeRef = twitchAuthBridge;
-
-    const engineStore = (): ReturnType<typeof createTwitchPreservingStore> => {
-      if (!twitchPreservingStore) throw new Error('Twitch-preserving store was not created.');
-      return twitchPreservingStore;
+    const createTwitchFor = (accountId: KickAccountId, runtime: KickAccountRuntime): TwitchAccount => {
+      const isPrimary = accountId === PRIMARY_KICK_ACCOUNT_ID;
+      let keeperRef: TwitchKeeper | null = null;
+      const worker = createTwitchWorkerManager({
+        preloadPath: twitchPreloadPath,
+        initialConfig: currentConfig,
+        partition: twitchPartitionForAccount(accountId),
+        logDiagnostic: (line) => appendWorkerLog(isPrimary ? line : `[${accountId}] ${line}`),
+        isAppQuitting: () => isQuitting,
+        onLoginDetected: () => {
+          openDashboardRef?.();
+          void keeperRef?.handleLoginDetected().catch(() => {});
+        },
+        onAuthCookieChanged: (hasAuthCookie) => {
+          keeperRef?.handleAuthCookieChanged(hasAuthCookie);
+        },
+        onUserClosedWindow: () => {
+          keeperRef?.handleWindowClosedByUser();
+        },
+        onLoginWindowClosed: publishTwitchChange,
+      });
+      const keeper = createTwitchKeeper({
+        store: runtime.store,
+        worker,
+        onChange: publishTwitchChange,
+        notify: async (key, title, message) => {
+          const slot = currentConfig.kickAccounts.find((acc) => acc.id === accountId);
+          const prefix = twitchAccounts.size < 2 ? null : (slot?.label ?? accountId);
+          await notifier.notifyOnce(
+            isPrimary ? key : `${accountId}:${key}`,
+            prefix ? `${prefix} • ${title}` : title,
+            message,
+          );
+        },
+        logDiagnostic: (line) => appendWorkerLog(isPrimary ? line : `[${accountId}] ${line}`),
+      });
+      keeperRef = keeper;
+      // Twitch sign-in through the companion extension, like Kick's: the browser
+      // you are signed in to Twitch with hands over its auth-token cookie.
+      const authBridge = createBrowserAuthBridge({
+        platform: 'twitch',
+        openExternalUrl: (targetUrl) => shell.openExternal(targetUrl),
+        openInEdge: (targetUrl) => shell.openExternal(`microsoft-edge:${targetUrl}`),
+        getBrowserInfo: () => defaultBrowserInfo,
+        onCookiesReceived: async (cookies) => {
+          const token = cookies.find((c) => c.name === 'auth-token')?.value ?? '';
+          const res = await keeper.handleAction({ type: 'TWITCH_IMPORT_COOKIE', cookieValue: token });
+          publishTwitchChange();
+          if (res.ok) openDashboardRef?.();
+          return res.ok ? { ok: true } : { ok: false, error: res.error ?? 'Twitch sign-in failed.' };
+        },
+        onStatusChanged: publishTwitchChange,
+      });
+      return { accountId, worker, keeper, authBridge };
+    };
+    for (const runtime of runtimes.values()) {
+      twitchAccounts.set(runtime.accountId, createTwitchFor(runtime.accountId, runtime));
+    }
+    const destroyTwitch = (accountId: KickAccountId): void => {
+      const twitch = twitchAccounts.get(accountId);
+      if (!twitch) return;
+      twitchAccounts.delete(accountId);
+      twitch.authBridge.destroy();
+      twitch.keeper.destroy();
+      twitch.worker.destroy();
     };
 
     // Detect the default browser once at startup so sign-in UI can name it
@@ -607,15 +635,12 @@ if (!gotSingleInstanceLock) {
       action: Extract<DesktopRendererAction, { type: 'IMPORT_STATE' }>,
       runtime: KickAccountRuntime = primaryRuntime,
     ): Promise<{ ok: boolean; error?: string; snapshot: DesktopStateSnapshot }> => {
-      if (runtime !== primaryRuntime) {
-        // Only the primary account's state file holds the Twitch block.
-        return runtime.engine.dispatchAction(action);
-      }
-      const res = await engineStore().withTwitchWrites(() =>
-        runtime.engine.dispatchAction(action),
-      );
+      const preserving = twitchPreservingStores.get(runtime.accountId);
+      const twitch = twitchAccounts.get(runtime.accountId);
+      if (!preserving || !twitch) return runtime.engine.dispatchAction(action);
+      const res = await preserving.withTwitchWrites(() => runtime.engine.dispatchAction(action));
       if (res.ok) {
-        await twitchKeeper.reloadFromStore();
+        await twitch.keeper.reloadFromStore();
       }
       return res;
     };
@@ -833,10 +858,15 @@ if (!gotSingleInstanceLock) {
     const syncRuntimeForSlot = (accountId: KickAccountId, enabled: boolean): void => {
       const existing = runtimes.get(accountId);
       if (enabled && !existing) {
-        runtimes.set(accountId, createRuntimeFor(accountId));
+        const created = createRuntimeFor(accountId);
+        runtimes.set(accountId, created);
+        const twitch = createTwitchFor(accountId, created);
+        twitchAccounts.set(accountId, twitch);
+        void twitch.keeper.init().catch(() => {});
         return;
       }
       if (!enabled && existing && accountId !== PRIMARY_KICK_ACCOUNT_ID) {
+        destroyTwitch(accountId);
         existing.destroy();
         runtimes.delete(accountId);
         lastSnapshotByAccount.delete(accountId);
@@ -936,10 +966,12 @@ if (!gotSingleInstanceLock) {
       }
 
       if (action.type === 'TWITCH_BROWSER_LOGIN' || action.type === 'TWITCH_BROWSER_LOGIN_CANCEL') {
+        const twitch = twitchFor(runtimeFor(accountId) ? accountId : activeAccountId);
+        if (!twitch) return { ok: false, error: 'Twitch is not ready yet.' };
         if (action.type === 'TWITCH_BROWSER_LOGIN') {
-          await twitchAuthBridge.startLoginFlow(action.browser ? { browser: action.browser } : {});
+          await twitch.authBridge.startLoginFlow(action.browser ? { browser: action.browser } : {});
         } else {
-          twitchAuthBridge.cancelLoginFlow();
+          twitch.authBridge.cancelLoginFlow();
         }
         return { ok: true, snapshot: attachAllStatus(await activeRuntime().engine.getSnapshot()) };
       }
@@ -972,9 +1004,11 @@ if (!gotSingleInstanceLock) {
       }
 
       if (isTwitchRendererAction(action)) {
-        const twitchResult = await twitchKeeper.handleAction(action);
-        const engineSnapshot = await primaryRuntime.engine.getSnapshot();
-        publishAccountSnapshot(PRIMARY_KICK_ACCOUNT_ID, engineSnapshot);
+        const twitch = twitchFor(runtime.accountId);
+        if (!twitch) return { ok: false, error: 'Twitch is not ready yet.' };
+        const twitchResult = await twitch.keeper.handleAction(action);
+        const engineSnapshot = await runtime.engine.getSnapshot();
+        publishAccountSnapshot(runtime.accountId, engineSnapshot);
         const snapshot = attachAllStatus(engineSnapshot);
         return twitchResult.ok
           ? { ok: true, snapshot }
@@ -993,7 +1027,9 @@ if (!gotSingleInstanceLock) {
         for (const other of enabledRuntimes()) {
           await other.worker.syncDesktopConfig(result.snapshot.desktopConfig);
         }
-        await twitchWorker.syncDesktopConfig(result.snapshot.desktopConfig);
+        for (const twitch of twitchAccounts.values()) {
+          await twitch.worker.syncDesktopConfig(result.snapshot.desktopConfig);
+        }
       } else if (action.type === 'SET_PREVIEW_UNMUTED') {
         runtime.worker.syncPreviewUnmuted(result.snapshot.status.isPreviewUnmuted);
       } else if (action.type === 'CLEAR_KICK_SESSION') {
@@ -1120,8 +1156,7 @@ if (!gotSingleInstanceLock) {
         clearInterval(idleAutoStartTimer);
         idleAutoStartTimer = null;
       }
-      twitchKeeper.destroy();
-      twitchWorker.destroy();
+      for (const accountId of [...twitchAccounts.keys()]) destroyTwitch(accountId);
       phoneLink.stop();
       for (const runtime of enabledRuntimes()) {
         runtime.destroy();
@@ -1212,7 +1247,7 @@ if (!gotSingleInstanceLock) {
           if (!res.ok) {
             return { ok: false, filePath, error: res.error ?? 'Import failed.' };
           }
-          return { ok: true, filePath, snapshot: twitchKeeper.attachStatus(res.snapshot) };
+          return { ok: true, filePath, snapshot: attachAllStatus(res.snapshot) };
         } catch (err) {
           return {
             ok: false,
@@ -1383,43 +1418,54 @@ if (!gotSingleInstanceLock) {
     );
 
     // Twitch Worker preload IPC listeners (strictly verified against Twitch worker webContents id)
-    const isFromTwitchWorker = (event: IpcMainEvent): boolean => {
-      const workerId = twitchWorker.getWebContentsId();
-      return workerId !== null && event.sender.id === workerId;
+    const twitchFromEvent = (event: IpcMainEvent): TwitchKeeper | null => {
+      for (const twitch of twitchAccounts.values()) {
+        const workerId = twitch.worker.getWebContentsId();
+        if (workerId !== null && event.sender.id === workerId) return twitch.keeper;
+      }
+      return null;
     };
 
     ipcMain.on(TWITCH_WORKER_IPC_CHANNELS.GQL_TAP, (event: IpcMainEvent, data: TwitchGqlTapPayload) => {
-      if (!isFromTwitchWorker(event) || !data) return;
-      void twitchKeeper.handleGqlTap(data).catch(() => {});
+      const keeper = twitchFromEvent(event);
+      if (!keeper || !data) return;
+      void keeper.handleGqlTap(data).catch(() => {});
     });
 
     ipcMain.on(
       TWITCH_WORKER_IPC_CHANNELS.HEARTBEAT,
       (event: IpcMainEvent, heartbeat: TwitchHeartbeatPayload) => {
-        if (!isFromTwitchWorker(event) || !heartbeat) return;
-        void twitchKeeper.handleHeartbeat(heartbeat).catch(() => {});
+        const keeper = twitchFromEvent(event);
+        if (!keeper || !heartbeat) return;
+        void keeper.handleHeartbeat(heartbeat).catch(() => {});
       },
     );
 
     ipcMain.on(
       TWITCH_WORKER_IPC_CHANNELS.POINTS_CLAIMED,
       (event: IpcMainEvent, data: TwitchPointsClaimedPayload) => {
-        if (!isFromTwitchWorker(event) || !data) return;
-        void twitchKeeper.handlePointsClaimed(data).catch(() => {});
+        const keeper = twitchFromEvent(event);
+        if (!keeper || !data) return;
+        void keeper.handlePointsClaimed(data).catch(() => {});
       },
     );
 
     ipcMain.on(
       TWITCH_WORKER_IPC_CHANNELS.DROP_CLAIMED,
       (event: IpcMainEvent, data: TwitchDropClaimedPayload) => {
-        if (!isFromTwitchWorker(event) || !data) return;
-        void twitchKeeper.handleDropClaimed(data).catch(() => {});
+        const keeper = twitchFromEvent(event);
+        if (!keeper || !data) return;
+        void keeper.handleDropClaimed(data).catch(() => {});
       },
     );
 
-    await twitchKeeper.init().catch((err: unknown) => {
-      appendWorkerLog(`twitch-keeper-init-failed: ${err instanceof Error ? err.message : String(err)}`);
-    });
+    for (const twitch of twitchAccounts.values()) {
+      await twitch.keeper.init().catch((err: unknown) => {
+        appendWorkerLog(
+          `twitch-keeper-init-failed[${twitch.accountId}]: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+    }
 
     // Reconcile startup state for every account, mute workers, update tray,
     // and start background timers.
@@ -1474,14 +1520,13 @@ if (!gotSingleInstanceLock) {
       void runAccountSyncTickAll().catch(() => {});
     }, DROPS_SCAN_INTERVAL_MS);
 
-    if (twitchKeeper.isEnabled()) {
-      void twitchKeeper.runPollTick().catch(() => {});
-    }
-    twitchPollTimer = setInterval(() => {
-      if (twitchKeeper.isEnabled()) {
-        void twitchKeeper.runPollTick().catch(() => {});
+    const runTwitchPollAll = (): void => {
+      for (const twitch of twitchAccounts.values()) {
+        if (twitch.keeper.isEnabled()) void twitch.keeper.runPollTick().catch(() => {});
       }
-    }, TWITCH_POLL_INTERVAL_MS);
+    };
+    runTwitchPollAll();
+    twitchPollTimer = setInterval(runTwitchPollAll, TWITCH_POLL_INTERVAL_MS);
 
     void badgeRadarScanner.scanNow(startupSnapshot.desktopConfig).catch(() => {});
     const badgeTimer = setInterval(() => {
@@ -1542,7 +1587,15 @@ if (!gotSingleInstanceLock) {
           appendWorkerLog(
             `[idle] PC idle >= ${fullSnap.desktopConfig.autoStartOnIdleMinutes}m; auto-starting Twitch background farming`,
           );
-          await dispatchAndPublish({ type: 'TWITCH_START' });
+          // Every account signed in to Twitch starts, not only the one on screen.
+          for (const twitch of [...twitchAccounts.values()]) {
+            const tState = twitch.keeper.getState();
+            const canStart =
+              Boolean(twitch.keeper.getRuntimeStatus().hasSavedSessionCookie || tState.runtime.username) &&
+              tState.runtime.playbackState !== 'auth_blocked' &&
+              !tState.config.enabled;
+            if (canStart) await dispatchAndPublish({ type: 'TWITCH_START' }, twitch.accountId);
+          }
         }
       } catch {
         // Best-effort idle monitor; retry next minute.

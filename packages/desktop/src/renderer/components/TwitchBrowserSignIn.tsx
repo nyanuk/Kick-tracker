@@ -34,6 +34,9 @@ export function TwitchBrowserSignIn({ auth, busy, signedIn, onDispatch }: Twitch
 
   return (
     <div className="kd-stack" style={{ gap: '8px' }}>
+      <p className="kd-muted kd-subtext" style={{ margin: 0 }}>
+        Each Kick account has its own Twitch account. Pick the account at the top, then sign in.
+      </p>
       <div className="kd-row" style={{ flexWrap: 'wrap', justifyContent: 'flex-start', gap: '8px' }}>
         {defaultCanRun && (
           <button
