@@ -21,8 +21,11 @@ export interface AlertPopupOptions {
   onButton(id: string): void;
 }
 
-const POPUP_WIDTH = 420;
+const POPUP_WIDTH = 444;
 const POPUP_HEIGHT = 190;
+/** Room around the card for its glow. */
+const GLOW_SPACE = 22;
+const MAX_POPUP_HEIGHT = 420;
 const MARGIN = 16;
 /** Buttons navigate here; the navigation is cancelled and handled by the main process. */
 const BUTTON_ORIGIN = 'https://kt-alert.invalid/';
@@ -50,7 +53,8 @@ export function buildAlertPopupHtml(title: string, message: string, buttons: Ale
 <style>
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
     font-family: "Segoe UI", system-ui, sans-serif; user-select: none; }
-  .card { position: absolute; inset: 10px; box-sizing: border-box; padding: 16px 18px;
+  .card { position: absolute; top: ${GLOW_SPACE}px; left: ${GLOW_SPACE}px; right: ${GLOW_SPACE}px;
+    box-sizing: border-box; padding: 16px 18px;
     border-radius: 14px; background: #12161b; color: #e8edf2;
     border: 2px solid #53fc18; animation: pulse 2.4s ease-in-out infinite; }
   @keyframes pulse {
@@ -146,8 +150,22 @@ export function showAlertPopup(options: AlertPopupOptions): void {
     if (timer) clearTimeout(timer);
     if (current === win) current = null;
   });
-  win.once('ready-to-show', () => {
+  win.once('ready-to-show', async () => {
     if (win.isDestroyed()) return;
+    // Fit the window to the card, so a long message never gets cut off.
+    const cardHeight = await win.webContents
+      .executeJavaScript('Math.ceil(document.querySelector(".card").getBoundingClientRect().height)', false)
+      .catch(() => null);
+    if (win.isDestroyed()) return;
+    if (typeof cardHeight === 'number' && cardHeight > 0) {
+      const height = Math.min(MAX_POPUP_HEIGHT, cardHeight + GLOW_SPACE * 2);
+      win.setBounds({
+        x: area.x + area.width - POPUP_WIDTH - MARGIN,
+        y: area.y + area.height - height - MARGIN,
+        width: POPUP_WIDTH,
+        height,
+      });
+    }
     // Show without taking focus away from a game or player.
     win.showInactive();
     win.flashFrame(true);

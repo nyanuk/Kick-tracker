@@ -4,6 +4,11 @@ All notable changes to Kick Tracker are documented here.
 
 ## [Unreleased]
 
+## [0.10.3] - 2026-12-28
+
+### Fixed
+- The badge alert popup now fits its text, so long messages and the buttons are no longer cut off.
+
 ## [0.10.2] - 2026-12-28
 
 ### Added
