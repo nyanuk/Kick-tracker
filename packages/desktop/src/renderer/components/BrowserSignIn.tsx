@@ -92,13 +92,15 @@ export function ExtensionSetupGuide({
 
   const browser = auth?.browser;
   const unsupported = browser?.supportsExtension === false;
-  const targetBrowser: BrowserLoginTarget | undefined = unsupported ? 'edge' : undefined;
-  const setupBrowserName = unsupported
+  // Set up in Edge when the default browser can't run the extension, or when Edge was picked.
+  const useEdge = unsupported || auth?.launchedVia === 'edge';
+  const targetBrowser: BrowserLoginTarget | undefined = useEdge ? 'edge' : undefined;
+  const setupBrowserName = useEdge
     ? 'Microsoft Edge'
     : browser && browser.id !== 'unknown'
       ? browser.name
       : 'your browser (Chrome, Edge, Opera GX, Brave…)';
-  const extensionsUrl = unsupported
+  const extensionsUrl = useEdge
     ? 'edge://extensions'
     : (browser?.extensionsUrl ?? 'chrome://extensions');
 

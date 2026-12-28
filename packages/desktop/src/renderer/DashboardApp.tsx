@@ -1617,6 +1617,18 @@ export function DashboardApp({
                         ? 'Sign in with Edge'
                         : `Sign in with ${browserButtonLabel(status.browserAuth?.browser)}`}
                     </button>
+                    {status.browserAuth?.browser?.supportsExtension !== false &&
+                      status.browserAuth?.browser?.id !== 'edge' && (
+                        <button
+                          type="button"
+                          className="kd-btn"
+                          disabled={busyWorkerControl}
+                          title="For a Kick account that is signed in to Microsoft Edge instead"
+                          onClick={() => void runHeaderAction({ type: 'START_BROWSER_LOGIN', browser: 'edge' })}
+                        >
+                          Sign in with Edge
+                        </button>
+                      )}
                     <button
                       type="button"
                       className="kd-link-btn"

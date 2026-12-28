@@ -213,7 +213,7 @@ export function createKickAccountRuntime(
         // Browsers that can't run the extension (Firefox) are set up in Edge instead.
         const browserInfo = options.getBrowserInfo();
         const url =
-          browserInfo?.supportsExtension === false
+          browserInfo?.supportsExtension === false || authBridge.getStatus().launchedVia === 'edge'
             ? 'edge://extensions'
             : (browserInfo?.extensionsUrl ?? 'chrome://extensions');
         clipboard.writeText(url);

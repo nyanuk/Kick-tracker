@@ -8,6 +8,7 @@ All notable changes to Kick Tracker are documented here.
 
 ### Added
 - **StreamAlly badges (built with Claude Code):** Haiset's Hardcore Challenge badges on StreamAlly open for about 15 minutes when a goal is reached. The app now checks StreamAlly every 2 minutes while Haiset is live (every 10 minutes otherwise) and claims an open badge for every Kick account that is signed in to StreamAlly. **Badge Radar → StreamAlly badges** shows each account's sign-in, with a **Sign in to StreamAlly** button, plus open badges and recent claims. You get a Windows notification for each claim, or a warning if an account still needs to sign in. Never buys anything.
+- **Sign in with Edge (built with Claude Code):** the Kick sign-in now offers **Sign in with Edge** next to your default browser, for a second account that is signed in to Kick in Microsoft Edge. The extension setup guide then points at Edge.
 
 ## [0.8.1] - 2026-12-23
 
