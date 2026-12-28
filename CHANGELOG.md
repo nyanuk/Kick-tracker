@@ -4,6 +4,12 @@ All notable changes to Kick Tracker are documented here.
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-28
+
+### Fixed
+- **StreamAlly alerts when the site is overloaded:** if the badge list fails while Haiset is live (usually right when a badge opens), the app alerts you to check the page and retries every minute.
+- **Backup check on the badge page:** the app also reads the claim card in the page's corner (**VYZVEDNOUT ODZNAK**) every 30 seconds and alerts when it appears.
+
 ## [0.10.0] - 2026-12-28
 
 ### Changed

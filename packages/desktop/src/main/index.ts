@@ -40,6 +40,8 @@ import { fetchChatChannel } from './kickChat.js';
 import {
   createStreamAllyAlerts,
   HARDCORE_CLAIM_LIST_PATH,
+  STREAMALLY_DELAYS,
+  STREAMALLY_PAGE_TEXT_INTERVAL,
   STREAMALLY_BADGE_PAGE,
   STREAMALLY_ORIGIN,
   type StreamAllyAlerts,
@@ -735,6 +737,8 @@ if (!gotSingleInstanceLock) {
     // itself is read from its network traffic, and an open badge raises an alert.
     let streamAllyPageWin: BrowserWindow | null = null;
     let streamAllyAlertsRef: ReturnType<typeof createStreamAllyAlerts> | null = null;
+    /** Pull the next check forward to one minute (the badge list is failing). */
+    let streamAllyRetrySoon: (() => void) | null = null;
     const closeStreamAllyPage = (): void => {
       const win = streamAllyPageWin;
       streamAllyPageWin = null;
@@ -755,8 +759,22 @@ if (!gotSingleInstanceLock) {
           contextIsolation: true,
           nodeIntegration: false,
           sandbox: true,
+          // The page updates itself live; keep its timers running while hidden.
+          backgroundThrottling: false,
         },
       });
+      // Backup check: read the corner card ("VYZVEDNOUT ODZNAK") from the page's own text.
+      const pageTextTimer = setInterval(() => {
+        if (win.isDestroyed()) return;
+        win.webContents
+          .executeJavaScript('document.body ? document.body.innerText : ""', false)
+          .then((text: unknown) => {
+            if (typeof text === 'string') return streamAllyAlertsRef?.handlePageText(text);
+            return undefined;
+          })
+          .catch(() => {});
+      }, STREAMALLY_PAGE_TEXT_INTERVAL);
+      win.on('closed', () => clearInterval(pageTextTimer));
       streamAllyPageWin = win;
       win.webContents.setAudioMuted(true);
       win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -781,8 +799,14 @@ if (!gotSingleInstanceLock) {
           if (url.includes('/api/')) {
             appendWorkerLog(`[streamally] page loaded ${p.response?.status ?? '?'} ${url.replace(STREAMALLY_ORIGIN, '')}`);
           }
-          if (p.requestId && p.response?.status === 200 && url.includes(HARDCORE_CLAIM_LIST_PATH)) {
+          const httpStatus = p.response?.status ?? 0;
+          if (p.requestId && httpStatus === 200 && url.includes(HARDCORE_CLAIM_LIST_PATH)) {
             listRequests.add(p.requestId);
+          } else if (url.includes(HARDCORE_CLAIM_LIST_PATH) && (httpStatus >= 500 || httpStatus === 429)) {
+            void streamAllyAlertsRef
+              ?.handleClaimListError(httpStatus)
+              .then(() => streamAllyRetrySoon?.())
+              .catch(() => {});
           }
           return;
         }
@@ -842,6 +866,11 @@ if (!gotSingleInstanceLock) {
         streamAllyRunning = false;
       }
       if (!isQuitting) streamAllyTimer = setTimeout(() => void runStreamAlly(), delay);
+    };
+    streamAllyRetrySoon = () => {
+      if (isQuitting || streamAllyRunning || streamAllyTimer === null) return;
+      clearTimeout(streamAllyTimer);
+      streamAllyTimer = setTimeout(() => void runStreamAlly(), STREAMALLY_DELAYS.failing);
     };
     streamAllyStopRef = () => {
       if (streamAllyTimer !== null) clearTimeout(streamAllyTimer);

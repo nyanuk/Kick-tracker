@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createStreamAllyAlerts,
   parseOpenClaims,
+  parsePageClaim,
   STREAMALLY_DELAYS,
 } from '../src/main/streamAllyBadges.js';
 
@@ -71,5 +72,40 @@ describe('createStreamAllyAlerts', () => {
     await alerts.handleClaimList({ result: [] });
     expect(notify).not.toHaveBeenCalled();
     expect(alerts.getStatus().openClaims).toEqual([]);
+  });
+
+  it('alerts once and checks every minute while the badge list fails', async () => {
+    const { alerts, notify } = setup(true);
+    await alerts.tick(true);
+    await alerts.handleClaimListError(503);
+    await alerts.handleClaimListError(500);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0]![1]).toBe('StreamAlly is struggling, a badge may be open');
+    expect(alerts.isListFailing()).toBe(true);
+    expect(await alerts.tick(true)).toBe(STREAMALLY_DELAYS.failing);
+    await alerts.handleClaimList({ result: [] });
+    expect(alerts.isListFailing()).toBe(false);
+    expect(await alerts.tick(true)).toBe(STREAMALLY_DELAYS.live);
+  });
+
+  it('alerts from the page corner card when the list never shows the badge', async () => {
+    const { alerts, notify } = setup(true);
+    const text = 'Event\nCOLORFUL\n09:48\nPo vypršení času už tento odznak znovu nepůjde získat.\nVYZVEDNOUT ODZNAK\nNestihl jsi odznak?';
+    await alerts.handlePageText(text);
+    await alerts.handlePageText(text);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0]![2]).toContain('COLORFUL');
+    expect(notify.mock.calls[0]![2]).toContain('about 10 min');
+    await alerts.handlePageText('Nestihl jsi odznak?');
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('parsePageClaim', () => {
+  it('reads the badge name and timer, or null with no claim button', () => {
+    expect(parsePageClaim('Nestihl jsi odznak?\nZÍSKEJ ODZNAK', NOW)).toBeNull();
+    const claim = parsePageClaim('COLORFUL\n09:48\nVYZVEDNOUT ODZNAK', NOW);
+    expect(claim?.badgeName).toBe('COLORFUL');
+    expect(claim?.closesAt).toBe(new Date(NOW + 588_000).toISOString());
   });
 });
