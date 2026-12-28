@@ -15,7 +15,25 @@ const DEFAULT_EXTENSION_DETECT_MS = 20_000;
 const MAX_BODY_BYTES = 128 * 1024;
 const VALID_SAME_SITE = new Set(['unspecified', 'no_restriction', 'lax', 'strict']);
 
+/** Which site the bridge signs in to. */
+export type BrowserAuthPlatform = 'kick' | 'twitch';
+
+const PLATFORM_SITES: Record<
+  BrowserAuthPlatform,
+  { name: string; landing: string; domain: string; isSessionCookie: (name: string) => boolean }
+> = {
+  kick: { name: 'Kick', landing: 'https://kick.com/', domain: 'kick.com', isSessionCookie: isSessionCookieName },
+  twitch: {
+    name: 'Twitch',
+    landing: 'https://www.twitch.tv/',
+    domain: 'twitch.tv',
+    isSessionCookie: (name) => name === 'auth-token',
+  },
+};
+
 export interface BrowserAuthBridgeOptions {
+  /** Kick unless set; Twitch opens twitch.tv and takes its auth-token cookie. */
+  platform?: BrowserAuthPlatform;
   openExternalUrl: (url: string) => Promise<void> | void;
   onCookiesReceived: (
     cookies: PersistedKickCookie[],
@@ -48,7 +66,11 @@ function constantTimeMatch(a: string, b: string): boolean {
 
 function isAllowedOrigin(origin: string | undefined): string | null {
   if (!origin) return null;
-  if (origin === 'https://kick.com' || origin.startsWith('chrome-extension://')) {
+  if (
+    origin === 'https://kick.com' ||
+    origin === 'https://www.twitch.tv' ||
+    origin.startsWith('chrome-extension://')
+  ) {
     return origin;
   }
   return null;
@@ -76,7 +98,7 @@ function writeJsonResponse(
   res.end(JSON.stringify(body));
 }
 
-function sanitizeIncomingCookies(rawCookies: unknown): PersistedKickCookie[] {
+function sanitizeIncomingCookies(rawCookies: unknown, siteDomain = 'kick.com'): PersistedKickCookie[] {
   if (!Array.isArray(rawCookies)) {
     return [];
   }
@@ -91,7 +113,7 @@ function sanitizeIncomingCookies(rawCookies: unknown): PersistedKickCookie[] {
     const domain = typeof c.domain === 'string' ? c.domain.trim().toLowerCase() : '';
     const isHostPrefixed = name.startsWith('__Host-');
     const isKickDomain =
-      domain === '' || domain === 'kick.com' || domain.endsWith('.kick.com');
+      domain === '' || domain === siteDomain || domain.endsWith(`.${siteDomain}`);
     if (!isKickDomain && !isHostPrefixed) {
       continue;
     }
@@ -164,6 +186,7 @@ function readJsonBody(req: IncomingMessage): Promise<{ ok: true; data: unknown }
  * from the user's browser (Chrome, Edge, Opera GX, Brave...) after OAuth or 2FA login completes.
  */
 export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): BrowserAuthBridge {
+  const site = PLATFORM_SITES[options.platform ?? 'kick'];
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const extensionDetectMs = options.extensionDetectTimeoutMs ?? DEFAULT_EXTENSION_DETECT_MS;
   let server: Server | null = null;
@@ -207,7 +230,7 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
       updateStatus({
         phase: 'waiting',
         extensionDetected: true,
-        message: `Connected to ${launchedBrowserName()}. Finish signing in to Kick in the browser tab — Kick Tracker will connect automatically.`,
+        message: `Connected to ${launchedBrowserName()}. Finish signing in to ${site.name} in the browser tab — Kick Tracker will connect automatically.`,
         ...(status.expiresAt ? { expiresAt: status.expiresAt } : {}),
       });
     }
@@ -290,12 +313,12 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
         return;
       }
 
-      const cookies = sanitizeIncomingCookies(payload.cookies);
-      if (!cookies.some((c) => isSessionCookieName(c.name))) {
+      const cookies = sanitizeIncomingCookies(payload.cookies, site.domain);
+      if (!cookies.some((c) => site.isSessionCookie(c.name))) {
         writeJsonResponse(
           res,
           400,
-          { ok: false, error: 'No logged-in Kick session cookie found yet.' },
+          { ok: false, error: `No logged-in ${site.name} session cookie found yet.` },
           corsOrigin,
         );
         return;
@@ -307,7 +330,7 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
         const importRes = await options.onCookiesReceived(cookies);
         if (!importRes.ok) {
           inFlightCallback = false;
-          const msg = importRes.error || 'Failed importing Kick session cookies.';
+          const msg = importRes.error || `Failed importing ${site.name} session cookies.`;
           updateStatus({ phase: 'error', message: msg });
           writeJsonResponse(res, 500, { ok: false, error: msg }, corsOrigin);
           return;
@@ -322,8 +345,8 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
         updateStatus({
           phase: 'connected',
           message: username
-            ? `Signed in as @${username} and saved Kick session securely.`
-            : 'Signed in via browser extension and saved Kick session securely.',
+            ? `Signed in as @${username} and saved ${site.name} session securely.`
+            : `Signed in via browser extension and saved ${site.name} session securely.`,
         });
         let closed = false;
         const closeOnce = (): void => {
@@ -405,7 +428,7 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
         (expiryTimer as { unref: () => void }).unref();
       }
 
-      const handoffUrl = `https://kick.com/?kt_desktop_port=${boundPort}&kt_desktop_state=${token}`;
+      const handoffUrl = `${site.landing}?kt_desktop_port=${boundPort}&kt_desktop_state=${token}`;
       try {
         if (launchedVia === 'edge' && options.openInEdge) {
           await options.openInEdge(handoffUrl);
@@ -447,7 +470,7 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
 
       return updateStatus({
         phase: 'waiting',
-        message: `Opened ${launchedBrowserName()} — sign in to Kick in the new tab. Kick Tracker connects automatically.`,
+        message: `Opened ${launchedBrowserName()} — sign in to ${site.name} in the new tab. Kick Tracker connects automatically.`,
         expiresAt,
       });
     },

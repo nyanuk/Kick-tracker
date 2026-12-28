@@ -73,6 +73,8 @@ export interface ExtensionSetupGuideProps {
   onCopy?: (what: 'extensions_url' | 'extension_folder') => Promise<DesktopActionOutcome>;
   onOpenFolder?: () => Promise<DesktopActionOutcome>;
   onRetry?: (browser?: BrowserLoginTarget) => Promise<DesktopActionOutcome>;
+  /** Site being signed in to, for the last step's wording. */
+  siteName?: string;
 }
 
 /**
@@ -86,6 +88,7 @@ export function ExtensionSetupGuide({
   onCopy,
   onOpenFolder,
   onRetry,
+  siteName = 'Kick',
 }: ExtensionSetupGuideProps) {
   const [copied, setCopied] = useState<'extensions_url' | 'extension_folder' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -184,7 +187,7 @@ export function ExtensionSetupGuide({
           </div>
         </li>
         <li>
-          <div>Done? Try again — if you&apos;re already signed in to Kick there, it connects instantly.</div>
+          <div>Done? Try again — if you&apos;re already signed in to {siteName} there, it connects instantly.</div>
           {onRetry && (
             <button
               type="button"

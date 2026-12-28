@@ -62,6 +62,7 @@ import {
   GITHUB_RELEASES_URL,
 } from './appUpdater.js';
 import { createBadgeRadarScanner, type BadgeRadarScanner } from './badgeRadarScanner.js';
+import { createBrowserAuthBridge, type BrowserAuthBridge } from './browserAuthBridge.js';
 import {
   createPhoneLink,
   createPhoneLinkConfig,
@@ -271,6 +272,7 @@ if (!gotSingleInstanceLock) {
     let badgeRadarRef: BadgeRadarScanner | null = null;
     let phoneLinkRef: PhoneLink | null = null;
     let streamAllyRef: StreamAllyWatcher | null = null;
+    let twitchAuthBridgeRef: BrowserAuthBridge | null = null;
     let lastEngineSnapshot: DesktopStateSnapshot | null = null;
 
     // One runtime per account slot: its own partition, state file, vault,
@@ -352,6 +354,7 @@ if (!gotSingleInstanceLock) {
           ...(badgeRadarRef ? { badgeRadar: badgeRadarRef.getStatus() } : {}),
           ...(phoneLinkRef ? { phoneLink: phoneLinkRef.getStatus() } : {}),
           ...(streamAllyRef ? { streamAlly: streamAllyRef.getStatus() } : {}),
+          ...(twitchAuthBridgeRef ? { twitchBrowserAuth: twitchAuthBridgeRef.getStatus() } : {}),
         },
       };
     };
@@ -482,6 +485,24 @@ if (!gotSingleInstanceLock) {
       logDiagnostic: appendWorkerLog,
     });
     twitchKeeperRef = twitchKeeper;
+
+    // Twitch sign-in through the companion extension, like Kick's: the browser
+    // you are signed in to Twitch with hands over its auth-token cookie.
+    const twitchAuthBridge = createBrowserAuthBridge({
+      platform: 'twitch',
+      openExternalUrl: (targetUrl) => shell.openExternal(targetUrl),
+      openInEdge: (targetUrl) => shell.openExternal(`microsoft-edge:${targetUrl}`),
+      getBrowserInfo: () => defaultBrowserInfo,
+      onCookiesReceived: async (cookies) => {
+        const token = cookies.find((c) => c.name === 'auth-token')?.value ?? '';
+        const res = await twitchKeeper.handleAction({ type: 'TWITCH_IMPORT_COOKIE', cookieValue: token });
+        publishTwitchChange();
+        if (res.ok) openDashboardRef?.();
+        return res.ok ? { ok: true } : { ok: false, error: res.error ?? 'Twitch sign-in failed.' };
+      },
+      onStatusChanged: publishTwitchChange,
+    });
+    twitchAuthBridgeRef = twitchAuthBridge;
 
     const engineStore = (): ReturnType<typeof createTwitchPreservingStore> => {
       if (!twitchPreservingStore) throw new Error('Twitch-preserving store was not created.');
@@ -912,6 +933,15 @@ if (!gotSingleInstanceLock) {
         action.type === 'PHONE_LINK_TEST'
       ) {
         return handlePhoneLinkAction(action);
+      }
+
+      if (action.type === 'TWITCH_BROWSER_LOGIN' || action.type === 'TWITCH_BROWSER_LOGIN_CANCEL') {
+        if (action.type === 'TWITCH_BROWSER_LOGIN') {
+          await twitchAuthBridge.startLoginFlow(action.browser ? { browser: action.browser } : {});
+        } else {
+          twitchAuthBridge.cancelLoginFlow();
+        }
+        return { ok: true, snapshot: attachAllStatus(await activeRuntime().engine.getSnapshot()) };
       }
 
       if (action.type === 'STREAMALLY_SIGN_IN' || action.type === 'STREAMALLY_CHECK_NOW') {

@@ -2313,6 +2313,8 @@ export function createDesktopKeeperEngine(
           case 'PHONE_LINK_TEST':
           case 'STREAMALLY_SIGN_IN':
           case 'STREAMALLY_CHECK_NOW':
+          case 'TWITCH_BROWSER_LOGIN':
+          case 'TWITCH_BROWSER_LOGIN_CANCEL':
             // App-wide; the main process handles these before they reach an account.
             return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
 

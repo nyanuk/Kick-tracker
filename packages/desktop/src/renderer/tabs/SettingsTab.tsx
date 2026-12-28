@@ -20,6 +20,7 @@ import type {
   DesktopRuntimeStatus,
   DesktopUpdateCheckResult,
 } from '../../shared/ipc.js';
+import { TwitchBrowserSignIn } from '../components/TwitchBrowserSignIn.js';
 import { KICK_THEME } from '../theme.js';
 import { CollapsibleSection } from '../components/CollapsibleSection.js';
 import { DrillHeading, DrillInGroup } from '../components/DrillIn.js';
@@ -1156,15 +1157,15 @@ export function SettingsTab({
         >
           <div className="kd-stack" style={{ gap: '10px' }}>
             {onDispatch && (
+              <TwitchBrowserSignIn
+                auth={status?.twitchBrowserAuth}
+                busy={Boolean(busy)}
+                signedIn={Boolean(twitchStatus?.hasSavedSessionCookie)}
+                onDispatch={onDispatch}
+              />
+            )}
+            {onDispatch && (
               <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
-                <button
-                  type="button"
-                  className="kd-btn kd-btn-twitch-primary"
-                  disabled={busy}
-                  onClick={() => void onDispatch({ type: 'TWITCH_OPEN_LOGIN' })}
-                >
-                  Sign In to Twitch
-                </button>
                 <button
                   type="button"
                   className="kd-btn"

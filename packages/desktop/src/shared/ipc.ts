@@ -174,6 +174,8 @@ export interface DesktopRuntimeStatus {
   phoneLink?: PhoneLinkStatus;
   /** StreamAlly badge watcher; attached by the main process. */
   streamAlly?: StreamAllyStatus;
+  /** Twitch sign-in through the browser extension; attached by the main process. */
+  twitchBrowserAuth?: BrowserAuthBridgeStatus;
 }
 
 /** One line per Kick account for the dashboard switcher and the tray menu. */
@@ -249,6 +251,8 @@ export type DesktopRendererAction =
   | { type: 'SCAN_BADGE_RADAR' }
   | { type: 'STREAMALLY_SIGN_IN'; accountId: KickAccountId }
   | { type: 'STREAMALLY_CHECK_NOW' }
+  | { type: 'TWITCH_BROWSER_LOGIN'; browser?: BrowserLoginTarget }
+  | { type: 'TWITCH_BROWSER_LOGIN_CANCEL' }
   | TwitchRendererAction;
 
 export type TwitchRendererAction =

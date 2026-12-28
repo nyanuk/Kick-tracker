@@ -4,6 +4,11 @@ All notable changes to Kick Tracker are documented here.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-28
+
+### Added
+- **Twitch sign-in through your browser (built with Claude Code):** Twitch now signs in like Kick. **Sign in with <your browser>** or **Sign in with Edge** opens twitch.tv, and the Kick Tracker extension hands the Twitch session to the app, so Google sign-in, passkeys and 2FA work. **Sign in inside app** stays as a fallback. Reload the extension in each browser after updating.
+
 ## [0.9.0] - 2026-12-28
 
 ### Added

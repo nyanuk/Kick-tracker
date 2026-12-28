@@ -1,3 +1,6 @@
+/** Which site's sign-in the desktop app asked for. */
+export type DesktopAuthPlatform = 'kick' | 'twitch';
+
 import type {
   AppState,
   ChannelLiveInfo,
@@ -49,7 +52,7 @@ export type ExtensionRuntimeMessage =
   | { type: 'IMPORT_STATE'; rawJson: string; mode: 'replace' | 'merge' }
   | { type: 'AUTO_CLAIM_RESULT'; attempted: boolean; cycleKey: string; abortedReason?: string }
   | { type: 'OPEN_DASHBOARD' }
-  | { type: 'DESKTOP_AUTH_SYNC'; port: number; state: string }
+  | { type: 'DESKTOP_AUTH_SYNC'; port: number; state: string; platform?: DesktopAuthPlatform }
   | { type: 'KEEPER_CLEAR_AUTH_BLOCKED' };
 
 export type TabCommandMessage =

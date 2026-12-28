@@ -312,3 +312,49 @@ describe('default browser detection', () => {
     expect(parseRegQueryProgId('ERROR: The system was unable to find the specified registry key')).toBeNull();
   });
 });
+
+describe('createBrowserAuthBridge for Twitch', () => {
+  it('opens twitch.tv, ignores Kick cookies and hands over only twitch.tv cookies with auth-token', async () => {
+    let openedUrl = '';
+    const received: PersistedKickCookie[][] = [];
+    const bridge = createBrowserAuthBridge({
+      platform: 'twitch',
+      openExternalUrl: (url) => {
+        openedUrl = url;
+      },
+      onCookiesReceived: async (cookies) => {
+        received.push(cookies);
+        return { ok: true };
+      },
+    });
+    try {
+      const start = await bridge.startLoginFlow();
+      expect(start.message).toContain('sign in to Twitch');
+      expect(openedUrl).toMatch(/^https:\/\/www\.twitch\.tv\/\?kt_desktop_port=\d+&kt_desktop_state=[a-f0-9]{48}$/);
+      const parsed = new URL(openedUrl);
+      const base = `http://127.0.0.1:${parsed.searchParams.get('kt_desktop_port')}`;
+      const state = parsed.searchParams.get('kt_desktop_state')!;
+      const post = (cookies: unknown[]) =>
+        fetch(`${base}/auth/callback`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ state, cookies, platform: 'twitch' }),
+        });
+
+      const kickOnly = await post([{ name: 'session_token', value: 'kick', domain: '.kick.com' }]);
+      expect(kickOnly.status).toBe(400);
+      expect(received).toHaveLength(0);
+
+      const ok = await post([
+        { name: 'auth-token', value: 'tw-token', domain: '.twitch.tv' },
+        { name: 'session_token', value: 'kick', domain: '.kick.com' },
+      ]);
+      expect(ok.status).toBe(200);
+      expect(received).toHaveLength(1);
+      expect(received[0]!.map((c) => c.name)).toEqual(['auth-token']);
+      expect(bridge.getStatus().message).toContain('Twitch session');
+    } finally {
+      bridge.destroy();
+    }
+  });
+});

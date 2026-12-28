@@ -1,4 +1,8 @@
-import type { ExtensionRuntimeMessage, ExtensionRuntimeResponse } from '../shared/messages.js';
+import type {
+  DesktopAuthPlatform,
+  ExtensionRuntimeMessage,
+  ExtensionRuntimeResponse,
+} from '../shared/messages.js';
 
 export const DESKTOP_HANDOFF_STORAGE_KEY = 'kt_desktop_handoff_v1';
 export const DESKTOP_HANDOFF_TTL_MS = 5 * 60_000;
@@ -17,6 +21,8 @@ export interface DesktopAuthHandoffDeps {
   sendMessage?: (message: ExtensionRuntimeMessage) => Promise<ExtensionRuntimeResponse | void>;
   nowMs?: () => number;
   pollIntervalMs?: number;
+  /** Which site this page belongs to; Kick unless the Twitch script says otherwise. */
+  platform?: DesktopAuthPlatform;
 }
 
 function defaultSendMessage(
@@ -161,6 +167,8 @@ export function startDesktopAuthHandoff(
   const nowFn = deps.nowMs ?? (() => Date.now());
   const sendMessage = deps.sendMessage ?? defaultSendMessage;
   const pollMs = deps.pollIntervalMs ?? DESKTOP_HANDOFF_POLL_MS;
+  const platform: DesktopAuthPlatform = deps.platform ?? 'kick';
+  const site = platform === 'twitch' ? 'Twitch' : 'Kick';
 
   const handoff = resolveAndPersistDesktopHandoff(win, nowFn());
   if (!handoff) {
@@ -218,7 +226,7 @@ export function startDesktopAuthHandoff(
 
     const message = doc.createElement('div');
     message.textContent =
-      'Step 1 of 2: Sign in to Kick on this page — Kick Tracker Desktop will connect automatically.';
+      `Step 1 of 2: Sign in to ${site} on this page — Kick Tracker Desktop will connect automatically.`;
 
     const row = doc.createElement('div');
     row.setAttribute('style', 'display:flex;gap:8px;justify-content:flex-end;');
@@ -323,6 +331,7 @@ export function startDesktopAuthHandoff(
         type: 'DESKTOP_AUTH_SYNC',
         port: handoff.port,
         state: handoff.state,
+        ...(platform === 'kick' ? {} : { platform }),
       });
       if (stopped || !response) return;
 
@@ -336,7 +345,7 @@ export function startDesktopAuthHandoff(
             : null;
         setBannerState(
           username
-            ? `Connected to Kick Tracker Desktop as @${username}! You can close this tab.`
+            ? `Connected ${site} to Kick Tracker Desktop as @${username}! You can close this tab.`
             : 'Connected to Kick Tracker Desktop! You can close this tab.',
           { hideSyncButton: true, tone: 'accent', dismissLabel: 'Close' },
         );
@@ -360,7 +369,7 @@ export function startDesktopAuthHandoff(
 
       if (response.desktopAuthStatus === 'processing') {
         consecutiveUnreachable = 0;
-        setBannerState('Step 2 of 2: Connecting your Kick account to Kick Tracker Desktop...', {
+        setBannerState(`Step 2 of 2: Connecting your ${site} account to Kick Tracker Desktop...`, {
           tone: 'accent',
         });
         return;
@@ -385,10 +394,10 @@ export function startDesktopAuthHandoff(
 
       consecutiveUnreachable = 0;
       if (!response.ok) {
-        setBannerState(response.error || 'Waiting for Kick sign-in...', { tone: 'warning' });
+        setBannerState(response.error || `Waiting for ${site} sign-in...`, { tone: 'warning' });
       } else {
         setBannerState(
-          'Step 1 of 2: Sign in to Kick on this page — Kick Tracker Desktop will connect automatically.',
+          `Step 1 of 2: Sign in to ${site} on this page — Kick Tracker Desktop will connect automatically.`,
           { tone: 'accent' },
         );
       }

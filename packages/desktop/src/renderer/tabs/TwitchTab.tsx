@@ -9,6 +9,7 @@ import {
   type TwitchConfig,
 } from '@kick-tracker/core';
 import type { DesktopRendererAction, DesktopStateSnapshot } from '../../shared/ipc.js';
+import { TwitchBrowserSignIn } from '../components/TwitchBrowserSignIn.js';
 import { KICK_THEME } from '../theme.js';
 import {
   EXTERNAL_LINK_REL,
@@ -767,15 +768,13 @@ export function TwitchTab({
             </span>
           </div>
 
-          <div className="kd-row" style={{ flexWrap: 'wrap', justifyContent: 'flex-start' }}>
-            <button
-              type="button"
-              className={signedIn ? 'kd-btn kd-btn-twitch' : 'kd-btn kd-btn-twitch-primary'}
-              disabled={busy}
-              onClick={() => void run({ type: 'TWITCH_OPEN_LOGIN' })}
-            >
-              Sign In to Twitch
-            </button>
+          <TwitchBrowserSignIn
+            auth={status.twitchBrowserAuth}
+            busy={busy}
+            signedIn={signedIn}
+            onDispatch={onDispatch}
+          />
+          <div className="kd-row" style={{ flexWrap: 'wrap', justifyContent: 'flex-start', marginTop: '10px' }}>
             <button
               type="button"
               className="kd-btn kd-btn-danger"

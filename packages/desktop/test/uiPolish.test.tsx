@@ -221,7 +221,9 @@ describe('Twitch tab & Twitch Live Focus', () => {
     expect(html).toContain('Twitch Account &amp; Player');
     expect(html).toContain('Connected');
     expect(html).toContain('@tw_tester');
-    expect(html).toContain('Sign In to Twitch');
+    expect(html).toContain('Sign in with');
+    expect(html).toContain('Sign in with Edge');
+    expect(html).toContain('Sign in inside app');
     expect(html).toContain('Clear Session');
     expect(html).toContain('<code>auth-token</code>');
     expect(html).toContain('Start Twitch Player');

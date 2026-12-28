@@ -350,3 +350,46 @@ describe('desktopAuthHandoff content script helper', () => {
     stop2();
   });
 });
+
+describe('handleDesktopAuthSync for Twitch', () => {
+  it('reads twitch.tv cookies and waits until auth-token exists', async () => {
+    const fetchMock = vi.fn();
+    const domains: string[] = [];
+    const waiting = await handleDesktopAuthSync(
+      43210,
+      'c'.repeat(48),
+      {
+        getAllCookies: async (filter) => {
+          domains.push(filter.domain);
+          return [{ name: 'unique_id', value: 'guest', domain: '.twitch.tv' }];
+        },
+        fetchImpl: fetchMock as unknown as typeof fetch,
+      },
+      'twitch',
+    );
+    expect(domains).toEqual(['twitch.tv']);
+    expect(waiting).toEqual({ ok: true, desktopAuthStatus: 'waiting_login' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('forwards the auth-token with platform twitch', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }));
+    const res = await handleDesktopAuthSync(
+      43210,
+      'd'.repeat(48),
+      {
+        getAllCookies: async () => [
+          { name: 'unique_id', value: 'guest', domain: '.twitch.tv' },
+          { name: 'auth-token', value: 'tw-token', domain: '.twitch.tv' },
+        ],
+        fetchImpl: fetchMock as unknown as typeof fetch,
+      },
+      'twitch',
+    );
+    expect(res).toEqual({ ok: true, desktopAuthStatus: 'connected' });
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(body.platform).toBe('twitch');
+    expect(body.cookies[0].name).toBe('auth-token');
+  });
+});

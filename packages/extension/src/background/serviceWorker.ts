@@ -4,7 +4,11 @@ import {
   type AppState,
   type ChannelLiveInfo,
 } from '@kick-tracker/core';
-import type { ExtensionRuntimeMessage, ExtensionRuntimeResponse } from '../shared/messages.js';
+import type {
+  DesktopAuthPlatform,
+  ExtensionRuntimeMessage,
+  ExtensionRuntimeResponse,
+} from '../shared/messages.js';
 import { storageClient, type StorageAreaLike, type StorageClient } from '../shared/storageClient.js';
 import {
   applyRuntimeMessage,
@@ -358,6 +362,18 @@ export function createChromeKeeperActions(
 const DESKTOP_AUTH_STATE_RE = /^[a-f0-9]{16,128}$/i;
 const DESKTOP_SESSION_COOKIE_RE =
   /^(?:session_token|remember_web(?:_[a-z0-9]+)?|__Host-session_token)$/i;
+const TWITCH_SESSION_COOKIE_RE = /^auth-token$/;
+
+/** Where each site's sign-in cookies live and which one proves a login. */
+const DESKTOP_AUTH_SITES = {
+  kick: { domain: 'kick.com', url: 'https://kick.com/', session: DESKTOP_SESSION_COOKIE_RE, name: 'Kick' },
+  twitch: {
+    domain: 'twitch.tv',
+    url: 'https://www.twitch.tv/',
+    session: TWITCH_SESSION_COOKIE_RE,
+    name: 'Twitch',
+  },
+} as const;
 const DESKTOP_AUTH_CALLBACK_TIMEOUT_MS = 20_000;
 
 export interface DesktopAuthCookieRecord {
@@ -429,7 +445,9 @@ export async function handleDesktopAuthSync(
   port: number,
   state: string,
   deps: DesktopAuthSyncDeps = {},
+  platform: DesktopAuthPlatform = 'kick',
 ): Promise<ExtensionRuntimeResponse> {
+  const site = DESKTOP_AUTH_SITES[platform];
   if (!Number.isInteger(port) || port < 1024 || port > 65535) {
     return { ok: false, error: 'Invalid Kick Tracker Desktop callback port.' };
   }
@@ -449,10 +467,10 @@ export async function handleDesktopAuthSync(
 
   let rawCookies: DesktopAuthCookieRecord[];
   try {
-    const byDomain = await getAllCookies({ domain: 'kick.com' });
+    const byDomain = await getAllCookies({ domain: site.domain });
     const extraUrl =
       !deps.getAllCookies && typeof globalThis.chrome?.cookies?.getAll === 'function'
-        ? ((await chrome.cookies.getAll({ url: 'https://kick.com/' })) as DesktopAuthCookieRecord[])
+        ? ((await chrome.cookies.getAll({ url: site.url })) as DesktopAuthCookieRecord[])
         : [];
     const seen = new Set<string>();
     rawCookies = [];
@@ -467,7 +485,7 @@ export async function handleDesktopAuthSync(
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : 'Failed reading Kick browser cookies.',
+      error: err instanceof Error ? err.message : `Failed reading ${site.name} browser cookies.`,
     };
   }
 
@@ -486,12 +504,12 @@ export async function handleDesktopAuthSync(
         : {}),
     }))
     .sort((a, b) => {
-      const aSess = DESKTOP_SESSION_COOKIE_RE.test(a.name) ? 0 : 1;
-      const bSess = DESKTOP_SESSION_COOKIE_RE.test(b.name) ? 0 : 1;
+      const aSess = site.session.test(a.name) ? 0 : 1;
+      const bSess = site.session.test(b.name) ? 0 : 1;
       return aSess - bSess;
     });
 
-  if (!sanitized.some((c) => DESKTOP_SESSION_COOKIE_RE.test(c.name))) {
+  if (!sanitized.some((c) => site.session.test(c.name))) {
     return { ok: true, desktopAuthStatus: 'waiting_login' };
   }
 
@@ -510,7 +528,7 @@ export async function handleDesktopAuthSync(
     const res = await fetchImpl(`http://127.0.0.1:${port}/auth/callback`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ state: cleanState, cookies: sanitized }),
+      body: JSON.stringify({ state: cleanState, cookies: sanitized, platform }),
       ...(controller ? { signal: controller.signal } : {}),
     });
 
@@ -795,17 +813,24 @@ export function initServiceWorker(): void {
     }
 
     if (message.type === 'DESKTOP_AUTH_SYNC') {
+      const syncMsg = message as {
+        type: 'DESKTOP_AUTH_SYNC';
+        port: number;
+        state: string;
+        platform?: DesktopAuthPlatform;
+      };
+      const platform: DesktopAuthPlatform = syncMsg.platform === 'twitch' ? 'twitch' : 'kick';
+      const allowedPage = DESKTOP_AUTH_SITES[platform].url;
       const senderUrl = sender.url ?? '';
-      if (!senderUrl.startsWith('https://kick.com/')) {
+      if (!senderUrl.startsWith(allowedPage)) {
         sendResponse({
           ok: false,
-          error: 'Desktop auth sync is only allowed from https://kick.com/.',
+          error: `Desktop auth sync is only allowed from ${allowedPage}.`,
         } satisfies ExtensionRuntimeResponse);
         return false;
       }
-      const syncMsg = message as { type: 'DESKTOP_AUTH_SYNC'; port: number; state: string };
       void announceDesktopPresence(syncMsg.port, syncMsg.state);
-      void handleDesktopAuthSync(syncMsg.port, syncMsg.state)
+      void handleDesktopAuthSync(syncMsg.port, syncMsg.state, {}, platform)
         .then((res) => sendResponse(res))
         .catch((err) => {
           sendResponse({

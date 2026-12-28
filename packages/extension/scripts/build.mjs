@@ -73,6 +73,26 @@ async function buildExtension() {
     },
   });
 
+  // Pass 4: twitch.tv content script (desktop sign-in handoff only), self-contained IIFE
+  await build({
+    configFile: false,
+    root: rootDir,
+    publicDir: false,
+    define: {
+      'process.env.NODE_ENV': JSON.stringify('production'),
+    },
+    build: {
+      outDir: 'dist',
+      emptyOutDir: false,
+      lib: {
+        entry: resolve(rootDir, 'src/content/twitchHandoff.ts'),
+        name: 'KickTrackerTwitchHandoff',
+        formats: ['iife'],
+        fileName: () => 'twitchHandoff.js',
+      },
+    },
+  });
+
   mkdirSync(distDir, { recursive: true });
   copyFileSync(resolve(rootDir, 'manifest.json'), resolve(distDir, 'manifest.json'));
 
@@ -80,6 +100,7 @@ async function buildExtension() {
     'manifest.json',
     'mainWorldTap.js',
     'contentMain.js',
+    'twitchHandoff.js',
     'serviceWorker.js',
     'popup.html',
     'dashboard.html',
@@ -94,7 +115,7 @@ async function buildExtension() {
     }
   }
 
-  for (const iifeFile of ['mainWorldTap.js', 'contentMain.js']) {
+  for (const iifeFile of ['mainWorldTap.js', 'contentMain.js', 'twitchHandoff.js']) {
     const content = readFileSync(resolve(distDir, iifeFile), 'utf8');
     if (/^\s*import\s+/m.test(content)) {
       throw new Error(`MV3 IIFE violation: top-level import found in dist/${iifeFile}`);
