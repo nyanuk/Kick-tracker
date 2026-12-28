@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { BadgeCostKind, BadgePlatform, ObtainableBadgeRecord } from '@kick-tracker/core';
-import type { BadgeRadarStatus, DesktopRendererAction } from '../../shared/ipc.js';
+import type { BadgeRadarStatus, DesktopRendererAction, StreamAllyStatus } from '../../shared/ipc.js';
+import { StreamAllyCard } from '../components/StreamAllyCard.js';
 import { EXTERNAL_LINK_REL, isHttpUrl, type DesktopActionOutcome } from '../desktopView.js';
 import { KICK_THEME } from '../theme.js';
 
 export interface BadgeRadarTabProps {
   badgeRadar?: BadgeRadarStatus;
+  streamAlly?: StreamAllyStatus;
+  streamAllyEnabled?: boolean;
   hasDiscordConfigured: boolean;
   externalSearch?: { query: string; nonce: number } | null;
   onDispatch: (action: DesktopRendererAction) => Promise<DesktopActionOutcome>;
@@ -86,6 +89,8 @@ function formatDateShort(iso: string | null): string | null {
 
 export function BadgeRadarTab({
   badgeRadar,
+  streamAlly,
+  streamAllyEnabled = true,
   hasDiscordConfigured,
   externalSearch = null,
   onDispatch,
@@ -156,6 +161,7 @@ export function BadgeRadarTab({
 
   return (
     <div className="kd-stack">
+      <StreamAllyCard status={streamAlly} enabled={streamAllyEnabled} onDispatch={onDispatch} />
       <section className="kd-card" style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}>
         <div className="kd-row" style={{ flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
           <div>

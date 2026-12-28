@@ -104,6 +104,33 @@ export interface BadgeRadarStatus {
   sourceCounts: Record<string, number>;
 }
 
+/** One Kick account's StreamAlly sign-in, for the Hardcore Challenge badges. */
+export interface StreamAllyAccountStatus {
+  accountId: KickAccountId;
+  label: string;
+  /** null until checked. */
+  signedIn: boolean | null;
+  userName: string | null;
+  lastResult: string | null;
+}
+
+/** StreamAlly Hardcore Challenge badge watcher (app-wide). */
+export interface StreamAllyStatus {
+  enabled: boolean;
+  streamerSlug: string;
+  streamerLive: boolean | null;
+  lastCheckAt: string | null;
+  lastError: string | null;
+  openClaims: { id: string; badgeName: string; closesAt: string }[];
+  accounts: StreamAllyAccountStatus[];
+  log: {
+    at: string;
+    accountId: KickAccountId;
+    badgeName: string;
+    result: 'claimed' | 'already' | 'closed' | 'missed';
+  }[];
+}
+
 /** Connection to the phone app through the relay. */
 export interface PhoneLinkStatus {
   state: 'off' | 'connecting' | 'online' | 'error';
@@ -145,6 +172,8 @@ export interface DesktopRuntimeStatus {
   badgeRadar?: BadgeRadarStatus;
   /** Phone app link; attached by the main process. */
   phoneLink?: PhoneLinkStatus;
+  /** StreamAlly badge watcher; attached by the main process. */
+  streamAlly?: StreamAllyStatus;
 }
 
 /** One line per Kick account for the dashboard switcher and the tray menu. */
@@ -218,6 +247,8 @@ export type DesktopRendererAction =
   | { type: 'PHONE_LINK_UNPAIR' }
   | { type: 'PHONE_LINK_TEST' }
   | { type: 'SCAN_BADGE_RADAR' }
+  | { type: 'STREAMALLY_SIGN_IN'; accountId: KickAccountId }
+  | { type: 'STREAMALLY_CHECK_NOW' }
   | TwitchRendererAction;
 
 export type TwitchRendererAction =

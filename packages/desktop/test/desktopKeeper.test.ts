@@ -659,6 +659,7 @@ describe('desktopKeeperEngine', () => {
       workerRecycleHours: 6,
       githubUpdateToken: null,
       phoneLink: null,
+      streamAllyBadgesEnabled: true,
       discordBotToken: null,
       discordChannelId: null,
       kickAccounts: createDefaultKickAccounts(),

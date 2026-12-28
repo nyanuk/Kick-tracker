@@ -2311,6 +2311,8 @@ export function createDesktopKeeperEngine(
           case 'PHONE_LINK_PAIR':
           case 'PHONE_LINK_UNPAIR':
           case 'PHONE_LINK_TEST':
+          case 'STREAMALLY_SIGN_IN':
+          case 'STREAMALLY_CHECK_NOW':
             // App-wide; the main process handles these before they reach an account.
             return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
 

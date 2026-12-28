@@ -9,6 +9,7 @@ import {
   Notification,
   powerMonitor,
   protocol,
+  session,
   shell,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
@@ -33,9 +34,17 @@ import type { DesktopConfig } from '../shared/desktopConfig.js';
 import {
   isKickAccountId,
   KICK_ACCOUNT_IDS,
+  kickPartitionForAccount,
   PRIMARY_KICK_ACCOUNT_ID,
   type KickAccountId,
 } from '../shared/kickAccounts.js';
+import { fetchChatChannel } from './kickChat.js';
+import {
+  createStreamAllyWatcher,
+  STREAMALLY_ORIGIN,
+  STREAMALLY_SIGN_IN_URL,
+  type StreamAllyWatcher,
+} from './streamAllyBadges.js';
 import {
   TWITCH_WORKER_IPC_CHANNELS,
   WORKER_IPC_CHANNELS,
@@ -165,6 +174,7 @@ if (!gotSingleInstanceLock) {
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   let watchdogTimer: ReturnType<typeof setInterval> | null = null;
   let autoChatTimer: ReturnType<typeof setInterval> | null = null;
+  let streamAllyStopRef: (() => void) | null = null;
   let dropsTimer: ReturnType<typeof setInterval> | null = null;
   let twitchPollTimer: ReturnType<typeof setInterval> | null = null;
   let idleAutoStartTimer: ReturnType<typeof setInterval> | null = null;
@@ -260,6 +270,7 @@ if (!gotSingleInstanceLock) {
     let twitchKeeperRef: TwitchKeeper | null = null;
     let badgeRadarRef: BadgeRadarScanner | null = null;
     let phoneLinkRef: PhoneLink | null = null;
+    let streamAllyRef: StreamAllyWatcher | null = null;
     let lastEngineSnapshot: DesktopStateSnapshot | null = null;
 
     // One runtime per account slot: its own partition, state file, vault,
@@ -340,6 +351,7 @@ if (!gotSingleInstanceLock) {
           ...withAccounts.status,
           ...(badgeRadarRef ? { badgeRadar: badgeRadarRef.getStatus() } : {}),
           ...(phoneLinkRef ? { phoneLink: phoneLinkRef.getStatus() } : {}),
+          ...(streamAllyRef ? { streamAlly: streamAllyRef.getStatus() } : {}),
         },
       };
     };
@@ -671,6 +683,131 @@ if (!gotSingleInstanceLock) {
       return { ok: true, snapshot };
     };
 
+    // ---- StreamAlly Hardcore Challenge badges ---------------------------
+    // Each Kick account gets its own StreamAlly session, kept apart from the
+    // player's partition so the resource saver never breaks the sign-in page.
+    const streamAllyPartition = (accountId: KickAccountId): string =>
+      `persist:streamally-${accountId}`;
+    const streamAllyFetch = (accountId: KickAccountId): typeof fetch => {
+      const ses = session.fromPartition(streamAllyPartition(accountId));
+      return ((input: string | URL | Request, init?: RequestInit) =>
+        ses.fetch(
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url,
+          init,
+        )) as typeof fetch;
+    };
+    const accountLabel = (accountId: KickAccountId): string => {
+      const username = lastSnapshotByAccount.get(accountId)?.appState.profileProgress?.username;
+      const slot = currentConfig.kickAccounts.find((acc) => acc.id === accountId);
+      return username ?? slot?.label ?? accountId;
+    };
+    const streamAlly = createStreamAllyWatcher({
+      publicFetch: (input, init) => fetch(input, init),
+      isStreamerLive: async (slug) => (await fetchChatChannel(slug, fetch))?.isLive ?? null,
+      accounts: () =>
+        enabledRuntimes().map((runtime) => ({
+          accountId: runtime.accountId,
+          label: accountLabel(runtime.accountId),
+          fetch: streamAllyFetch(runtime.accountId),
+        })),
+      notify: async (key, title, message) => {
+        await notifier.notifyOnce(key, title, message);
+      },
+      onChange: publishTwitchChange,
+    });
+    streamAllyRef = streamAlly;
+    let streamAllyTimer: ReturnType<typeof setTimeout> | null = null;
+    let streamAllyRunning = false;
+    const runStreamAlly = async (): Promise<void> => {
+      if (streamAllyTimer !== null) clearTimeout(streamAllyTimer);
+      streamAllyTimer = null;
+      if (streamAllyRunning) return;
+      streamAllyRunning = true;
+      let delay = 60_000;
+      try {
+        delay = await streamAlly.tick(currentConfig.streamAllyBadgesEnabled);
+      } catch {
+        // Try again on the next round.
+      } finally {
+        streamAllyRunning = false;
+      }
+      if (!isQuitting) streamAllyTimer = setTimeout(() => void runStreamAlly(), delay);
+    };
+    streamAllyStopRef = () => {
+      if (streamAllyTimer !== null) clearTimeout(streamAllyTimer);
+      streamAllyTimer = null;
+    };
+
+    /** Copy the account's Kick sign-in so StreamAlly's "Log in with Kick" needs one click. */
+    const copyKickCookiesToStreamAlly = async (accountId: KickAccountId): Promise<void> => {
+      const from = session.fromPartition(kickPartitionForAccount(accountId));
+      const to = session.fromPartition(streamAllyPartition(accountId));
+      const cookies = await from.cookies.get({ domain: 'kick.com' }).catch(() => []);
+      for (const cookie of cookies) {
+        const host = (cookie.domain ?? 'kick.com').replace(/^\./, '');
+        await to.cookies
+          .set({
+            url: `https://${host}${cookie.path ?? '/'}`,
+            name: cookie.name,
+            value: cookie.value,
+            ...(cookie.hostOnly ? {} : { domain: cookie.domain }),
+            path: cookie.path,
+            secure: cookie.secure,
+            httpOnly: cookie.httpOnly,
+            ...(cookie.expirationDate ? { expirationDate: cookie.expirationDate } : {}),
+            ...(cookie.sameSite ? { sameSite: cookie.sameSite } : {}),
+          })
+          .catch(() => {});
+      }
+    };
+
+    const streamAllyWindows = new Map<KickAccountId, BrowserWindow>();
+    const openStreamAllySignIn = async (accountId: KickAccountId): Promise<void> => {
+      const existing = streamAllyWindows.get(accountId);
+      if (existing && !existing.isDestroyed()) {
+        existing.show();
+        existing.focus();
+        return;
+      }
+      await copyKickCookiesToStreamAlly(accountId);
+      const win = new BrowserWindow({
+        width: 520,
+        height: 780,
+        title: `StreamAlly sign-in · ${accountLabel(accountId)}`,
+        autoHideMenuBar: true,
+        ...(appIconPath ? { icon: appIconPath } : {}),
+        webPreferences: {
+          partition: streamAllyPartition(accountId),
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+        },
+      });
+      streamAllyWindows.set(accountId, win);
+      win.webContents.setWindowOpenHandler(({ url }) => {
+        if (/^https:\/\//.test(url)) void win.loadURL(url);
+        return { action: 'deny' };
+      });
+      const checkDone = async (url: string): Promise<void> => {
+        if (!url.startsWith(STREAMALLY_ORIGIN) || url.includes('/api/auth/')) return;
+        await streamAlly.refreshAccounts();
+        const signedIn = streamAlly
+          .getStatus()
+          .accounts.find((acc) => acc.accountId === accountId)?.signedIn;
+        if (signedIn && !win.isDestroyed()) {
+          setTimeout(() => {
+            if (!win.isDestroyed()) win.close();
+          }, 1500);
+        }
+      };
+      win.webContents.on('did-navigate', (_event, url) => void checkDone(url).catch(() => {}));
+      win.on('closed', () => {
+        streamAllyWindows.delete(accountId);
+        void streamAlly.refreshAccounts().catch(() => {});
+      });
+      await win.loadURL(STREAMALLY_SIGN_IN_URL).catch(() => {});
+    };
+
     /** Create or tear down a runtime so it matches the slot's enabled flag. */
     const syncRuntimeForSlot = (accountId: KickAccountId, enabled: boolean): void => {
       const existing = runtimes.get(accountId);
@@ -777,6 +914,20 @@ if (!gotSingleInstanceLock) {
         return handlePhoneLinkAction(action);
       }
 
+      if (action.type === 'STREAMALLY_SIGN_IN' || action.type === 'STREAMALLY_CHECK_NOW') {
+        if (action.type === 'STREAMALLY_SIGN_IN') {
+          if (!runtimes.has(action.accountId)) {
+            return { ok: false, error: 'That account is not set up yet.' };
+          }
+          await openStreamAllySignIn(action.accountId);
+        } else {
+          await streamAlly.refreshAccounts();
+          await runStreamAlly();
+        }
+        const snapshot = attachAllStatus(await activeRuntime().engine.getSnapshot());
+        return { ok: true, snapshot };
+      }
+
       const runtime = runtimeFor(accountId) ?? activeRuntime();
       const engine = runtime.engine;
       const publish = (snap: DesktopStateSnapshot): void =>
@@ -805,8 +956,10 @@ if (!gotSingleInstanceLock) {
           ? await importStateWithTwitch(action, runtime)
           : await engine.dispatchAction(action);
       if (action.type === 'UPDATE_DESKTOP_CONFIG') {
+        const streamAllyWasOn = currentConfig.streamAllyBadgesEnabled;
         currentConfig = result.snapshot.desktopConfig;
         phoneLink.configure(currentConfig.phoneLink);
+        if (currentConfig.streamAllyBadgesEnabled !== streamAllyWasOn) void runStreamAlly();
         for (const other of enabledRuntimes()) {
           await other.worker.syncDesktopConfig(result.snapshot.desktopConfig);
         }
@@ -924,6 +1077,7 @@ if (!gotSingleInstanceLock) {
         clearInterval(autoChatTimer);
         autoChatTimer = null;
       }
+      streamAllyStopRef?.();
       if (dropsTimer !== null) {
         clearInterval(dropsTimer);
         dropsTimer = null;
@@ -1282,6 +1436,9 @@ if (!gotSingleInstanceLock) {
         }
       }).catch(() => {});
     }, AUTO_CHAT_INTERVAL_MS);
+
+    // First StreamAlly check shortly after start, then it schedules itself.
+    setTimeout(() => void runStreamAlly(), 20_000);
 
     dropsTimer = setInterval(() => {
       void runAccountSyncTickAll().catch(() => {});

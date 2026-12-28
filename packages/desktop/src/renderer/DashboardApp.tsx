@@ -1685,6 +1685,8 @@ export function DashboardApp({
         {activeTab === 'badges' && (
           <BadgeRadarTab
             badgeRadar={status.badgeRadar}
+            streamAlly={status.streamAlly}
+            streamAllyEnabled={desktopConfig.streamAllyBadgesEnabled}
             hasDiscordConfigured={Boolean(desktopConfig.discordBotToken && desktopConfig.discordChannelId)}
             externalSearch={badgesSearchPreset}
             onDispatch={dispatch}

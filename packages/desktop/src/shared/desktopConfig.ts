@@ -50,6 +50,8 @@ export interface DesktopConfig {
   discordChannelId: string | null;
   /** Phone app pairing, or null when no phone is paired. */
   phoneLink: PhoneLinkConfig | null;
+  /** Claim StreamAlly Hardcore Challenge badges for every signed-in account. */
+  streamAllyBadgesEnabled: boolean;
   /** Every Kick account slot, in switcher order. */
   kickAccounts: KickAccountConfig[];
   /** Which account the dashboard is currently showing. */
@@ -124,6 +126,7 @@ export function createDefaultDesktopConfig(): DesktopConfig {
     discordBotToken: null,
     discordChannelId: null,
     phoneLink: null,
+    streamAllyBadgesEnabled: true,
     kickAccounts: createDefaultKickAccounts(),
     activeKickAccountId: PRIMARY_KICK_ACCOUNT_ID,
   };
@@ -213,6 +216,10 @@ export function normalizeDesktopConfig(raw: unknown): DesktopConfig {
 
   const kickAccounts = normalizeKickAccounts(raw.kickAccounts);
   const phoneLink = normalizePhoneLink(raw.phoneLink);
+  const streamAllyBadgesEnabled =
+    typeof raw.streamAllyBadgesEnabled === 'boolean'
+      ? raw.streamAllyBadgesEnabled
+      : defaults.streamAllyBadgesEnabled;
 
   // Never point the dashboard at a slot that is switched off.
   const requestedActiveId = isKickAccountId(raw.activeKickAccountId)
@@ -236,6 +243,7 @@ export function normalizeDesktopConfig(raw: unknown): DesktopConfig {
     discordBotToken,
     discordChannelId,
     phoneLink,
+    streamAllyBadgesEnabled,
     kickAccounts,
     activeKickAccountId,
   };
