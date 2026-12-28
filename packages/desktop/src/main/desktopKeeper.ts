@@ -2313,6 +2313,7 @@ export function createDesktopKeeperEngine(
           case 'PHONE_LINK_TEST':
           case 'STREAMALLY_OPEN_PAGE':
           case 'STREAMALLY_CHECK_NOW':
+          case 'STREAMALLY_TEST_ALERT':
           case 'TWITCH_BROWSER_LOGIN':
           case 'TWITCH_BROWSER_LOGIN_CANCEL':
             // App-wide; the main process handles these before they reach an account.

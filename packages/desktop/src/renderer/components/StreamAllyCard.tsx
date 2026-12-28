@@ -72,6 +72,14 @@ export function StreamAllyCard({ status, enabled, onDispatch }: StreamAllyCardPr
             type="button"
             className="kd-btn"
             disabled={busy}
+            onClick={() => void run({ type: 'STREAMALLY_TEST_ALERT' })}
+          >
+            Test alert
+          </button>
+          <button
+            type="button"
+            className="kd-btn"
+            disabled={busy}
             onClick={() => void run({ type: 'STREAMALLY_OPEN_PAGE' })}
           >
             Open in Opera

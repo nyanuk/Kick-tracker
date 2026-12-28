@@ -4,6 +4,11 @@ All notable changes to Kick Tracker are documented here.
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-28
+
+### Added
+- **Pulsing on-top badge alert:** when a StreamAlly badge opens, a small window pops up in the bottom-right corner above every app (full-screen too), pulses green, plays a short chime and has **Open in Opera** / **Open in Edge** buttons. It works even when Windows Do Not Disturb hides normal banners. Try it with **Test alert** on the StreamAlly card.
+
 ## [0.10.1] - 2026-12-28
 
 ### Fixed

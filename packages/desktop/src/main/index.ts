@@ -89,6 +89,7 @@ import {
   type KickAccountRuntime,
 } from './kickAccountRuntime.js';
 import { createDesktopNotifier } from './notifier.js';
+import { closeAlertPopup, showAlertPopup } from './alertPopup.js';
 import { createTrayController } from './tray.js';
 import {
   createTwitchKeeper,
@@ -739,6 +740,7 @@ if (!gotSingleInstanceLock) {
     let streamAllyAlertsRef: ReturnType<typeof createStreamAllyAlerts> | null = null;
     /** Pull the next check forward to one minute (the badge list is failing). */
     let streamAllyRetrySoon: (() => void) | null = null;
+    let showStreamAllyPopupRef: ((title: string, message: string) => void) | null = null;
     const closeStreamAllyPage = (): void => {
       const win = streamAllyPageWin;
       streamAllyPageWin = null;
@@ -836,6 +838,25 @@ if (!gotSingleInstanceLock) {
           appendWorkerLog(`[streamally] badge page failed: ${err instanceof Error ? err.message : String(err)}`),
       );
     };
+    /** The pulsing on-top popup (Windows banners can be hidden by Do Not Disturb). */
+    const showStreamAllyPopup = (title: string, message: string): void => {
+      const browserName = defaultBrowserInfo?.name ?? 'browser';
+      showAlertPopup({
+        title,
+        message,
+        autoCloseMs: 15 * 60_000,
+        buttons: [
+          { id: 'default', label: `Open in ${browserName}`, primary: true },
+          ...(defaultBrowserInfo?.id === 'edge' ? [] : [{ id: 'edge', label: 'Open in Edge' }]),
+        ],
+        onButton: (id) => {
+          void (id === 'edge'
+            ? shell.openExternal(`microsoft-edge:${STREAMALLY_BADGE_PAGE}`)
+            : shell.openExternal(STREAMALLY_BADGE_PAGE));
+        },
+      });
+    };
+    showStreamAllyPopupRef = showStreamAllyPopup;
     const streamAlly = createStreamAllyAlerts({
       isStreamerLive: async (slug) => {
         const live = (await fetchChatChannel(slug, fetch).catch(() => null))?.isLive ?? null;
@@ -844,7 +865,9 @@ if (!gotSingleInstanceLock) {
       },
       page: { refresh: openStreamAllyPage, close: closeStreamAllyPage },
       notify: async (key, title, message) => {
-        await notifier.notifyOnce(key, title, message);
+        const sent = await notifier.notifyOnce(key, title, message);
+        appendWorkerLog(`[streamally] alert ${sent ? 'sent' : 'already sent'}: ${title}`);
+        if (sent) showStreamAllyPopup(title, message);
       },
       onChange: publishTwitchChange,
     });
@@ -876,6 +899,7 @@ if (!gotSingleInstanceLock) {
       if (streamAllyTimer !== null) clearTimeout(streamAllyTimer);
       streamAllyTimer = null;
       closeStreamAllyPage();
+      closeAlertPopup();
     };
 
     /** Create or tear down a runtime so it matches the slot's enabled flag. */
@@ -1000,8 +1024,17 @@ if (!gotSingleInstanceLock) {
         return { ok: true, snapshot: attachAllStatus(await activeRuntime().engine.getSnapshot()) };
       }
 
-      if (action.type === 'STREAMALLY_OPEN_PAGE' || action.type === 'STREAMALLY_CHECK_NOW') {
-        if (action.type === 'STREAMALLY_OPEN_PAGE') {
+      if (
+        action.type === 'STREAMALLY_OPEN_PAGE' ||
+        action.type === 'STREAMALLY_CHECK_NOW' ||
+        action.type === 'STREAMALLY_TEST_ALERT'
+      ) {
+        if (action.type === 'STREAMALLY_TEST_ALERT') {
+          showStreamAllyPopupRef?.(
+            'StreamAlly badge is open now (test)',
+            'This is how a badge alert looks. It stays on top of every app until you close it.',
+          );
+        } else if (action.type === 'STREAMALLY_OPEN_PAGE') {
           await (action.browser === 'edge'
             ? shell.openExternal(`microsoft-edge:${STREAMALLY_BADGE_PAGE}`)
             : shell.openExternal(STREAMALLY_BADGE_PAGE));

@@ -236,6 +236,7 @@ export type DesktopRendererAction =
   | { type: 'SCAN_BADGE_RADAR' }
   | { type: 'STREAMALLY_OPEN_PAGE'; browser?: BrowserLoginTarget }
   | { type: 'STREAMALLY_CHECK_NOW' }
+  | { type: 'STREAMALLY_TEST_ALERT' }
   | { type: 'TWITCH_BROWSER_LOGIN'; browser?: BrowserLoginTarget }
   | { type: 'TWITCH_BROWSER_LOGIN_CANCEL' }
   | TwitchRendererAction;
