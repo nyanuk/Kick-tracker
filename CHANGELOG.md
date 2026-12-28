@@ -8,6 +8,7 @@ All notable changes to Kick Tracker are documented here.
 
 ### Changed
 - **A Twitch account for each Kick account (built with Claude Code):** every Kick account now has its own Twitch sign-in, player, drops and Channel Points, just like Kick. Pick the account at the top, then sign in to Twitch. The first account keeps the Twitch session it already had.
+- **StreamAlly badges now alert instead of claiming:** StreamAlly blocks automated tools, so the app no longer calls its API. While Haiset is live it keeps the public badge page open in the background and sends a Windows alert when a badge opens, with its closing time. Claim it yourself with **Open in Opera** / **Open in Edge** on Badge Radar.
 
 ## [0.9.1] - 2026-12-28
 

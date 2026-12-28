@@ -104,17 +104,7 @@ export interface BadgeRadarStatus {
   sourceCounts: Record<string, number>;
 }
 
-/** One Kick account's StreamAlly sign-in, for the Hardcore Challenge badges. */
-export interface StreamAllyAccountStatus {
-  accountId: KickAccountId;
-  label: string;
-  /** null until checked. */
-  signedIn: boolean | null;
-  userName: string | null;
-  lastResult: string | null;
-}
-
-/** StreamAlly Hardcore Challenge badge watcher (app-wide). */
+/** StreamAlly Hardcore Challenge badge alerts (app-wide). */
 export interface StreamAllyStatus {
   enabled: boolean;
   streamerSlug: string;
@@ -122,13 +112,8 @@ export interface StreamAllyStatus {
   lastCheckAt: string | null;
   lastError: string | null;
   openClaims: { id: string; badgeName: string; closesAt: string }[];
-  accounts: StreamAllyAccountStatus[];
-  log: {
-    at: string;
-    accountId: KickAccountId;
-    badgeName: string;
-    result: 'claimed' | 'already' | 'closed' | 'missed';
-  }[];
+  /** Badges that opened, newest last. */
+  log: { at: string; badgeName: string; closesAt: string }[];
 }
 
 /** Connection to the phone app through the relay. */
@@ -249,7 +234,7 @@ export type DesktopRendererAction =
   | { type: 'PHONE_LINK_UNPAIR' }
   | { type: 'PHONE_LINK_TEST' }
   | { type: 'SCAN_BADGE_RADAR' }
-  | { type: 'STREAMALLY_SIGN_IN'; accountId: KickAccountId }
+  | { type: 'STREAMALLY_OPEN_PAGE'; browser?: BrowserLoginTarget }
   | { type: 'STREAMALLY_CHECK_NOW' }
   | { type: 'TWITCH_BROWSER_LOGIN'; browser?: BrowserLoginTarget }
   | { type: 'TWITCH_BROWSER_LOGIN_CANCEL' }

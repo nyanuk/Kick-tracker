@@ -9,7 +9,6 @@ import {
   Notification,
   powerMonitor,
   protocol,
-  session,
   shell,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
@@ -34,16 +33,16 @@ import type { DesktopConfig } from '../shared/desktopConfig.js';
 import {
   isKickAccountId,
   KICK_ACCOUNT_IDS,
-  kickPartitionForAccount,
   PRIMARY_KICK_ACCOUNT_ID,
   type KickAccountId,
 } from '../shared/kickAccounts.js';
 import { fetchChatChannel } from './kickChat.js';
 import {
-  createStreamAllyWatcher,
+  createStreamAllyAlerts,
+  HARDCORE_CLAIM_LIST_PATH,
+  STREAMALLY_BADGE_PAGE,
   STREAMALLY_ORIGIN,
-  STREAMALLY_SIGN_IN_URL,
-  type StreamAllyWatcher,
+  type StreamAllyAlerts,
 } from './streamAllyBadges.js';
 import {
   TWITCH_WORKER_IPC_CHANNELS,
@@ -284,7 +283,7 @@ if (!gotSingleInstanceLock) {
       twitchAccounts.get(accountId) ?? twitchAccounts.get(PRIMARY_KICK_ACCOUNT_ID) ?? null;
     let badgeRadarRef: BadgeRadarScanner | null = null;
     let phoneLinkRef: PhoneLink | null = null;
-    let streamAllyRef: StreamAllyWatcher | null = null;
+    let streamAllyRef: StreamAllyAlerts | null = null;
     let lastEngineSnapshot: DesktopStateSnapshot | null = null;
 
     // One runtime per account slot: its own partition, state file, vault,
@@ -730,37 +729,102 @@ if (!gotSingleInstanceLock) {
     };
 
     // ---- StreamAlly Hardcore Challenge badges ---------------------------
-    // Each Kick account gets its own StreamAlly session, kept apart from the
-    // player's partition so the resource saver never breaks the sign-in page.
-    const streamAllyPartition = (accountId: KickAccountId): string =>
-      `persist:streamally-${accountId}`;
-    const streamAllyFetch = (accountId: KickAccountId): typeof fetch => {
-      const ses = session.fromPartition(streamAllyPartition(accountId));
-      return ((input: string | URL | Request, init?: RequestInit) =>
-        ses.fetch(
-          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url,
-          init,
-        )) as typeof fetch;
+    // StreamAlly blocks automated clients, so nothing here calls its API or
+    // claims anything. While Haiset is live, the public badge page stays open in
+    // a normal (hidden) browser window; the badge list that page loads for
+    // itself is read from its network traffic, and an open badge raises an alert.
+    let streamAllyPageWin: BrowserWindow | null = null;
+    let streamAllyAlertsRef: ReturnType<typeof createStreamAllyAlerts> | null = null;
+    const closeStreamAllyPage = (): void => {
+      const win = streamAllyPageWin;
+      streamAllyPageWin = null;
+      if (win && !win.isDestroyed()) win.destroy();
     };
-    const accountLabel = (accountId: KickAccountId): string => {
-      const username = lastSnapshotByAccount.get(accountId)?.appState.profileProgress?.username;
-      const slot = currentConfig.kickAccounts.find((acc) => acc.id === accountId);
-      return username ?? slot?.label ?? accountId;
+    const openStreamAllyPage = async (): Promise<void> => {
+      if (streamAllyPageWin && !streamAllyPageWin.isDestroyed()) {
+        streamAllyPageWin.webContents.reload();
+        return;
+      }
+      const win = new BrowserWindow({
+        show: false,
+        width: 1100,
+        height: 800,
+        title: 'StreamAlly badge page',
+        webPreferences: {
+          partition: 'persist:streamally-watch',
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+        },
+      });
+      streamAllyPageWin = win;
+      win.webContents.setAudioMuted(true);
+      win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      const listRequests = new Set<string>();
+      try {
+        win.webContents.debugger.attach('1.3');
+      } catch (err) {
+        appendWorkerLog(`[streamally] could not watch the page: ${err instanceof Error ? err.message : String(err)}`);
+        closeStreamAllyPage();
+        throw err;
+      }
+      // The badge list is requested by the page's script, well after this resolves.
+      win.webContents.debugger
+        .sendCommand('Network.enable')
+        .catch((err: unknown) =>
+          appendWorkerLog(`[streamally] network watch failed: ${err instanceof Error ? err.message : String(err)}`),
+        );
+      win.webContents.debugger.on('message', (_event, method, params) => {
+        const p = params as { requestId?: string; response?: { url?: string; status?: number } };
+        if (method === 'Network.responseReceived') {
+          const url = p.response?.url ?? '';
+          if (url.includes('/api/')) {
+            appendWorkerLog(`[streamally] page loaded ${p.response?.status ?? '?'} ${url.replace(STREAMALLY_ORIGIN, '')}`);
+          }
+          if (p.requestId && p.response?.status === 200 && url.includes(HARDCORE_CLAIM_LIST_PATH)) {
+            listRequests.add(p.requestId);
+          }
+          return;
+        }
+        if (method === 'Network.loadingFinished' && p.requestId && listRequests.delete(p.requestId)) {
+          void win.webContents.debugger
+            .sendCommand('Network.getResponseBody', { requestId: p.requestId })
+            .then((res: { body?: string; base64Encoded?: boolean }) => {
+              const text = res.base64Encoded
+                ? Buffer.from(res.body ?? '', 'base64').toString('utf8')
+                : (res.body ?? '');
+              const data: unknown = JSON.parse(text);
+              const list = (data as { result?: unknown } | null)?.result;
+              appendWorkerLog(`[streamally] badge page loaded its badge list (${Array.isArray(list) ? list.length : 0} open)`);
+              return streamAllyAlertsRef?.handleClaimList(data);
+            })
+            .catch(() => {});
+        }
+      });
+      win.on('closed', () => {
+        if (streamAllyPageWin === win) streamAllyPageWin = null;
+      });
+      appendWorkerLog('[streamally] opening the badge page');
+      // The page keeps loading for a long time (canvas + live data): don't wait for it.
+      win.loadURL(STREAMALLY_BADGE_PAGE).then(
+        () => appendWorkerLog('[streamally] badge page finished loading'),
+        (err: unknown) =>
+          appendWorkerLog(`[streamally] badge page failed: ${err instanceof Error ? err.message : String(err)}`),
+      );
     };
-    const streamAlly = createStreamAllyWatcher({
-      publicFetch: (input, init) => fetch(input, init),
-      isStreamerLive: async (slug) => (await fetchChatChannel(slug, fetch))?.isLive ?? null,
-      accounts: () =>
-        enabledRuntimes().map((runtime) => ({
-          accountId: runtime.accountId,
-          label: accountLabel(runtime.accountId),
-          fetch: streamAllyFetch(runtime.accountId),
-        })),
+    const streamAlly = createStreamAllyAlerts({
+      isStreamerLive: async (slug) => {
+        const live = (await fetchChatChannel(slug, fetch).catch(() => null))?.isLive ?? null;
+        appendWorkerLog(`[streamally] ${slug} live=${String(live)}`);
+        return live;
+      },
+      page: { refresh: openStreamAllyPage, close: closeStreamAllyPage },
       notify: async (key, title, message) => {
         await notifier.notifyOnce(key, title, message);
       },
       onChange: publishTwitchChange,
     });
+    streamAllyAlertsRef = streamAlly;
     streamAllyRef = streamAlly;
     let streamAllyTimer: ReturnType<typeof setTimeout> | null = null;
     let streamAllyRunning = false;
@@ -782,76 +846,7 @@ if (!gotSingleInstanceLock) {
     streamAllyStopRef = () => {
       if (streamAllyTimer !== null) clearTimeout(streamAllyTimer);
       streamAllyTimer = null;
-    };
-
-    /** Copy the account's Kick sign-in so StreamAlly's "Log in with Kick" needs one click. */
-    const copyKickCookiesToStreamAlly = async (accountId: KickAccountId): Promise<void> => {
-      const from = session.fromPartition(kickPartitionForAccount(accountId));
-      const to = session.fromPartition(streamAllyPartition(accountId));
-      const cookies = await from.cookies.get({ domain: 'kick.com' }).catch(() => []);
-      for (const cookie of cookies) {
-        const host = (cookie.domain ?? 'kick.com').replace(/^\./, '');
-        await to.cookies
-          .set({
-            url: `https://${host}${cookie.path ?? '/'}`,
-            name: cookie.name,
-            value: cookie.value,
-            ...(cookie.hostOnly ? {} : { domain: cookie.domain }),
-            path: cookie.path,
-            secure: cookie.secure,
-            httpOnly: cookie.httpOnly,
-            ...(cookie.expirationDate ? { expirationDate: cookie.expirationDate } : {}),
-            ...(cookie.sameSite ? { sameSite: cookie.sameSite } : {}),
-          })
-          .catch(() => {});
-      }
-    };
-
-    const streamAllyWindows = new Map<KickAccountId, BrowserWindow>();
-    const openStreamAllySignIn = async (accountId: KickAccountId): Promise<void> => {
-      const existing = streamAllyWindows.get(accountId);
-      if (existing && !existing.isDestroyed()) {
-        existing.show();
-        existing.focus();
-        return;
-      }
-      await copyKickCookiesToStreamAlly(accountId);
-      const win = new BrowserWindow({
-        width: 520,
-        height: 780,
-        title: `StreamAlly sign-in · ${accountLabel(accountId)}`,
-        autoHideMenuBar: true,
-        ...(appIconPath ? { icon: appIconPath } : {}),
-        webPreferences: {
-          partition: streamAllyPartition(accountId),
-          contextIsolation: true,
-          nodeIntegration: false,
-          sandbox: true,
-        },
-      });
-      streamAllyWindows.set(accountId, win);
-      win.webContents.setWindowOpenHandler(({ url }) => {
-        if (/^https:\/\//.test(url)) void win.loadURL(url);
-        return { action: 'deny' };
-      });
-      const checkDone = async (url: string): Promise<void> => {
-        if (!url.startsWith(STREAMALLY_ORIGIN) || url.includes('/api/auth/')) return;
-        await streamAlly.refreshAccounts();
-        const signedIn = streamAlly
-          .getStatus()
-          .accounts.find((acc) => acc.accountId === accountId)?.signedIn;
-        if (signedIn && !win.isDestroyed()) {
-          setTimeout(() => {
-            if (!win.isDestroyed()) win.close();
-          }, 1500);
-        }
-      };
-      win.webContents.on('did-navigate', (_event, url) => void checkDone(url).catch(() => {}));
-      win.on('closed', () => {
-        streamAllyWindows.delete(accountId);
-        void streamAlly.refreshAccounts().catch(() => {});
-      });
-      await win.loadURL(STREAMALLY_SIGN_IN_URL).catch(() => {});
+      closeStreamAllyPage();
     };
 
     /** Create or tear down a runtime so it matches the slot's enabled flag. */
@@ -976,14 +971,12 @@ if (!gotSingleInstanceLock) {
         return { ok: true, snapshot: attachAllStatus(await activeRuntime().engine.getSnapshot()) };
       }
 
-      if (action.type === 'STREAMALLY_SIGN_IN' || action.type === 'STREAMALLY_CHECK_NOW') {
-        if (action.type === 'STREAMALLY_SIGN_IN') {
-          if (!runtimes.has(action.accountId)) {
-            return { ok: false, error: 'That account is not set up yet.' };
-          }
-          await openStreamAllySignIn(action.accountId);
+      if (action.type === 'STREAMALLY_OPEN_PAGE' || action.type === 'STREAMALLY_CHECK_NOW') {
+        if (action.type === 'STREAMALLY_OPEN_PAGE') {
+          await (action.browser === 'edge'
+            ? shell.openExternal(`microsoft-edge:${STREAMALLY_BADGE_PAGE}`)
+            : shell.openExternal(STREAMALLY_BADGE_PAGE));
         } else {
-          await streamAlly.refreshAccounts();
           await runStreamAlly();
         }
         const snapshot = attachAllStatus(await activeRuntime().engine.getSnapshot());
