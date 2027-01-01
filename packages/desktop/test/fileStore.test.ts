@@ -44,6 +44,7 @@ describe('desktopConfig', () => {
       githubUpdateToken: null,
       phoneLink: null,
       streamAllyBadgesEnabled: true,
+      setupGuideCompleted: false,
       discordBotToken: null,
       discordChannelId: null,
       kickAccounts: createDefaultKickAccounts(),
@@ -83,6 +84,7 @@ describe('desktopConfig', () => {
       githubUpdateToken: null,
       phoneLink: null,
       streamAllyBadgesEnabled: true,
+      setupGuideCompleted: false,
       discordBotToken: null,
       discordChannelId: null,
       kickAccounts: createDefaultKickAccounts(),
@@ -107,6 +109,7 @@ describe('desktopConfig', () => {
       githubUpdateToken: null,
       phoneLink: null,
       streamAllyBadgesEnabled: true,
+      setupGuideCompleted: false,
       discordBotToken: null,
       discordChannelId: null,
       kickAccounts: createDefaultKickAccounts(),
@@ -137,6 +140,30 @@ describe('desktop fileStore', () => {
 
     const desktopConfig = await store.loadDesktopConfig();
     expect(desktopConfig).toEqual(createDefaultDesktopConfig());
+    // A brand-new profile has not seen the first-run setup guide yet.
+    expect(desktopConfig.setupGuideCompleted).toBe(false);
+  });
+
+  it('treats a desktopConfig.json written before the setup guide as already set up', async () => {
+    const dir = await makeTempDir();
+    await fs.writeFile(
+      path.join(dir, 'desktopConfig.json'),
+      JSON.stringify({ workerMode: 'micro_window', resourceSaverEnabled: false }),
+      'utf8',
+    );
+
+    const upgraded = await createFileStore(dir).loadDesktopConfig();
+    expect(upgraded.setupGuideCompleted).toBe(true);
+    expect(upgraded.workerMode).toBe('micro_window');
+
+    // A config that does carry the flag is taken at its word.
+    const dir2 = await makeTempDir();
+    await fs.writeFile(
+      path.join(dir2, 'desktopConfig.json'),
+      JSON.stringify({ workerMode: 'micro_window', setupGuideCompleted: false }),
+      'utf8',
+    );
+    expect((await createFileStore(dir2).loadDesktopConfig()).setupGuideCompleted).toBe(false);
   });
 
   it('serializes 10 concurrent updateAppState calls cleanly and leaves zero .tmp files', async () => {
@@ -292,6 +319,7 @@ describe('desktop fileStore', () => {
       githubUpdateToken: null,
       phoneLink: null,
       streamAllyBadgesEnabled: true,
+      setupGuideCompleted: false,
       discordBotToken: null,
       discordChannelId: null,
       kickAccounts: createDefaultKickAccounts(),

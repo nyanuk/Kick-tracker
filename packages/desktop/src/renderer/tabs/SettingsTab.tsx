@@ -72,6 +72,8 @@ export interface SettingsTabProps {
   onExportJsonDialog: () => Promise<DesktopDialogResult>;
   onImportJsonDialog: (mode: 'merge' | 'replace') => Promise<DesktopImportDialogResult>;
   onExportCsvDialog: (kind: 'rewards' | 'channels') => Promise<DesktopDialogResult>;
+  /** Reopen the first-run setup guide. */
+  onOpenSetupGuide?: () => void;
 }
 
 const NOTIFICATION_TOGGLES: Array<{
@@ -125,6 +127,7 @@ export function SettingsTab({
   onExportJsonDialog,
   onImportJsonDialog,
   onExportCsvDialog,
+  onOpenSetupGuide,
 }: SettingsTabProps) {
   const [warningHoursDraft, setWarningHoursDraft] = useState<string>(
     String(state.uiPrefs.notifications.streakWarningHoursBeforeReset),
@@ -1458,6 +1461,17 @@ export function SettingsTab({
             <div className="kd-muted" style={{ fontSize: '12px', marginTop: '6px' }}>
               Background watch-time keeper, drop planner and rewards tracker for Kick.
             </div>
+            {onOpenSetupGuide && (
+              <button
+                type="button"
+                className="kd-btn kd-btn-sm"
+                style={{ marginTop: '10px' }}
+                title="Walk through sign-in, channels, drops and Auto-Chat again"
+                onClick={onOpenSetupGuide}
+              >
+                Open Setup Guide
+              </button>
+            )}
           </div>
           <div className="kd-subcard">
             <div className="kd-muted kd-label" style={{ marginBottom: '8px' }}>

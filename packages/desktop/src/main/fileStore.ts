@@ -6,6 +6,7 @@ import {
   type AppState,
 } from '@kick-tracker/core';
 import {
+  configPredatesSetupGuide,
   createDefaultDesktopConfig,
   normalizeDesktopConfig,
   type DesktopConfig,
@@ -114,7 +115,12 @@ export function createFileStore(dataDir: string, stateFileName = 'state.json'): 
 
     try {
       const parsed: unknown = JSON.parse(raw);
-      return normalizeDesktopConfig(parsed);
+      const normalized = normalizeDesktopConfig(parsed);
+      // An existing install has already been set up by hand: don't greet its
+      // owner with the first-run guide just because the app was updated.
+      return configPredatesSetupGuide(parsed)
+        ? { ...normalized, setupGuideCompleted: true }
+        : normalized;
     } catch {
       await backupCorruptFile(configPath);
       return createDefaultDesktopConfig();

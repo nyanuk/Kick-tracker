@@ -32,6 +32,8 @@ import { SettingsTab, type SettingsSectionFilter } from './tabs/SettingsTab.js';
 import { TWITCH_SECTIONS, TwitchTab, type TwitchSection } from './tabs/TwitchTab.js';
 import { BadgeRadarTab } from './tabs/BadgeRadarTab.js';
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette.js';
+import { SetupGuide } from './components/SetupGuide.js';
+import { shouldOpenSetupGuideOnLaunch } from './components/setupGuideSteps.js';
 import { ToastStack, useToasts } from './components/ToastStack.js';
 import { AccountSwitcher } from './components/AccountSwitcher.js';
 import { APP_VERSION } from './appVersion.js';
@@ -182,6 +184,8 @@ export function DashboardApp({
   const menuRef = useRef<HTMLDetailsElement | null>(null);
   const [paletteOpen, setPaletteOpen] = useState<boolean>(false);
   const [showSignInSetup, setShowSignInSetup] = useState<boolean>(false);
+  const [setupGuideOpen, setSetupGuideOpen] = useState<boolean>(false);
+  const setupGuideOfferedRef = useRef<boolean>(false);
   const searchNonceRef = useRef(0);
   const [channelsSearchPreset, setChannelsSearchPreset] = useState<{
     query: string;
@@ -232,6 +236,16 @@ export function DashboardApp({
     };
   }, [initialSnapshot, updateToken]);
 
+
+  // First run: open the setup guide once, as soon as the first snapshot lands.
+  const openSetupGuideOnLaunch = snapshot
+    ? shouldOpenSetupGuideOnLaunch(snapshot.desktopConfig)
+    : false;
+  useEffect(() => {
+    if (setupGuideOfferedRef.current || snapshot === null) return;
+    setupGuideOfferedRef.current = true;
+    if (openSetupGuideOnLaunch) setSetupGuideOpen(true);
+  }, [snapshot, openSetupGuideOnLaunch]);
 
   // Celebrate a completed sign-in (browser or in-app) from whichever tab is open.
   const authPhase = snapshot?.status.browserAuth?.phase;
@@ -504,6 +518,14 @@ export function DashboardApp({
     }
   };
 
+  // Closing the guide, however it is closed, counts as having seen it.
+  const closeSetupGuide = (): void => {
+    setSetupGuideOpen(false);
+    if (!desktopConfig.setupGuideCompleted) {
+      void dispatch({ type: 'UPDATE_DESKTOP_CONFIG', patch: { setupGuideCompleted: true } });
+    }
+  };
+
   const dismissUpdateBanner = (): void => setUpdateBannerDismissed(true);
   const visibleUpdate = updateBannerDismissed ? null : availableUpdate;
 
@@ -760,6 +782,13 @@ export function DashboardApp({
       keywords: 'refresh profile backtrack xp',
       disabled: busyWorkerControl,
       run: () => void runHeaderAction({ type: 'SYNC_ACCOUNT_NOW' }, 'Account & inventory synced'),
+    },
+    {
+      id: 'setup-guide',
+      label: 'Open Setup Guide',
+      group: 'Settings',
+      keywords: 'onboarding first run walkthrough tour welcome getting started help setup',
+      run: () => setSetupGuideOpen(true),
     },
     {
       id: 'settings-kick',
@@ -1784,9 +1813,20 @@ export function DashboardApp({
             onExportJsonDialog={handleExportJsonDialog}
             onImportJsonDialog={handleImportJsonDialog}
             onExportCsvDialog={handleExportCsvDialog}
+            onOpenSetupGuide={() => setSetupGuideOpen(true)}
           />
         )}
       </main>
+
+      {setupGuideOpen && (
+        <SetupGuide
+          snapshot={snapshot}
+          busy={busyWorkerControl}
+          onDispatch={dispatch}
+          onNavigateTab={handleSelectTab}
+          onClose={closeSetupGuide}
+        />
+      )}
 
       <CommandPalette
         open={paletteOpen}
