@@ -4,6 +4,16 @@ All notable changes to Kicker (formerly Kick Tracker) are documented here.
 
 ## [Unreleased]
 
+### Added
+- **Live chat.** The Watch page is now connected to Kick's live chat, so messages arrive as they are sent instead of every few seconds. If the connection drops it falls back to reading history until it is back.
+- **Name colours and badges** as set on Kick: level, subscriber (with the channel's own artwork), moderator, VIP, gifter and event badges. Colours too dark to read are lightened.
+- **7TV:** channel and global emotes, animated and zero-width ones included, plus the name paints and badges chatters have set.
+- Messages removed by a moderator are greyed out, and replies show who they answer.
+
+### Changed
+- **New main screen,** laid out like kick.com: channels on the left, the stream in the middle, chat on the right.
+- The big header is now one slim top menu: Watch, Drops, Levels, Channels, Twitch and Settings, with the other pages sorted under them. Accounts and player status moved into Menu.
+
 ## [0.15.0] - 2027-01-02
 
 ### Changed

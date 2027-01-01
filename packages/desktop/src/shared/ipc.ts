@@ -1,3 +1,4 @@
+import type { ChatUpdate } from './chat.js';
 import type {
   AccountSyncSummary,
   AppState,
@@ -136,14 +137,6 @@ export interface PhoneLinkStatus {
  * The channel the in-app player is on. The player pulls the IVS HLS playlist
  * straight from the CDN, so it never loads kick.com's own page player.
  */
-export interface WatchChatLine {
-  id: string;
-  /** Epoch ms the message was posted. */
-  at: number;
-  sender: string;
-  text: string;
-}
-
 export interface WatchStatus {
   /** Channel being watched, or null when the player is idle. */
   slug: string | null;
@@ -158,8 +151,6 @@ export interface WatchStatus {
   chatroomId?: number | null;
   /** Numeric channel id; the chat history endpoint is keyed by it. */
   channelId?: number | null;
-  /** Newest chat lines of the watched channel, oldest first. */
-  chat?: WatchChatLine[];
   resolvedAt: string | null;
   /** Why the last resolve failed, for the player to show. */
   error?: string | null;
@@ -269,7 +260,6 @@ export type DesktopRendererAction =
   | { type: 'WATCH_CHANNEL'; slug: string | null }
   /** Re-resolve the current channel, for when a stream restarts. */
   | { type: 'WATCH_REFRESH' }
-  | { type: 'WATCH_CHAT_REFRESH' }
   | { type: 'SCAN_FALLBACK_CATEGORY'; category?: string }
   | { type: 'SCAN_DROPS_NOW' }
   | { type: 'SYNC_ACCOUNT_NOW' }
@@ -333,6 +323,8 @@ export const IPC_CHANNELS = {
   CHECK_FOR_UPDATES: 'kick-desktop:check-for-updates',
   INSTALL_UPDATE: 'kick-desktop:install-update',
   OPEN_RELEASES_PAGE: 'kick-desktop:open-releases-page',
+  OPEN_CHAT: 'kick-desktop:open-chat',
+  CHAT_UPDATE: 'kick-desktop:chat-update',
 } as const;
 
 export interface DesktopUpdateCheckResult {
@@ -370,6 +362,9 @@ export interface KickDesktopApi {
   checkForUpdates(): Promise<DesktopUpdateCheckResult>;
   installUpdate(downloadUrl: string): Promise<DesktopDialogResult>;
   openReleasesPage(): Promise<void>;
+  /** Follow a channel's live chat, or stop with null. */
+  openChat(slug: string | null): Promise<void>;
+  subscribeChat(listener: (update: ChatUpdate) => void): () => void;
 }
 
 /**

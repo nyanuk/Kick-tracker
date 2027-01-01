@@ -70,12 +70,6 @@
         border-color: #2E353D;
       }
 
-      .kd-header {
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-      }
-
       .kd-row {
         display: flex;
         align-items: center;
@@ -99,14 +93,6 @@
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
         gap: 12px;
-      }
-
-      .kd-nav {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        border-top: 1px solid #24292E;
-        padding-top: 12px;
       }
 
       .kd-tabs {
@@ -640,14 +626,6 @@
       }
 
       /* UI Overhaul: Compact Topbar, Popover Menu & Collapsible Disclosures */
-      .kd-topbar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        flex-wrap: wrap;
-      }
-
       .kd-menu-popover {
         position: relative;
       }
@@ -1422,35 +1400,221 @@
         flex: 1;
       }
 
-      /* ---- Watch screen: in-app low-latency player ---- */
-      .kd-watch {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) 260px;
-        gap: 12px;
-        align-items: start;
+      /* ---- Top menu ---- */
+      .kd-topnav {
+        position: sticky;
+        top: 0;
+        z-index: 30;
+        background: #0B0E0F;
       }
 
-      @media (max-width: 1080px) {
-        .kd-watch {
-          grid-template-columns: minmax(0, 1fr);
+      .kd-topnav-row {
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        align-items: center;
+        gap: 16px;
+        min-height: 54px;
+      }
+
+      .kd-topnav-brand,
+      .kd-topnav-link,
+      .kd-topnav-account {
+        appearance: none;
+        border: none;
+        background: none;
+        color: inherit;
+        cursor: pointer;
+        font: inherit;
+      }
+
+      .kd-topnav-brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        justify-self: start;
+        padding: 4px 0;
+      }
+
+      .kd-topnav-brand h1 {
+        margin: 0;
+        font-size: 19px;
+        font-weight: 900;
+        letter-spacing: -0.03em;
+        color: #53FC18;
+      }
+
+      .kd-topnav-links {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+      }
+
+      .kd-topnav-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 34px;
+        padding: 0 12px;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 700;
+        color: #D1D5DB;
+        white-space: nowrap;
+        transition: background-color var(--kd-fast) ease, color var(--kd-fast) ease;
+      }
+
+      .kd-topnav-link:hover {
+        background: rgba(255, 255, 255, 0.06);
+      }
+
+      .kd-topnav-link.is-active {
+        color: #53FC18;
+        background: rgba(83, 252, 24, 0.1);
+      }
+
+      .kd-topnav-link .kd-tab-count {
+        background: #1E2328;
+        color: #E5E7EB;
+      }
+
+      .kd-topnav-actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .kd-topnav-account {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 11px;
+        color: #9CA3AF;
+      }
+
+      .kd-topnav-account:hover {
+        color: #F9FAFB;
+      }
+
+      .kd-topnav-actions > :not(.kd-topnav-account) {
+        flex-shrink: 0;
+      }
+
+      .kd-topnav .kd-menu-trigger {
+        min-height: 28px;
+        padding: 0 10px;
+      }
+
+      .kd-topnav .kd-menu-panel {
+        max-height: calc(100vh - 70px);
+        overflow-y: auto;
+        background: #14171A;
+      }
+
+      .kd-menu-status {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .kd-subnav {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        padding: 0 0 10px;
+      }
+
+      @media (max-width: 1180px) {
+        .kd-topnav-account,
+        .kd-topnav .kd-kbd {
+          display: none;
         }
+
+        .kd-menu-panel .kd-kbd {
+          display: inline-flex;
+        }
+      }
+
+      /* ---- Watch screen: channels, player and chat fill the window ---- */
+      .kd-shell-watch {
+        max-width: none;
+        height: 100vh;
+        padding: 0 12px 12px;
+        gap: 8px;
+        overflow: hidden;
+      }
+
+      .kd-shell:not(.kd-shell-watch) {
+        padding-top: 0;
+      }
+
+      .kd-shell-watch > :not(.kd-tab-panel) {
+        flex-shrink: 0;
+      }
+
+      .kd-shell-watch > .kd-tab-panel {
+        flex: 1;
+        min-height: 0;
+      }
+
+      .kd-signin-strip {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        padding: 6px 12px;
+        border-radius: 8px;
+        background: #14171A;
+        font-size: 12px;
+      }
+
+      .kd-watch {
+        display: grid;
+        grid-template-columns: 220px minmax(0, 1fr) 340px;
+        gap: 12px;
+        height: 100%;
+        min-height: 0;
+      }
+
+      .kd-watch-theatre {
+        grid-template-columns: minmax(0, 1fr) 340px;
       }
 
       .kd-watch-main {
         display: flex;
         flex-direction: column;
-        gap: 8px;
+        gap: 10px;
         min-width: 0;
+        min-height: 0;
+        overflow-y: auto;
+      }
+
+      .kd-watch-main > * {
+        flex-shrink: 0;
       }
 
       .kd-watch-stage {
         position: relative;
         aspect-ratio: 16 / 9;
         width: 100%;
+        max-height: calc(100vh - 190px);
         background: #000;
-        border: 1px solid #24292E;
-        border-radius: 10px;
+        border-radius: 12px;
         overflow: hidden;
+      }
+
+      .kd-watch-theatre .kd-watch-stage {
+        flex: 1 1 0;
+        min-height: 240px;
+        max-height: none;
+        aspect-ratio: auto;
+      }
+
+      .kd-watch-theatre .kd-watch-meta {
+        display: none;
       }
 
       .kd-watch-video {
@@ -1479,6 +1643,45 @@
         transform: translate(-50%, -50%);
       }
 
+      .kd-watch-meta {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+      }
+
+      .kd-watch-meta-text {
+        min-width: 0;
+      }
+
+      .kd-watch-meta-side {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-shrink: 0;
+      }
+
+      .kd-watch-name {
+        font-weight: 800;
+        font-size: 16px;
+      }
+
+      .kd-watch-title {
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .kd-watch-sub {
+        font-size: 12px;
+      }
+
+      .kd-watch-viewers {
+        font-size: 12px;
+        font-weight: 700;
+        color: #53FC18;
+        white-space: nowrap;
+      }
+
       .kd-watch-bar {
         display: flex;
         align-items: center;
@@ -1505,224 +1708,277 @@
         min-width: 92px;
       }
 
-      .kd-watch-meta {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-      }
-
-      .kd-watch-name {
-        font-weight: 700;
-        font-size: 15px;
-      }
-
-      .kd-watch-title,
-      .kd-watch-sub {
-        font-size: 12px;
-      }
-
-      .kd-watch-side {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        min-width: 0;
-      }
-
-      .kd-watch-pick {
-        display: flex;
-        gap: 6px;
-      }
-
-      .kd-watch-pick .kd-input {
-        min-width: 0;
-        flex: 1;
-      }
-
-      .kd-watch-side-title {
-        font-weight: 700;
-        font-size: 12px;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
-        color: #9CA3AF;
-      }
-
-      .kd-watch-list {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        max-height: 52vh;
-        overflow-y: auto;
-      }
-
-      .kd-watch-channel {
-        appearance: none;
-        text-align: left;
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        padding: 6px 8px;
-        border-radius: 8px;
-        border: 1px solid #24292E;
-        background: #0B0E0F;
-        color: inherit;
-        cursor: pointer;
-        transition: border-color var(--kd-fast) ease;
-      }
-
-      .kd-watch-channel:hover:not(:disabled) {
-        border-color: rgba(83, 252, 24, 0.4);
-      }
-
-      .kd-watch-channel.is-active {
-        border-color: #53FC18;
-        background: rgba(83, 252, 24, 0.06);
-      }
-
-      .kd-watch-channel-name {
-        font-size: 13px;
-        font-weight: 600;
-      }
-
-      .kd-watch-channel-sub {
-        font-size: 11px;
-      }
-
-
-      /* Theatre mode: the player takes the window, chat stays beside it. */
-      .kd-watch-theatre {
-        grid-template-columns: minmax(0, 1fr) 320px;
-      }
-
-      .kd-watch-theatre .kd-watch-stage {
-        aspect-ratio: auto;
-        height: calc(100vh - 200px);
-        min-height: 320px;
-      }
-
-      .kd-watch-theatre .kd-watch-meta {
-        display: none;
-      }
-
-      .kd-watch-theatre .kd-watch-chat-log {
-        max-height: calc(100vh - 300px);
-      }
-
-      /* Side rail: Chat / Live now / Browse */
-      .kd-watch-panels {
-        display: flex;
-        gap: 4px;
-      }
-
-      .kd-watch-panel-tab {
-        appearance: none;
-        flex: 1;
-        padding: 5px 8px;
-        font-size: 12px;
-        font-weight: 600;
-        border-radius: 8px;
-        border: 1px solid #24292E;
-        background: #0B0E0F;
-        color: #9CA3AF;
-        cursor: pointer;
-        transition: color var(--kd-fast) ease, border-color var(--kd-fast) ease;
-      }
-
-      .kd-watch-panel-tab.is-active {
-        color: #53FC18;
-        border-color: rgba(83, 252, 24, 0.45);
-        background: rgba(83, 252, 24, 0.08);
-      }
-
-      .kd-watch-chat {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        min-height: 0;
-      }
-
-      .kd-watch-chat-log {
-        display: flex;
-        flex-direction: column;
-        gap: 3px;
-        max-height: 52vh;
-        overflow-y: auto;
-        overflow-wrap: anywhere;
-        padding: 6px;
-        border: 1px solid #24292E;
-        border-radius: 8px;
-        background: #0B0E0F;
-        font-size: 12px;
-        line-height: 1.45;
-      }
-
-      .kd-watch-chat-empty {
+      .kd-watch-note {
         font-size: 12px;
         padding: 4px 2px;
       }
 
-      .kd-watch-chat-time {
+      .kd-watch-side {
+        min-width: 0;
+        min-height: 0;
+      }
+
+      /* Channel list */
+      .kd-rail {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .kd-rail-list {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+      }
+
+      .kd-rail-title {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 10px 8px 4px;
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .kd-rail-channel {
+        appearance: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 5px 8px;
+        border: none;
+        border-radius: 8px;
+        background: none;
+        color: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .kd-rail-channel:hover:not(:disabled) {
+        background: rgba(255, 255, 255, 0.06);
+      }
+
+      .kd-rail-channel.is-active {
+        background: #24292E;
+      }
+
+      .kd-rail-channel.is-offline {
+        opacity: 0.55;
+      }
+
+      .kd-rail-avatar {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        font-size: 12px;
+        font-weight: 800;
+        box-shadow: 0 0 0 1.5px #53FC18;
+      }
+
+      .kd-rail-channel.is-offline .kd-rail-avatar {
+        box-shadow: none;
+      }
+
+      .kd-rail-text {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-width: 0;
+      }
+
+      .kd-rail-name,
+      .kd-rail-sub {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .kd-rail-name {
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .kd-rail-sub {
+        font-size: 11px;
+      }
+
+      .kd-rail-viewers {
+        font-size: 11px;
+        font-weight: 700;
+      }
+
+      .kd-rail-viewers::before {
+        content: '';
+        display: inline-block;
+        width: 6px;
+        height: 6px;
+        margin-right: 5px;
+        border-radius: 50%;
+        background: #53FC18;
+        vertical-align: 1px;
+      }
+
+      @media (max-width: 1180px) {
+        .kd-watch {
+          grid-template-columns: 46px minmax(0, 1fr) 300px;
+        }
+
+        .kd-watch-theatre {
+          grid-template-columns: minmax(0, 1fr) 300px;
+        }
+
+        .kd-rail-list {
+          scrollbar-width: none;
+        }
+
+        .kd-rail-list::-webkit-scrollbar {
+          display: none;
+        }
+
+        .kd-rail-channel {
+          justify-content: center;
+          padding: 6px 0;
+        }
+
+        .kd-rail-pick,
+        .kd-rail-title,
+        .kd-rail-text,
+        .kd-rail-viewers,
+        .kd-rail .kd-watch-note {
+          display: none;
+        }
+      }
+
+      /* Chat */
+      .kd-chat {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        min-height: 0;
+        border-radius: 12px;
+        background: #14171A;
+        overflow: hidden;
+      }
+
+      .kd-chat-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 12px;
+        font-size: 13px;
+        border-bottom: 1px solid #24292E;
+      }
+
+      .kd-chat-status {
+        font-size: 11px;
+      }
+
+      .kd-chat-body {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+      }
+
+      .kd-chat-log {
+        height: 100%;
+        overflow-y: auto;
+        overflow-wrap: anywhere;
+        padding: 8px 10px;
+        font-size: 13px;
+        line-height: 1.5;
+      }
+
+      .kd-chat-line {
+        padding: 2px 0;
+      }
+
+      .kd-chat-line.is-removed {
+        opacity: 0.4;
+      }
+
+      .kd-chat-removed-tag,
+      .kd-chat-reply {
+        font-size: 11px;
+      }
+
+      .kd-chat-time {
         font-size: 10px;
         margin-right: 5px;
         font-variant-numeric: tabular-nums;
       }
 
-      .kd-watch-chat-user {
-        font-weight: 700;
-        color: #53FC18;
-        margin-right: 5px;
-      }
-
-      .kd-watch-emote {
-        height: 22px;
+      .kd-chat-badge {
+        width: 18px;
+        height: 18px;
+        margin-right: 3px;
+        object-fit: contain;
         vertical-align: middle;
-        margin: 0 1px;
       }
 
-      .kd-watch-chat-send {
-        display: flex;
-        gap: 6px;
-      }
-
-      .kd-watch-chat-send .kd-input {
-        min-width: 0;
-        flex: 1;
-      }
-
-      /* Browse: live channels folded under their category. */
-      .kd-watch-cat-head {
-        width: 100%;
-        display: flex;
+      .kd-chat-badge-role {
+        display: inline-flex;
         align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        padding: 6px 8px;
-        border-radius: 8px;
-        border: 1px solid #24292E;
-        background: #14171A;
-        color: inherit;
+        justify-content: center;
+        width: 16px;
+        height: 16px;
+        border-radius: 4px;
+        color: #0B0E0F;
+        font-size: 9px;
+        font-weight: 900;
+        line-height: 1;
+      }
+
+      .kd-chat-name {
+        font-weight: 700;
+      }
+
+      .kd-chat-mention {
+        padding: 0 3px;
+        border-radius: 4px;
+        background: rgba(255, 255, 255, 0.08);
+      }
+
+      .kd-chat-emote {
+        display: inline-grid;
+        justify-items: center;
+        align-items: center;
+        margin: -3px 1px;
+        vertical-align: middle;
+      }
+
+      .kd-chat-emote img {
+        grid-area: 1 / 1;
+        height: 28px;
+        max-width: 100%;
+        object-fit: contain;
+      }
+
+      .kd-chat-resume {
+        position: absolute;
+        left: 50%;
+        bottom: 8px;
+        transform: translateX(-50%);
+      }
+
+      .kd-chat-error {
+        margin: 0 10px 8px;
         font-size: 12px;
       }
 
-
-      .kd-watch-cat-name {
-        font-weight: 600;
-      }
-
-      .kd-watch-cat-count {
-        font-size: 11px;
-        white-space: nowrap;
-      }
-
-      .kd-watch-cat-body {
+      .kd-chat-send {
         display: flex;
-        flex-direction: column;
-        gap: 4px;
-        padding: 4px 0 6px 10px;
+        gap: 6px;
+        padding: 10px;
+        border-top: 1px solid #24292E;
       }
 
-      .kd-watch-stop {
-        align-self: flex-start;
-      }
       /* Row of extra browsers to sign a further Kick account in with. */
       .kd-signin-alt {
         display: flex;
@@ -2752,52 +3008,6 @@
       }
 
       /* ===================== Layout v2: workspaces, subfolders & calm cards ===================== */
-      .kd-header {
-        gap: 14px;
-      }
-
-      .kd-topbar {
-        flex-wrap: nowrap;
-        gap: 16px;
-      }
-
-      .kd-brand {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        min-width: 0;
-        flex: 1 1 auto;
-      }
-
-      .kd-brand-text {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        min-width: 0;
-      }
-
-      .kd-brand-title {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        min-width: 0;
-      }
-
-      .kd-brand-title h1 {
-        margin: 0;
-        font-size: 17px;
-        font-weight: 800;
-        letter-spacing: -0.01em;
-        white-space: nowrap;
-      }
-
-      .kd-brand-sub {
-        font-size: 12px;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-
       .kd-brand-dot {
         width: 10px;
         height: 10px;
@@ -2807,33 +3017,7 @@
         flex-shrink: 0;
       }
 
-      .kd-topbar-actions {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        flex-shrink: 0;
-      }
-
-      .kd-header-pills {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        min-width: 0;
-        overflow: hidden;
-      }
-
-      @media (max-width: 820px) {
-        .kd-topbar {
-          flex-wrap: wrap;
-        }
-      }
-
       /* Workspace tabs (top level): Kick · Twitch · Badge Radar · Settings */
-      .kd-nav {
-        gap: 12px;
-        padding-top: 14px;
-      }
-
       .kd-tabs {
         gap: 6px;
       }
@@ -2866,17 +3050,6 @@
       }
 
       /* Workspace subfolder bar (inside Kick and Twitch) */
-      .kd-folder-bar {
-        display: flex;
-        align-items: center;
-        gap: 4px;
-        flex-wrap: wrap;
-        padding: 4px;
-        border-radius: 10px;
-        background: #0B0E0F;
-        border: 1px solid #1E2328;
-      }
-
       .kd-folder-tab {
         appearance: none;
         display: inline-flex;
@@ -2907,24 +3080,6 @@
         color: #53FC18;
         background: rgba(83, 252, 24, 0.12);
         border-color: rgba(83, 252, 24, 0.4);
-      }
-
-      .kd-folder-bar-twitch .kd-folder-tab.is-active {
-        color: #C084FC;
-        background: rgba(145, 70, 255, 0.14);
-        border-color: rgba(145, 70, 255, 0.5);
-      }
-
-      .kd-folder-bar-twitch .kd-folder-tab:focus-visible {
-        outline-color: rgba(169, 112, 255, 0.85);
-      }
-
-      .kd-folder-spacer {
-        flex: 1 1 auto;
-      }
-
-      .kd-folder-tab-settings {
-        margin-left: auto;
       }
 
       /* Card header: title left, actions right */

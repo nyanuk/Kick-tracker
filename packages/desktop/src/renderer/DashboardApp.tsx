@@ -36,6 +36,14 @@ import { SetupGuide } from './components/SetupGuide.js';
 import { shouldOpenSetupGuideOnLaunch } from './components/setupGuideSteps.js';
 import { ToastStack, useToasts } from './components/ToastStack.js';
 import { AccountSwitcher } from './components/AccountSwitcher.js';
+import {
+  NAV_GROUPS,
+  isNavPageActive,
+  navGroupOf,
+  type DashboardTabId,
+  type NavGroupId,
+  type NavPage,
+} from './navigation.js';
 import { APP_VERSION } from './appVersion.js';
 import {
   BrowserSignInProgress,
@@ -50,28 +58,7 @@ import {
   NAMED_BROWSER_SHORT_NAMES,
 } from '../shared/namedBrowsers.js';
 
-export type DashboardTabId =
-  | 'watch'
-  | 'overview'
-  | 'drops'
-  | 'twitch'
-  | 'rewards'
-  | 'collectibles'
-  | 'channels'
-  | 'auto-chat'
-  | 'settings'
-  | 'badges'
-  | 'kick-settings';
-
-/** Top-level workspaces shown in the main navigation bar. */
-type DashboardWorkspace = 'kick' | 'twitch' | 'badges' | 'settings';
-
-function workspaceOf(tab: DashboardTabId): DashboardWorkspace {
-  if (tab === 'twitch') return 'twitch';
-  if (tab === 'badges') return 'badges';
-  if (tab === 'settings') return 'settings';
-  return 'kick';
-}
+export type { DashboardTabId } from './navigation.js';
 
 export interface DashboardAppProps {
   initialSnapshot?: DesktopStateSnapshot;
@@ -89,18 +76,6 @@ const TABS: Array<{ id: DashboardTabId; label: string }> = [
   { id: 'channels', label: 'Channels' },
   { id: 'settings', label: 'Settings' },
   { id: 'badges', label: 'Badge Radar' },
-];
-
-/** Subfolders of the Kick workspace (rendered in the green `.kd-folder-bar`). */
-const KICK_TABS: Array<{ id: DashboardTabId; label: string; shortcut: string | null }> = [
-  { id: 'watch', label: 'Watch', shortcut: 'Alt+1' },
-  { id: 'overview', label: 'Overview', shortcut: 'Alt+2' },
-  { id: 'drops', label: 'Drops', shortcut: 'Alt+3' },
-  { id: 'rewards', label: 'Rewards', shortcut: 'Alt+5' },
-  { id: 'collectibles', label: 'Collectibles', shortcut: 'Alt+6' },
-  { id: 'channels', label: 'Channels', shortcut: 'Alt+7' },
-  { id: 'auto-chat', label: 'Auto-Chat', shortcut: null },
-  { id: 'kick-settings', label: 'Kick Settings', shortcut: null },
 ];
 
 function resolveInitialTab(initialTab?: DashboardTabId): DashboardTabId {
@@ -174,10 +149,8 @@ export function DashboardApp({
   const [snapshot, setSnapshot] = useState<DesktopStateSnapshot | null>(initialSnapshot ?? null);
   const [activeTab, setActiveTab] = useState<DashboardTabId>(() => resolveInitialTab(initialTab));
   const [twitchSection, setTwitchSection] = useState<TwitchSection>('overview');
-  // Remember the last Kick subfolder so the Kick workspace tab reopens where you left off.
-  const lastKickTabRef = useRef<DashboardTabId>(
-    workspaceOf(resolveInitialTab(initialTab)) === 'kick' ? resolveInitialTab(initialTab) : 'overview',
-  );
+  // Remember the last page of each menu entry, so it reopens where you left off.
+  const lastPageRef = useRef<Partial<Record<NavGroupId, NavPage>>>({});
   const [nowMs, setNowMs] = useState<number>(() => nowMsOverride ?? Date.now());
   const [headerError, setHeaderError] = useState<string | null>(null);
   const [busyWorkerControl, setBusyWorkerControl] = useState<boolean>(false);
@@ -365,7 +338,6 @@ export function DashboardApp({
   }, [nowMsOverride]);
 
   const handleSelectTab = (tab: DashboardTabId): void => {
-    if (workspaceOf(tab) === 'kick') lastKickTabRef.current = tab;
     setActiveTab(tab);
     if (initialTab === undefined && typeof window !== 'undefined') {
       try {
@@ -381,6 +353,15 @@ export function DashboardApp({
   const openTwitchSection = (section: TwitchSection): void => {
     setTwitchSection(section);
     handleSelectTab('twitch');
+  };
+
+  const navGroup = navGroupOf(activeTab, twitchSection);
+  const activePage = navGroup.pages.find((page) => isNavPageActive(page, activeTab, twitchSection));
+  if (activePage) lastPageRef.current[navGroup.id] = activePage;
+
+  const openNavPage = (page: NavPage): void => {
+    if (page.twitchSection) openTwitchSection(page.twitchSection);
+    else handleSelectTab(page.tab);
   };
 
   // Memoized so UI-only state changes (toasts, menus, palette) don't recompute metrics.
@@ -535,7 +516,11 @@ export function DashboardApp({
   const freeBadgeCount = (status.badgeRadar?.badges ?? []).filter(
     (b) => b.isActive && b.costKind === 'free',
   ).length;
-  const workspace = workspaceOf(activeTab);
+  const pageCount = (page: NavPage): number => {
+    if (page.tab === 'drops') return dropsBadgeCount;
+    if (page.tab === 'badges') return freeBadgeCount;
+    return page.twitchSection === 'drops' ? twitchActiveCampaigns : 0;
+  };
 
   const closeMenu = (): void => {
     if (menuRef.current) {
@@ -969,26 +954,94 @@ export function DashboardApp({
   };
 
   return (
-    <div className="kd-shell" style={{ background: KICK_THEME.bg, color: KICK_THEME.colors.text }}>
-      <header
-        className="kd-card kd-header"
-        style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
-      >
-        <div className="kd-topbar">
-          <div className="kd-brand">
+    <div
+      className={activeTab === 'watch' ? 'kd-shell kd-shell-watch' : 'kd-shell'}
+      style={{ background: KICK_THEME.bg, color: KICK_THEME.colors.text }}
+    >
+      <header className="kd-topnav">
+        <div className="kd-topnav-row">
+          <button
+            type="button"
+            className="kd-topnav-brand"
+            title={statusPill.label}
+            onClick={() => handleSelectTab('watch')}
+          >
             <span
               className={
                 appState.keeperRuntime.playbackState === 'playing' && appState.keeperConfig.enabled
                   ? 'kd-live-dot kd-brand-dot'
                   : 'kd-live-dot kd-live-dot-idle kd-brand-dot'
               }
-              title={statusPill.label}
-              style={{ background: KICK_THEME.accent }}
             />
-            <div className="kd-brand-text">
-              <div className="kd-brand-title">
-                <h1>Kicker</h1>
-                <div className="kd-header-pills">
+            <h1>Kicker</h1>
+          </button>
+
+          <nav className="kd-topnav-links" aria-label="Main menu">
+            {NAV_GROUPS.map((group) => {
+              const active = group.id === navGroup.id;
+              const count = group.pages.reduce((sum, page) => sum + pageCount(page), 0);
+              return (
+                <button
+                  key={group.id}
+                  type="button"
+                  aria-current={active ? 'page' : undefined}
+                  className={active ? 'kd-topnav-link is-active' : 'kd-topnav-link'}
+                  title={`${group.label} (${group.shortcut})`}
+                  onClick={() => {
+                    if (!active) openNavPage(lastPageRef.current[group.id] ?? group.pages[0]);
+                  }}
+                >
+                  {group.label}
+                  {count > 0 && <span className="kd-tab-count">{count}</span>}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="kd-topnav-actions">
+            <button
+              type="button"
+              className="kd-topnav-account kd-mono"
+              title="Open Levels"
+              onClick={() => handleSelectTab('overview')}
+            >
+              {appState.profileProgress?.username || 'Profile not synced'} • {metrics.levelSummaryText}
+            </button>
+            <button
+              type="button"
+              className={
+                appState.keeperConfig.enabled
+                  ? 'kd-btn kd-btn-sm kd-btn-danger'
+                  : 'kd-btn kd-btn-sm kd-btn-primary'
+              }
+              title={
+                appState.keeperConfig.enabled ? 'Stop Background Player' : 'Start Background Player'
+              }
+              disabled={busyWorkerControl}
+              onClick={() =>
+                void runHeaderAction({
+                  type: appState.keeperConfig.enabled ? 'KEEPER_STOP' : 'KEEPER_START',
+                })
+              }
+            >
+              {appState.keeperConfig.enabled ? 'Stop farming' : 'Start farming'}
+            </button>
+            <button
+              type="button"
+              className="kd-btn kd-btn-sm kd-palette-trigger"
+              title="Command palette (Ctrl+K)"
+              aria-label="Search"
+              onClick={() => setPaletteOpen(true)}
+            >
+              <span aria-hidden="true">⌕</span> <kbd className="kd-kbd">Ctrl K</kbd>
+            </button>
+
+            <details ref={menuRef} className="kd-menu-popover">
+              <summary className="kd-menu-trigger" aria-label="Controls Menu">
+                Menu ▾
+              </summary>
+              <div className="kd-menu-panel">
+                <div className="kd-menu-status">
                   <span className="kd-badge kd-mono" style={pillStyle}>
                     {statusPill.label}
                   </span>
@@ -1012,70 +1065,31 @@ export function DashboardApp({
                     );
                   })()}
                 </div>
-              </div>
-              <div className="kd-muted kd-mono kd-brand-sub">
-                {appState.profileProgress?.username || 'Profile not synced'} • {metrics.levelSummaryText}
-              </div>
-              <AccountSwitcher
-                accounts={accounts}
-                activeAccountId={activeAccountId}
-                onSwitch={(accountId) => {
-                  void dispatch({ type: 'SET_ACTIVE_KICK_ACCOUNT', accountId });
-                }}
-                onEnable={(accountId) => {
-                  void dispatch({
-                    type: 'SET_KICK_ACCOUNT_ENABLED',
-                    accountId,
-                    enabled: true,
-                  }).then((res) => {
-                    if (res.ok) {
-                      pushToast(
-                        'success',
-                        'Second account added. Sign in to it from Kick Settings.',
-                      );
-                      void dispatch({ type: 'SET_ACTIVE_KICK_ACCOUNT', accountId });
-                    }
-                  });
-                }}
-                onRename={(accountId: KickAccountId, label: string) => {
-                  void dispatch({ type: 'RENAME_KICK_ACCOUNT', accountId, label });
-                }}
-              />
-            </div>
-          </div>
-
-          <div className="kd-topbar-actions">
-            <button
-              type="button"
-              className={
-                appState.keeperConfig.enabled ? 'kd-btn kd-btn-danger' : 'kd-btn kd-btn-primary'
-              }
-              disabled={busyWorkerControl}
-              onClick={() =>
-                void runHeaderAction({
-                  type: appState.keeperConfig.enabled ? 'KEEPER_STOP' : 'KEEPER_START',
-                })
-              }
-            >
-              {appState.keeperConfig.enabled
-                ? 'Stop Background Player'
-                : 'Start Background Player'}
-            </button>
-
-            <button
-              type="button"
-              className="kd-btn kd-palette-trigger"
-              title="Command palette (Ctrl+K)"
-              onClick={() => setPaletteOpen(true)}
-            >
-              <span aria-hidden="true">⌕</span> Search <kbd className="kd-kbd">Ctrl K</kbd>
-            </button>
-
-            <details ref={menuRef} className="kd-menu-popover">
-              <summary className="kd-menu-trigger" aria-label="Controls Menu">
-                Menu ▾
-              </summary>
-              <div className="kd-menu-panel">
+                <AccountSwitcher
+                  accounts={accounts}
+                  activeAccountId={activeAccountId}
+                  onSwitch={(accountId) => {
+                    void dispatch({ type: 'SET_ACTIVE_KICK_ACCOUNT', accountId });
+                  }}
+                  onEnable={(accountId) => {
+                    void dispatch({
+                      type: 'SET_KICK_ACCOUNT_ENABLED',
+                      accountId,
+                      enabled: true,
+                    }).then((res) => {
+                      if (res.ok) {
+                        pushToast(
+                          'success',
+                          'Second account added. Sign in to it from Kick Settings.',
+                        );
+                        void dispatch({ type: 'SET_ACTIVE_KICK_ACCOUNT', accountId });
+                      }
+                    });
+                  }}
+                  onRename={(accountId: KickAccountId, label: string) => {
+                    void dispatch({ type: 'RENAME_KICK_ACCOUNT', accountId, label });
+                  }}
+                />
                 <div className="kd-muted kd-label">Worker Telemetry</div>
                 <div className="kd-row" style={{ flexWrap: 'wrap', gap: '6px', justifyContent: 'flex-start' }}>
                   <span className="kd-badge kd-mono">{formatWorkerModeLabel(desktopConfig.workerMode)}</span>
@@ -1200,115 +1214,29 @@ export function DashboardApp({
           </div>
         </div>
 
-        <nav className="kd-nav" aria-label="Workspaces">
-          <div className="kd-tabs" role="tablist" aria-label="Workspaces">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={workspace === 'kick'}
-              className={workspace === 'kick' ? 'kd-tab kd-tab-active' : 'kd-tab'}
-              title="Kick (Alt+1)"
-              onClick={() => {
-                if (workspace !== 'kick') handleSelectTab(lastKickTabRef.current);
-              }}
-            >
-              Kick
-              {dropsBadgeCount > 0 && <span className="kd-tab-count">{dropsBadgeCount}</span>}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={workspace === 'twitch'}
-              className={workspace === 'twitch' ? 'kd-tab kd-tab-twitch kd-tab-active' : 'kd-tab kd-tab-twitch'}
-              title="Twitch (Alt+3)"
-              onClick={() => handleSelectTab('twitch')}
-            >
-              Twitch
-              {twitchActiveCampaigns > 0 && <span className="kd-tab-count">{twitchActiveCampaigns}</span>}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={workspace === 'badges'}
-              className={workspace === 'badges' ? 'kd-tab kd-tab-active' : 'kd-tab'}
-              title="Badge Radar (Alt+8)"
-              onClick={() => handleSelectTab('badges')}
-            >
-              Badge Radar
-              {freeBadgeCount > 0 && <span className="kd-tab-count">{freeBadgeCount}</span>}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={workspace === 'settings'}
-              className={workspace === 'settings' ? 'kd-tab kd-tab-active' : 'kd-tab'}
-              title="Settings (Alt+7)"
-              onClick={() => handleSelectTab('settings')}
-            >
-              Settings
-            </button>
-          </div>
-
-          {workspace === 'kick' && (
-            <div className="kd-folder-bar" role="tablist" aria-label="Kick folders">
-              {KICK_TABS.map((tab) => {
-                const active = activeTab === tab.id;
-                const label =
-                  tab.id === 'drops' && dropsBadgeCount > 0
-                    ? `${tab.label} (${dropsBadgeCount})`
-                    : tab.id === 'auto-chat' && appState.autoChat?.config.enabled
-                      ? `${tab.label} · ON`
-                      : tab.label;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    className={[
-                      'kd-folder-tab',
-                      active ? 'is-active' : '',
-                      tab.id === 'kick-settings' ? 'kd-folder-tab-settings' : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                    title={tab.shortcut ? `${tab.label} (${tab.shortcut})` : tab.label}
-                    onClick={() => handleSelectTab(tab.id)}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {workspace === 'twitch' && (
-            <div className="kd-folder-bar kd-folder-bar-twitch" role="tablist" aria-label="Twitch folders">
-              {TWITCH_SECTIONS.map((section) => {
-                const active = twitchSection === section.id;
-                return (
-                  <button
-                    key={section.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    className={[
-                      'kd-folder-tab',
-                      active ? 'is-active' : '',
-                      section.id === 'settings' ? 'kd-folder-tab-settings' : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                    title={`Twitch ${section.label === 'Twitch Settings' ? 'Settings' : section.label}`}
-                    onClick={() => openTwitchSection(section.id)}
-                  >
-                    {section.label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </nav>
+        {navGroup.pages.length > 1 && (
+          <nav className="kd-subnav" aria-label={`${navGroup.label} pages`}>
+            {navGroup.pages.map((page) => {
+              const active = isNavPageActive(page, activeTab, twitchSection);
+              const count = pageCount(page);
+              return (
+                <button
+                  key={page.label}
+                  type="button"
+                  aria-current={active ? 'page' : undefined}
+                  className={active ? 'kd-folder-tab is-active' : 'kd-folder-tab'}
+                  onClick={() => openNavPage(page)}
+                >
+                  {page.tab === 'auto-chat' && appState.autoChat?.config.enabled
+                    ? `${page.label} · ON`
+                    : count > 0
+                      ? `${page.label} (${count})`
+                      : page.label}
+                </button>
+              );
+            })}
+          </nav>
+        )}
       </header>
 
       {visibleUpdate && (
@@ -1446,7 +1374,20 @@ export function DashboardApp({
 
       {!status.hasSavedSessionCookie &&
         !appState.profileProgress &&
-        appState.keeperRuntime.playbackState !== 'auth_blocked' && (
+        appState.keeperRuntime.playbackState !== 'auth_blocked' &&
+        // Watching needs no account, so the full card stays off the watch screen.
+        (activeTab === 'watch' ? (
+          <div className="kd-signin-strip">
+            <span>Sign in to Kick to chat and earn watch time.</span>
+            <button
+              type="button"
+              className="kd-btn kd-btn-primary kd-btn-sm"
+              onClick={() => handleSelectTab('kick-settings')}
+            >
+              Sign in
+            </button>
+          </div>
+        ) : (
           <section className="kd-card kd-signin-card">
             <div style={{ marginBottom: '12px' }}>
               <div style={{ fontSize: '15px', fontWeight: 700, color: KICK_THEME.accent }}>
@@ -1643,7 +1584,7 @@ export function DashboardApp({
               </>
             )}
           </section>
-        )}
+        ))}
 
       {headerError && <div className="kd-alert">{headerError}</div>}
 
@@ -1657,7 +1598,6 @@ export function DashboardApp({
             onSendChat={(channelSlug, text) =>
               dispatch({ type: 'AUTO_CHAT_REPLY', channelSlug, text })
             }
-            onPollChat={() => dispatch({ type: 'WATCH_CHAT_REFRESH' })}
           />
         )}
 

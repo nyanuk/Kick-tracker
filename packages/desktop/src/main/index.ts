@@ -6,6 +6,7 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  net,
   Notification,
   powerMonitor,
   protocol,
@@ -72,6 +73,7 @@ import {
   type PhonePing,
   type PhoneToPcMessage,
 } from './phoneLink.js';
+import { createLiveChat } from './liveChat.js';
 import { detectDefaultBrowser, type DefaultBrowserInfo } from './defaultBrowser.js';
 import {
   isNamedBrowserTarget,
@@ -1227,6 +1229,17 @@ if (!gotSingleInstanceLock) {
       tray.destroy();
     });
 
+    // Chat is pushed on its own channel: it is far too chatty for snapshots.
+    const liveChat = createLiveChat({
+      fetchFn: net.fetch as typeof fetch,
+      log: appendWorkerLog,
+      emit: (update) => {
+        if (!dashboardWindow || dashboardWindow.isDestroyed()) liveChat.close();
+        else dashboardWindow.webContents.send(IPC_CHANNELS.CHAT_UPDATE, update);
+      },
+    });
+    app.on('before-quit', () => liveChat.close());
+
     // Dashboard IPC handlers (strictly verified against dashboard webContents id)
     const assertFromDashboard = (event: IpcMainInvokeEvent): void => {
       if (
@@ -1397,6 +1410,11 @@ if (!gotSingleInstanceLock) {
         }
       },
     );
+
+    ipcMain.handle(IPC_CHANNELS.OPEN_CHAT, (event, slug: unknown): void => {
+      assertFromDashboard(event);
+      liveChat.open(typeof slug === 'string' ? slug : null);
+    });
 
     ipcMain.handle(IPC_CHANNELS.OPEN_RELEASES_PAGE, async (event): Promise<void> => {
       assertFromDashboard(event);

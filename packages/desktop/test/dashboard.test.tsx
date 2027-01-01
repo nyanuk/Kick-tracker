@@ -348,7 +348,6 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(htmlPlaying).toContain('Channels');
     expect(htmlPlaying).toContain('Settings');
     expect(htmlPlaying).toContain(KICK_THEME.bg);
-    expect(htmlPlaying).toContain(KICK_THEME.card);
     expect(htmlPlaying).toContain(KICK_THEME.accent);
     expect(htmlPlaying).toContain('Playing #1 xqc');
     expect(htmlPlaying).toContain('Hidden (Lowest CPU)');

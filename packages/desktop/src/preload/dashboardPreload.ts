@@ -9,6 +9,7 @@ import {
   type DesktopUpdateCheckResult,
   type KickDesktopApi,
 } from '../shared/ipc.js';
+import type { ChatUpdate } from '../shared/chat.js';
 
 const kickDesktopApi: KickDesktopApi = {
   getSnapshot(): Promise<DesktopStateSnapshot> {
@@ -67,6 +68,20 @@ const kickDesktopApi: KickDesktopApi = {
 
   openReleasesPage(): Promise<void> {
     return ipcRenderer.invoke(IPC_CHANNELS.OPEN_RELEASES_PAGE) as Promise<void>;
+  },
+
+  openChat(slug: string | null): Promise<void> {
+    return ipcRenderer.invoke(IPC_CHANNELS.OPEN_CHAT, slug) as Promise<void>;
+  },
+
+  subscribeChat(listener: (update: ChatUpdate) => void): () => void {
+    const handler = (_event: IpcRendererEvent, update: ChatUpdate): void => {
+      listener(update);
+    };
+    ipcRenderer.on(IPC_CHANNELS.CHAT_UPDATE, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.CHAT_UPDATE, handler);
+    };
   },
 };
 

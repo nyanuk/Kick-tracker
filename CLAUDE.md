@@ -14,6 +14,10 @@ Chrome MV3 companion extension. npm workspaces monorepo.
   - `src/renderer` — `DashboardApp.tsx`, `tabs/` (Overview, Drops, Rewards,
     Channels, Settings), `components/` (CommandPalette, ToastStack,
     CollapsibleSection, BrowserSignIn).
+  - Chat: `src/main/liveChat.ts` (Kick Centrifugo socket, history fallback),
+    `src/main/sevenTv.ts`, `src/shared/chat.ts` (state, parsing), `src/renderer/chat/`.
+    Chat is pushed on its own IPC channel, not in snapshots.
+  - `src/renderer/navigation.ts` — top menu groups and the pages under them.
   - `src/shared/ipc.ts` — IPC channels, snapshot and action types.
   - `index.html` — all app CSS (`kd-*` classes) lives here.
 - `packages/extension` — Chrome MV3 extension (needed for Google/Apple sign-in and
