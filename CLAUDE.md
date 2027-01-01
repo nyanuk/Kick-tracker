@@ -31,8 +31,8 @@ Chrome MV3 companion extension. npm workspaces monorepo.
 - Repo: `D:\Kick extension`. Installed app: under `E:\kicktracker`
   (per-user NSIS install; installer upgrades in place).
 - User data: `%APPDATA%\KickTracker` (`state.json`, `desktopConfig.json`).
-- Windows, Czech locale. User's browser: Opera GX (extension loaded unpacked —
-  restart Opera or click Reload in `opera://extensions` after extension changes).
+- Windows, Czech locale. User's browser: Brave, no longer Opera GX (extension
+  loaded unpacked — click Reload in `brave://extensions` after extension changes).
 
 ## Conventions and gotchas
 - The app was called Kick Tracker up to v0.14.0. These keep the old name on
