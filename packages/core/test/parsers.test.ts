@@ -284,6 +284,46 @@ describe('parseKickApiPayload', () => {
     });
   });
 
+  it('keeps the IVS playback url so the in-app player can pull the stream itself', () => {
+    const fromChannel = parseKickApiPayload(
+      '/api/v2/channels/razzgo',
+      {
+        slug: 'razzgo',
+        playback_url: 'https://video.live-video.net/v1/playlist/razzgo.m3u8',
+        user: { username: 'RazzGo' },
+        livestream: { is_live: true, viewer_count: 1200 },
+      },
+      capturedAtIso,
+    );
+    expect(fromChannel.channels?.[0]?.playbackUrl).toBe(
+      'https://video.live-video.net/v1/playlist/razzgo.m3u8',
+    );
+
+    // Some endpoints nest it under the livestream instead of the channel.
+    const fromLivestream = parseKickApiPayload(
+      '/api/v2/channels/razzgo',
+      {
+        slug: 'razzgo',
+        livestream: {
+          is_live: true,
+          playback_url: 'https://video.live-video.net/v1/playlist/nested.m3u8',
+        },
+      },
+      capturedAtIso,
+    );
+    expect(fromLivestream.channels?.[0]?.playbackUrl).toBe(
+      'https://video.live-video.net/v1/playlist/nested.m3u8',
+    );
+
+    // An offline channel has no playlist, and the field stays absent.
+    const offline = parseKickApiPayload(
+      '/api/v2/channels/razzgo',
+      { slug: 'razzgo', livestream: null },
+      capturedAtIso,
+    );
+    expect(offline.channels?.[0]?.playbackUrl).toBeUndefined();
+  });
+
   it('parses single channel livestream status and arrays of followed/live channels', () => {
     const single = parseKickApiPayload(
       '/api/v2/channels/xqc',

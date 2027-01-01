@@ -26,6 +26,7 @@ import { AutoChatTab } from './tabs/AutoChatTab.js';
 import { CollectiblesInventoryView } from './components/CollectiblesInventoryView.js';
 import { DropsTab } from './tabs/DropsTab.js';
 import { OverviewTab } from './tabs/OverviewTab.js';
+import { WatchTab } from './tabs/WatchTab.js';
 import { RewardsTab, type ManualRewardPayload } from './tabs/RewardsTab.js';
 import { SettingsTab, type SettingsSectionFilter } from './tabs/SettingsTab.js';
 import { TWITCH_SECTIONS, TwitchTab, type TwitchSection } from './tabs/TwitchTab.js';
@@ -49,6 +50,7 @@ import {
 } from '../shared/namedBrowsers.js';
 
 export type DashboardTabId =
+  | 'watch'
   | 'overview'
   | 'drops'
   | 'twitch'
@@ -77,6 +79,7 @@ export interface DashboardAppProps {
 }
 
 const TABS: Array<{ id: DashboardTabId; label: string }> = [
+  { id: 'watch', label: 'Watch' },
   { id: 'overview', label: 'Overview' },
   { id: 'drops', label: 'Drops' },
   { id: 'twitch', label: 'Twitch' },
@@ -89,11 +92,12 @@ const TABS: Array<{ id: DashboardTabId; label: string }> = [
 
 /** Subfolders of the Kick workspace (rendered in the green `.kd-folder-bar`). */
 const KICK_TABS: Array<{ id: DashboardTabId; label: string; shortcut: string | null }> = [
-  { id: 'overview', label: 'Overview', shortcut: 'Alt+1' },
-  { id: 'drops', label: 'Drops', shortcut: 'Alt+2' },
-  { id: 'rewards', label: 'Rewards', shortcut: 'Alt+4' },
-  { id: 'collectibles', label: 'Collectibles', shortcut: 'Alt+5' },
-  { id: 'channels', label: 'Channels', shortcut: 'Alt+6' },
+  { id: 'watch', label: 'Watch', shortcut: 'Alt+1' },
+  { id: 'overview', label: 'Overview', shortcut: 'Alt+2' },
+  { id: 'drops', label: 'Drops', shortcut: 'Alt+3' },
+  { id: 'rewards', label: 'Rewards', shortcut: 'Alt+5' },
+  { id: 'collectibles', label: 'Collectibles', shortcut: 'Alt+6' },
+  { id: 'channels', label: 'Channels', shortcut: 'Alt+7' },
   { id: 'auto-chat', label: 'Auto-Chat', shortcut: null },
   { id: 'kick-settings', label: 'Kick Settings', shortcut: null },
 ];
@@ -103,6 +107,7 @@ function resolveInitialTab(initialTab?: DashboardTabId): DashboardTabId {
   if (typeof window !== 'undefined') {
     const hash = window.location.hash.replace(/^#/, '').toLowerCase();
     if (
+      hash === 'watch' ||
       hash === 'overview' ||
       hash === 'drops' ||
       hash === 'twitch' ||
@@ -117,7 +122,7 @@ function resolveInitialTab(initialTab?: DashboardTabId): DashboardTabId {
       return hash;
     }
   }
-  return 'overview';
+  return 'watch';
 }
 
 function getToneStyle(tone: StatusTone): {
@@ -598,6 +603,8 @@ export function DashboardApp({
 
   const tabKeywords = (id: DashboardTabId): string => {
     switch (id) {
+      case 'watch':
+        return 'tab open page watch player stream live low latency video chat';
       case 'overview':
         return 'tab open page home xp eta level streak progress';
       case 'drops':
@@ -1673,6 +1680,15 @@ export function DashboardApp({
       {headerError && <div className="kd-alert">{headerError}</div>}
 
       <main key={activeTab === 'twitch' ? `twitch-${twitchSection}` : activeTab} className="kd-tab-panel">
+        {activeTab === 'watch' && (
+          <WatchTab
+            snapshot={snapshot}
+            busy={busyWorkerControl}
+            onWatch={(slug) => dispatch({ type: 'WATCH_CHANNEL', slug })}
+            onRefresh={() => dispatch({ type: 'WATCH_REFRESH' })}
+          />
+        )}
+
         {activeTab === 'overview' && (
           <OverviewTab
             state={appState}

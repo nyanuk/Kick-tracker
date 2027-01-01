@@ -132,6 +132,27 @@ export interface PhoneLinkStatus {
   lastPhoneSeenAt: string | null;
 }
 
+/**
+ * The channel the in-app player is on. The player pulls the IVS HLS playlist
+ * straight from the CDN, so it never loads kick.com's own page player.
+ */
+export interface WatchStatus {
+  /** Channel being watched, or null when the player is idle. */
+  slug: string | null;
+  /** IVS master playlist, or null when the channel is offline or unresolved. */
+  playbackUrl: string | null;
+  isLive: boolean;
+  displayName?: string | null;
+  streamTitle?: string | null;
+  category?: string | null;
+  viewerCount?: number | null;
+  /** Chatroom id for the chat panel, when the API gave one. */
+  chatroomId?: number | null;
+  resolvedAt: string | null;
+  /** Why the last resolve failed, for the player to show. */
+  error?: string | null;
+}
+
 export interface DesktopRuntimeStatus {
   isKickWindowVisible: boolean;
   isPreviewUnmuted: boolean;
@@ -144,6 +165,8 @@ export interface DesktopRuntimeStatus {
   browserAuth: BrowserAuthBridgeStatus;
   inAppLoginPending: boolean;
   lastChannelLookup: ChannelLiveInfo | null;
+  /** What the in-app player is tuned to. */
+  watch: WatchStatus;
   dropsCampaigns: DropCampaignProgress[];
   activeDropCampaignId: string | null;
   dropsLastScannedAt: string | null;
@@ -230,6 +253,10 @@ export type DesktopRendererAction =
   | { type: 'CANCEL_BROWSER_LOGIN' }
   | { type: 'OPEN_EXTENSION_FOLDER' }
   | { type: 'LOOKUP_KICK_CHANNEL'; slug: string }
+  /** Point the in-app player at a channel, or pass null to stop it. */
+  | { type: 'WATCH_CHANNEL'; slug: string | null }
+  /** Re-resolve the current channel, for when a stream restarts. */
+  | { type: 'WATCH_REFRESH' }
   | { type: 'SCAN_FALLBACK_CATEGORY'; category?: string }
   | { type: 'SCAN_DROPS_NOW' }
   | { type: 'SYNC_ACCOUNT_NOW' }
@@ -335,6 +362,11 @@ export interface KickDesktopApi {
 /**
  * Create the initial runtime status for the desktop main process.
  */
+/** A player that is not tuned to anything. */
+export function createIdleWatchStatus(): WatchStatus {
+  return { slug: null, playbackUrl: null, isLive: false, resolvedAt: null };
+}
+
 export function createDefaultRuntimeStatus(): DesktopRuntimeStatus {
   return {
     isKickWindowVisible: false,
@@ -348,6 +380,7 @@ export function createDefaultRuntimeStatus(): DesktopRuntimeStatus {
     browserAuth: { phase: 'idle' },
     inAppLoginPending: false,
     lastChannelLookup: null,
+    watch: createIdleWatchStatus(),
     dropsCampaigns: [],
     activeDropCampaignId: null,
     dropsLastScannedAt: null,

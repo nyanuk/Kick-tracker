@@ -1422,6 +1422,170 @@
         flex: 1;
       }
 
+      /* ---- Watch screen: in-app low-latency player ---- */
+      .kd-watch {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 260px;
+        gap: 12px;
+        align-items: start;
+      }
+
+      @media (max-width: 1080px) {
+        .kd-watch {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
+      .kd-watch-main {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .kd-watch-stage {
+        position: relative;
+        aspect-ratio: 16 / 9;
+        width: 100%;
+        background: #000;
+        border: 1px solid #24292E;
+        border-radius: 10px;
+        overflow: hidden;
+      }
+
+      .kd-watch-video {
+        width: 100%;
+        height: 100%;
+        display: block;
+        background: #000;
+      }
+
+      .kd-watch-empty {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #9CA3AF;
+        font-size: 13px;
+        text-align: center;
+        padding: 16px;
+      }
+
+      .kd-watch-gesture {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+      }
+
+      .kd-watch-bar {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .kd-watch-volume {
+        width: 90px;
+        accent-color: #53FC18;
+      }
+
+      .kd-watch-quality {
+        width: auto;
+        min-width: 92px;
+        padding: 4px 6px;
+        font-size: 12px;
+      }
+
+      .kd-watch-latency {
+        font-size: 12px;
+        color: #9CA3AF;
+        font-variant-numeric: tabular-nums;
+        min-width: 92px;
+      }
+
+      .kd-watch-meta {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .kd-watch-name {
+        font-weight: 700;
+        font-size: 15px;
+      }
+
+      .kd-watch-title,
+      .kd-watch-sub {
+        font-size: 12px;
+      }
+
+      .kd-watch-side {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .kd-watch-pick {
+        display: flex;
+        gap: 6px;
+      }
+
+      .kd-watch-pick .kd-input {
+        min-width: 0;
+        flex: 1;
+      }
+
+      .kd-watch-side-title {
+        font-weight: 700;
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #9CA3AF;
+      }
+
+      .kd-watch-list {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        max-height: 52vh;
+        overflow-y: auto;
+      }
+
+      .kd-watch-channel {
+        appearance: none;
+        text-align: left;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 6px 8px;
+        border-radius: 8px;
+        border: 1px solid #24292E;
+        background: #0B0E0F;
+        color: inherit;
+        cursor: pointer;
+        transition: border-color var(--kd-fast) ease;
+      }
+
+      .kd-watch-channel:hover:not(:disabled) {
+        border-color: rgba(83, 252, 24, 0.4);
+      }
+
+      .kd-watch-channel-active {
+        border-color: #53FC18;
+      }
+
+      .kd-watch-channel-name {
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .kd-watch-channel-sub {
+        font-size: 11px;
+      }
+
       /* Row of extra browsers to sign a further Kick account in with. */
       .kd-signin-alt {
         display: flex;

@@ -355,6 +355,13 @@ function parseSingleChannel(
         : null)
     : null;
 
+  // Kick fronts every channel with an Amazon IVS HLS playlist; it is what the
+  // in-app player pulls instead of loading the kick.com page.
+  const playbackUrl =
+    readNonEmptyString(source, ['playback_url', 'playbackUrl']) ??
+    (livestream ? readNonEmptyString(livestream, ['playback_url', 'playbackUrl']) : null) ??
+    readNonEmptyString(rawItem, ['playback_url', 'playbackUrl']);
+
   const info: ChannelLiveInfo = {
     slug: slug.toLowerCase(),
     isLive,
@@ -366,6 +373,7 @@ function parseSingleChannel(
   if (streamTitle !== null) info.streamTitle = streamTitle;
   if (viewerCount !== null) info.viewerCount = Math.max(0, viewerCount);
   if (rawLivestreamId !== null) info.livestreamId = rawLivestreamId;
+  if (playbackUrl !== null) info.playbackUrl = playbackUrl;
 
   return info;
 }

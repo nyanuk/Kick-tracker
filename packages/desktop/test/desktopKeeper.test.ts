@@ -2255,6 +2255,73 @@ describe('desktopKeeperEngine', () => {
     expect(mock.visibilityHistory[mock.visibilityHistory.length - 1]).toBe(false);
   });
 
+  it('WATCH_CHANNEL resolves the stream for the in-app player, refreshes it and clears it', async () => {
+    const dir = await makeTempDir();
+    const store = createFileStore(dir);
+    const mock = createMockActions();
+    let viewers = 1200;
+    mock.actions.lookupChannel = vi.fn(async (slug: string): Promise<ChannelLiveInfo | null> => {
+      if (slug !== 'razzgo') return null;
+      viewers += 10;
+      return {
+        slug: 'razzgo',
+        displayName: 'RazzGo',
+        isLive: true,
+        category: 'Slots & Casino',
+        streamTitle: 'Late night',
+        viewerCount: viewers,
+        playbackUrl: 'https://video.live-video.net/v1/playlist/razzgo.m3u8',
+      };
+    });
+    const engine = createDesktopKeeperEngine({ store, actions: mock.actions });
+
+    const idle = await engine.dispatchAction({ type: 'WATCH_CHANNEL', slug: null });
+    expect(idle.ok).toBe(true);
+    expect(idle.snapshot.status.watch.slug).toBeNull();
+
+    const bad = await engine.dispatchAction({
+      type: 'WATCH_CHANNEL',
+      slug: 'not a channel!',
+    });
+    expect(bad.ok).toBe(false);
+
+    const missing = await engine.dispatchAction({
+      type: 'WATCH_CHANNEL',
+      slug: 'nobody',
+    });
+    expect(missing.ok).toBe(false);
+    expect(missing.snapshot.status.watch.slug).toBe('nobody');
+    expect(missing.snapshot.status.watch.playbackUrl).toBeNull();
+
+    const watching = await engine.dispatchAction({
+      type: 'WATCH_CHANNEL',
+      slug: '@RazzGo',
+    });
+    expect(watching.ok).toBe(true);
+    expect(watching.snapshot.status.watch).toMatchObject({
+      slug: 'razzgo',
+      displayName: 'RazzGo',
+      isLive: true,
+      playbackUrl: 'https://video.live-video.net/v1/playlist/razzgo.m3u8',
+    });
+    expect(watching.snapshot.status.watch.viewerCount).toBe(1210);
+    expect(watching.snapshot.status.liveChannels.razzgo?.playbackUrl).toContain('.m3u8');
+
+    // Refresh re-resolves the same channel, which is how a restarted stream
+    // gets a fresh playlist without the user retyping anything.
+    const refreshed = await engine.dispatchAction({ type: 'WATCH_REFRESH' });
+    expect(refreshed.ok).toBe(true);
+    expect(refreshed.snapshot.status.watch.viewerCount).toBe(1220);
+
+    const stopped = await engine.dispatchAction({ type: 'WATCH_CHANNEL', slug: null });
+    expect(stopped.ok).toBe(true);
+    expect(stopped.snapshot.status.watch).toMatchObject({
+      slug: null,
+      playbackUrl: null,
+      isLive: false,
+    });
+  });
+
   it('LOOKUP_KICK_CHANNEL fetches live channel info into status and rejects missing/invalid channels', async () => {
     const dir = await makeTempDir();
     const store = createFileStore(dir);

@@ -49,6 +49,7 @@ import {
 } from '../shared/desktopConfig.js';
 import {
   createDefaultRuntimeStatus,
+  createIdleWatchStatus,
   type ActiveSessionTelemetry,
   type BrowserAuthBridgeStatus,
   type BrowserLoginTarget,
@@ -645,6 +646,7 @@ export function createDesktopKeeperEngine(
       lastChannelLookup: runtimeStatus.lastChannelLookup
         ? { ...runtimeStatus.lastChannelLookup }
         : null,
+      watch: { ...runtimeStatus.watch },
       dropsCampaigns: runtimeStatus.dropsCampaigns.map((c) => ({
         ...c,
         eligibleChannelSlugs: [...c.eligibleChannelSlugs],
@@ -3020,6 +3022,61 @@ export function createDesktopKeeperEngine(
                 snapshot: buildSnapshot(state, desktopConfig),
               };
             }
+            return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
+          }
+
+          case 'WATCH_CHANNEL':
+          case 'WATCH_REFRESH': {
+            const requested =
+              action.type === 'WATCH_CHANNEL' ? action.slug : runtimeStatus.watch.slug;
+            const cleaned =
+              typeof requested === 'string'
+                ? requested.trim().toLowerCase().replace(/^@/, '')
+                : '';
+            if (!cleaned) {
+              runtimeStatus.watch = createIdleWatchStatus();
+              return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
+            }
+            if (!/^[a-z0-9_-]{1,64}$/.test(cleaned)) {
+              return {
+                ok: false,
+                error: 'Enter a valid Kick channel username (letters, numbers, _, -).',
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            const watched = (await actions.lookupChannel?.(cleaned)) ?? null;
+            const resolvedAt = new Date().toISOString();
+            if (!watched) {
+              runtimeStatus.watch = {
+                slug: cleaned,
+                playbackUrl: null,
+                isLive: false,
+                resolvedAt,
+                error: `Could not load Kick channel "${cleaned}".`,
+              };
+              return {
+                ok: false,
+                error: `Could not load Kick channel "${cleaned}".`,
+                snapshot: buildSnapshot(state, desktopConfig),
+              };
+            }
+            runtimeStatus.liveChannels = {
+              ...runtimeStatus.liveChannels,
+              [watched.slug]: watched,
+            };
+            runtimeStatus.watch = {
+              slug: watched.slug,
+              playbackUrl: watched.playbackUrl ?? null,
+              isLive: watched.isLive,
+              displayName: watched.displayName ?? null,
+              streamTitle: watched.streamTitle ?? null,
+              category: watched.category ?? null,
+              viewerCount: watched.viewerCount ?? null,
+              resolvedAt,
+              ...(watched.isLive && !watched.playbackUrl
+                ? { error: 'Kick did not return a stream address for this channel.' }
+                : {}),
+            };
             return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
           }
 

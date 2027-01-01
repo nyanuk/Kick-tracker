@@ -14,6 +14,8 @@ export interface ChannelLiveInfo {
   streamTitle?: string | null;
   viewerCount?: number;
   livestreamId?: string | null;
+  /** IVS HLS master playlist for the live stream, when the API exposed one. */
+  playbackUrl?: string | null;
   hasError?: boolean;
 }
 

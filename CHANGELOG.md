@@ -4,6 +4,10 @@ All notable changes to Kick Tracker are documented here.
 
 ## [Unreleased]
 
+### Added
+- **Watch Kick inside the app:** a new **Watch** page, now the first thing the app opens on. It pulls the channel's Amazon IVS playlist straight from the CDN instead of loading kick.com, so latency is roughly 2-4s against about 10s in a browser tab. Live channel list down the side, channel search, quality picker, volume, jump-to-live, a seconds-behind readout, fullscreen and pop-out (picture-in-picture).
+- Kick folder shortcuts shifted by one: Watch is Alt+1, Overview Alt+2, Drops Alt+3.
+
 ## [0.11.0] - 2027-01-01
 
 ### Added

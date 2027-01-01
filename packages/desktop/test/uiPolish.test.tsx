@@ -520,7 +520,8 @@ describe('Command palette, toasts & render performance helpers', () => {
     );
     expect(html).toContain('kd-palette-trigger');
     expect(html).toContain('Ctrl K');
-    expect(html).toContain('title="Drops (Alt+2)"');
+    expect(html).toContain('title="Watch (Alt+1)"');
+    expect(html).toContain('title="Drops (Alt+3)"');
     expect(html).toContain('<main class="kd-tab-panel">');
     expect(html).toContain('kd-live-dot kd-live-dot-idle');
   });
