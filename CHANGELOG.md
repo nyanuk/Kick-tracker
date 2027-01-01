@@ -7,6 +7,9 @@ All notable changes to Kicker (formerly Kick Tracker) are documented here.
 ### Changed
 - **Renamed to Kicker.** New name in the app, tray, shortcuts, installer and browser extension. Settings, sign-ins and history carry over, and existing installs still update in place. The installer file is still `Kick-Tracker-Setup.exe`, because older versions look for that name when updating.
 
+### Fixed
+- The default browser was not recognised on newer Windows 11 builds, which store the choice in a different place, so sign-in showed a generic "Browser" label and setup address.
+
 ## [0.14.0] - 2027-01-01
 
 ### Added

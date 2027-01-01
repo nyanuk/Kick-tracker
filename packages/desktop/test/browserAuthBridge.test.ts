@@ -322,6 +322,7 @@ describe('default browser detection', () => {
     expect(classifyBrowserProgId('ChromeHTML')).toMatchObject({ id: 'chrome', extensionsUrl: 'chrome://extensions' });
     expect(classifyBrowserProgId('MSEdgeHTM')).toMatchObject({ id: 'edge', extensionsUrl: 'edge://extensions' });
     expect(classifyBrowserProgId('OperaGXStable')).toMatchObject({ id: 'opera-gx', name: 'Opera GX' });
+    expect(classifyBrowserProgId('Opera GXStable')).toMatchObject({ id: 'opera-gx' });
     expect(classifyBrowserProgId('OperaStable')).toMatchObject({ id: 'opera' });
     expect(classifyBrowserProgId('BraveHTML')).toMatchObject({ id: 'brave', extensionsUrl: 'brave://extensions' });
     expect(classifyBrowserProgId('FirefoxURL-308046B0AF4A39CB')).toMatchObject({ id: 'firefox', supportsExtension: false, extensionsUrl: null });

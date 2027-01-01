@@ -3,8 +3,15 @@ import type { DefaultBrowserInfo } from '../shared/ipc.js';
 
 export type { DefaultBrowserInfo };
 
-const USER_CHOICE_KEY =
-  'HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice';
+const HTTPS_ASSOCIATION_KEY =
+  'HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https';
+
+// Newer Windows 11 builds keep the choice in UserChoiceLatest and can leave the
+// old UserChoice key empty or stale, so the newer one is read first.
+const USER_CHOICE_KEYS = [
+  `${HTTPS_ASSOCIATION_KEY}\\UserChoiceLatest\\ProgId`,
+  `${HTTPS_ASSOCIATION_KEY}\\UserChoice`,
+];
 
 interface BrowserRule {
   test: RegExp;
@@ -18,7 +25,7 @@ interface BrowserRule {
 // can run the companion extension; Firefox cannot (it is a Chrome MV3 extension).
 const RULES: BrowserRule[] = [
   { test: /^MSEdge/i, id: 'edge', name: 'Microsoft Edge', extensionsUrl: 'edge://extensions', supportsExtension: true },
-  { test: /^OperaGX/i, id: 'opera-gx', name: 'Opera GX', extensionsUrl: 'opera://extensions', supportsExtension: true },
+  { test: /^Opera\s?GX/i, id: 'opera-gx', name: 'Opera GX', extensionsUrl: 'opera://extensions', supportsExtension: true },
   { test: /^Opera/i, id: 'opera', name: 'Opera', extensionsUrl: 'opera://extensions', supportsExtension: true },
   { test: /^Brave/i, id: 'brave', name: 'Brave', extensionsUrl: 'brave://extensions', supportsExtension: true },
   { test: /^Vivaldi/i, id: 'vivaldi', name: 'Vivaldi', extensionsUrl: 'vivaldi://extensions', supportsExtension: true },
@@ -56,21 +63,28 @@ export function parseRegQueryProgId(stdout: string): string | null {
   return match ? match[1] : null;
 }
 
-/** Detect the user's default browser (Windows); resolves to `unknown` elsewhere or on failure. */
-export function detectDefaultBrowser(
-  platform: NodeJS.Platform = process.platform,
-): Promise<DefaultBrowserInfo> {
-  if (platform !== 'win32') {
-    return Promise.resolve(classifyBrowserProgId(null));
-  }
+function regQueryProgId(key: string): Promise<string | null> {
   return new Promise((resolve) => {
     execFile(
       'reg',
-      ['query', USER_CHOICE_KEY, '/v', 'ProgId'],
+      ['query', key, '/v', 'ProgId'],
       { windowsHide: true, timeout: 3_000 },
       (err, stdout) => {
-        resolve(classifyBrowserProgId(err ? null : parseRegQueryProgId(String(stdout))));
+        resolve(err ? null : parseRegQueryProgId(String(stdout)));
       },
     );
   });
+}
+
+/** Detect the user's default browser (Windows); resolves to `unknown` elsewhere or on failure. */
+export async function detectDefaultBrowser(
+  platform: NodeJS.Platform = process.platform,
+  queryProgId: (key: string) => Promise<string | null> = regQueryProgId,
+): Promise<DefaultBrowserInfo> {
+  if (platform !== 'win32') return classifyBrowserProgId(null);
+  for (const key of USER_CHOICE_KEYS) {
+    const progId = await queryProgId(key);
+    if (progId) return classifyBrowserProgId(progId);
+  }
+  return classifyBrowserProgId(null);
 }
