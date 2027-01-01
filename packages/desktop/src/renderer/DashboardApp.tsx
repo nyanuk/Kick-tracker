@@ -1689,6 +1689,7 @@ export function DashboardApp({
             onSendChat={(channelSlug, text) =>
               dispatch({ type: 'AUTO_CHAT_REPLY', channelSlug, text })
             }
+            onPollChat={() => dispatch({ type: 'WATCH_CHAT_REFRESH' })}
           />
         )}
 

@@ -1,21 +1,16 @@
 import Hls, { type Level } from 'hls.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChannelLiveInfo } from '@kick-tracker/core';
-import type { DesktopStateSnapshot } from '../../shared/ipc.js';
+import type { DesktopStateSnapshot, WatchChatLine } from '../../shared/ipc.js';
 import type { DesktopActionOutcome } from '../desktopView.js';
 import { liveLatencySeconds, lowLatencyConfig } from '../player/lowLatency.js';
-import {
-  appendChatMessage,
-  connectChatSocket,
-  type ChatConnectionState,
-  type ChatMessage,
-} from '../player/chatSocket.js';
 
 export interface WatchTabProps {
   snapshot: DesktopStateSnapshot;
   busy?: boolean;
   onWatch: (slug: string | null) => Promise<DesktopActionOutcome>;
   onRefresh: () => Promise<DesktopActionOutcome>;
+  onPollChat?: () => Promise<DesktopActionOutcome>;
   onSendChat?: (channelSlug: string, text: string) => Promise<DesktopActionOutcome>;
 }
 
@@ -23,10 +18,16 @@ export interface WatchTabProps {
 export type WatchLayout = 'default' | 'theatre';
 
 /** Which panel the side rail is showing. */
-type SidePanel = 'chat' | 'live' | 'browse';
+type SidePanel = 'chat' | 'browse';
 
 const LAYOUT_STORAGE_KEY = 'kd.watch.layout';
 const PANEL_STORAGE_KEY = 'kd.watch.panel';
+const VOLUME_STORAGE_KEY = 'kd.watch.volume';
+const MUTED_STORAGE_KEY = 'kd.watch.muted';
+const LOW_LATENCY_STORAGE_KEY = 'kd.watch.lowLatency';
+
+/** How often the chat panel asks the main process for new lines. */
+const CHAT_POLL_MS = 2_000;
 
 function readStored<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   try {
@@ -35,6 +36,14 @@ function readStored<T extends string>(key: string, allowed: readonly T[], fallba
   } catch {
     return fallback;
   }
+}
+
+/** Last volume the player was left at, 0..1. */
+export function readStoredVolume(raw: string | null): number | null {
+  if (raw === null) return null;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0 || value > 1) return null;
+  return value;
 }
 
 function store(key: string, value: string): void {
@@ -96,7 +105,14 @@ export function groupByCategory(channels: readonly ChannelLiveInfo[]): CategoryG
  * directly, with chat, the live channels you follow, and a category browser
  * in the rail beside it.
  */
-export function WatchTab({ snapshot, busy, onWatch, onRefresh, onSendChat }: WatchTabProps) {
+export function WatchTab({
+  snapshot,
+  busy,
+  onWatch,
+  onRefresh,
+  onSendChat,
+  onPollChat,
+}: WatchTabProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -106,22 +122,40 @@ export function WatchTab({ snapshot, busy, onWatch, onRefresh, onSendChat }: Wat
   const [latencySec, setLatencySec] = useState<number | null>(null);
   const [levels, setLevels] = useState<Level[]>([]);
   const [levelIndex, setLevelIndex] = useState(-1);
-  const [volume, setVolume] = useState(1);
-  const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(() => {
+    try {
+      return readStoredVolume(window.localStorage.getItem(VOLUME_STORAGE_KEY)) ?? 1;
+    } catch {
+      return 1;
+    }
+  });
+  const [muted, setMuted] = useState(() => {
+    try {
+      return window.localStorage.getItem(MUTED_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [needsGesture, setNeedsGesture] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [chatState, setChatState] = useState<ChatConnectionState>('idle');
+
   const [openCategory, setOpenCategory] = useState<string | null>(null);
+  const [lowLatency, setLowLatency] = useState(() => {
+    try {
+      return window.localStorage.getItem(LOW_LATENCY_STORAGE_KEY) !== 'false';
+    } catch {
+      return true;
+    }
+  });
   const [layout, setLayout] = useState<WatchLayout>(() =>
     readStored(LAYOUT_STORAGE_KEY, ['default', 'theatre'] as const, 'default'),
   );
   const [panel, setPanel] = useState<SidePanel>(() =>
-    readStored(PANEL_STORAGE_KEY, ['chat', 'live', 'browse'] as const, 'chat'),
+    readStored(PANEL_STORAGE_KEY, ['chat', 'browse'] as const, 'chat'),
   );
 
   const watch = snapshot.status.watch;
   const playbackUrl = watch?.playbackUrl ?? null;
-  const chatroomId = watch?.chatroomId ?? null;
+  const messages: readonly WatchChatLine[] = watch?.chat ?? [];
   const watchedSlug = watch?.slug ?? null;
 
   const liveChannels = useMemo<ChannelLiveInfo[]>(() => {
@@ -149,7 +183,7 @@ export function WatchTab({ snapshot, busy, onWatch, onRefresh, onSendChat }: Wat
       return undefined;
     }
 
-    const hls = new Hls(lowLatencyConfig());
+    const hls = new Hls(lowLatencyConfig(lowLatency));
     hlsRef.current = hls;
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
       setLevels(hls.levels.slice());
@@ -175,7 +209,7 @@ export function WatchTab({ snapshot, busy, onWatch, onRefresh, onSendChat }: Wat
       hls.destroy();
       if (hlsRef.current === hls) hlsRef.current = null;
     };
-  }, [playbackUrl]);
+  }, [playbackUrl, lowLatency]);
 
   // How far behind the broadcast we actually are, read off the segment stamps.
   useEffect(() => {
@@ -188,19 +222,20 @@ export function WatchTab({ snapshot, busy, onWatch, onRefresh, onSendChat }: Wat
     return () => clearInterval(timer);
   }, [playbackUrl]);
 
-  // One chat socket per chatroom, dropped as soon as we switch channels.
+  // Poll chat only while its panel is open, so a hidden panel costs nothing.
   useEffect(() => {
-    setMessages([]);
-    if (chatroomId === null) {
-      setChatState('idle');
-      return undefined;
-    }
-    const handle = connectChatSocket(chatroomId, {
-      onMessage: (message) => setMessages((prev) => appendChatMessage(prev, message)),
-      onState: setChatState,
-    });
-    return () => handle.close();
-  }, [chatroomId]);
+    if (panel !== 'chat' || !watchedSlug || !onPollChat) return undefined;
+    let stopped = false;
+    const tick = (): void => {
+      if (!stopped) void onPollChat();
+    };
+    tick();
+    const timer = setInterval(tick, CHAT_POLL_MS);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [panel, watchedSlug, onPollChat]);
 
   // Follow the newest message, the way every chat does.
   useEffect(() => {
@@ -210,9 +245,13 @@ export function WatchTab({ snapshot, busy, onWatch, onRefresh, onSendChat }: Wat
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video) return;
-    video.volume = volume;
-    video.muted = muted;
+    if (video) {
+      video.volume = volume;
+      video.muted = muted;
+    }
+    // Remembered, so the next stream starts where this one was left.
+    store(VOLUME_STORAGE_KEY, String(volume));
+    store(MUTED_STORAGE_KEY, muted ? 'true' : 'false');
   }, [volume, muted]);
 
   /**
@@ -379,6 +418,20 @@ export function WatchTab({ snapshot, busy, onWatch, onRefresh, onSendChat }: Wat
           >
             Jump to live
           </button>
+          <button
+            type="button"
+            className={`kd-btn kd-btn-sm${lowLatency ? ' kd-btn-primary' : ''}`}
+            title="Chase the live edge. Closer to live, but more likely to rebuffer."
+            onClick={() =>
+              setLowLatency((on) => {
+                const next = !on;
+                store(LOW_LATENCY_STORAGE_KEY, next ? 'true' : 'false');
+                return next;
+              })
+            }
+          >
+            Low latency
+          </button>
           <select
             className="kd-input kd-watch-quality"
             aria-label="Quality"
@@ -450,7 +503,7 @@ export function WatchTab({ snapshot, busy, onWatch, onRefresh, onSendChat }: Wat
 
       <aside className="kd-watch-side">
         <div className="kd-watch-panels" role="tablist" aria-label="Watch panels">
-          {(['chat', 'live', 'browse'] as const).map((id) => (
+          {(['chat', 'browse'] as const).map((id) => (
             <button
               key={id}
               type="button"
@@ -459,7 +512,7 @@ export function WatchTab({ snapshot, busy, onWatch, onRefresh, onSendChat }: Wat
               className={`kd-watch-panel-tab${panel === id ? ' is-active' : ''}`}
               onClick={() => choosePanel(id)}
             >
-              {id === 'chat' ? 'Chat' : id === 'live' ? 'Live now' : 'Browse'}
+              {id === 'chat' ? 'Chat' : 'Browse'}
             </button>
           ))}
         </div>
@@ -469,22 +522,15 @@ export function WatchTab({ snapshot, busy, onWatch, onRefresh, onSendChat }: Wat
             <div className="kd-watch-chat-log">
               {messages.length === 0 ? (
                 <div className="kd-muted kd-watch-chat-empty">
-                  {chatroomId === null
-                    ? 'Pick a channel to load its chat.'
-                    : chatState === 'open'
-                      ? 'Connected. Waiting for the next message…'
-                      : 'Connecting to chat…'}
+                  {watchedSlug
+                    ? 'Loading chat…'
+                    : 'Pick a channel to load its chat.'}
                 </div>
               ) : (
                 messages.map((message) => (
                   <div key={message.id} className="kd-watch-chat-line">
                     <span className="kd-muted kd-watch-chat-time">{chatTime(message.at)}</span>
-                    <span
-                      className="kd-watch-chat-user"
-                      style={message.color ? { color: message.color } : undefined}
-                    >
-                      {message.sender}
-                    </span>
+                    <span className="kd-watch-chat-user">{message.sender}</span>
                     <span className="kd-watch-chat-text">{message.text}</span>
                   </div>
                 ))
@@ -516,7 +562,7 @@ export function WatchTab({ snapshot, busy, onWatch, onRefresh, onSendChat }: Wat
           </div>
         )}
 
-        {panel === 'live' && (
+        {panel === 'browse' && (
           <>
             <form
               className="kd-watch-pick"
@@ -539,48 +585,38 @@ export function WatchTab({ snapshot, busy, onWatch, onRefresh, onSendChat }: Wat
               </button>
             </form>
             <div className="kd-watch-list">
-              {liveChannels.length === 0 ? (
+              {categories.length === 0 ? (
                 <div className="kd-muted kd-watch-chat-empty">
-                  No live channels tracked yet. Scan channels or type a name above.
+                  Nothing live yet — channels fill in as they are scanned.
                 </div>
               ) : (
-                liveChannels.map(channelButton)
+                categories.map((group) => (
+                  <div key={group.category} className="kd-watch-cat">
+                    <button
+                      type="button"
+                      className="kd-watch-cat-head"
+                      aria-expanded={openCategory === group.category}
+                      onClick={() =>
+                        setOpenCategory((current) =>
+                          current === group.category ? null : group.category,
+                        )
+                      }
+                    >
+                      <span className="kd-watch-cat-name">{group.category}</span>
+                      <span className="kd-muted kd-watch-cat-count">
+                        {group.channels.length} · {formatViewers(group.viewers)}
+                      </span>
+                    </button>
+                    {openCategory === group.category && (
+                      <div className="kd-watch-cat-body">
+                        {group.channels.map(channelButton)}
+                      </div>
+                    )}
+                  </div>
+                ))
               )}
             </div>
           </>
-        )}
-
-        {panel === 'browse' && (
-          <div className="kd-watch-list">
-            {categories.length === 0 ? (
-              <div className="kd-muted kd-watch-chat-empty">
-                No categories yet — they fill in as channels are scanned.
-              </div>
-            ) : (
-              categories.map((group) => (
-                <div key={group.category} className="kd-watch-cat">
-                  <button
-                    type="button"
-                    className="kd-watch-cat-head"
-                    aria-expanded={openCategory === group.category}
-                    onClick={() =>
-                      setOpenCategory((current) =>
-                        current === group.category ? null : group.category,
-                      )
-                    }
-                  >
-                    <span className="kd-watch-cat-name">{group.category}</span>
-                    <span className="kd-muted kd-watch-cat-count">
-                      {group.channels.length} · {formatViewers(group.viewers)}
-                    </span>
-                  </button>
-                  {openCategory === group.category && (
-                    <div className="kd-watch-cat-body">{group.channels.map(channelButton)}</div>
-                  )}
-                </div>
-              ))
-            )}
-          </div>
         )}
 
         {watchedSlug && (

@@ -72,6 +72,9 @@ import type { DesktopNotifier } from './notifier.js';
 const HEALTHY_RESET_DURATION_MS = 30_000;
 const SOFT_RECOVER_WAIT_MS = 15_000;
 const RELOAD_BACKOFF_SCHEDULE_MS = [30_000, 60_000, 120_000, 300_000] as const;
+/** Chat lines kept on the watch status; every snapshot carries them. */
+const WATCH_CHAT_LINES = 80;
+
 const MAX_CONSECUTIVE_RELOADS = 5;
 const RECOVERY_PAUSE_DURATION_MS = 300_000;
 const STALLED_CHANNEL_COOLDOWN_MS = 10 * 60_000;
@@ -3073,10 +3076,56 @@ export function createDesktopKeeperEngine(
               category: watched.category ?? null,
               viewerCount: watched.viewerCount ?? null,
               chatroomId: watched.chatroomId ?? null,
+              channelId: null,
+              chat: [],
               resolvedAt,
               ...(watched.isLive && !watched.playbackUrl
                 ? { error: 'Kick did not return a stream address for this channel.' }
                 : {}),
+            };
+            return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
+          }
+
+          /**
+           * Pull the watched channel's newest chat lines.
+           *
+           * Kick's live chat socket moved to an undocumented endpoint, so the
+           * player polls the same chat history API that auto-chat reads. A few
+           * seconds of delay is in line with the stream itself.
+           */
+          case 'WATCH_CHAT_REFRESH': {
+            const slug = runtimeStatus.watch.slug;
+            if (!slug || !actions.fetchChatChannel || !actions.fetchChatHistory) {
+              return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
+            }
+            let channelId = runtimeStatus.watch.channelId ?? null;
+            if (channelId === null) {
+              const info = await actions.fetchChatChannel(slug);
+              if (!info) {
+                return {
+                  ok: false,
+                  error: `Could not load chat for "${slug}".`,
+                  snapshot: buildSnapshot(state, desktopConfig),
+                };
+              }
+              channelId = info.channelId;
+              runtimeStatus.watch = {
+                ...runtimeStatus.watch,
+                channelId,
+                chatroomId: runtimeStatus.watch.chatroomId ?? info.chatroomId,
+              };
+            }
+            const lines = await actions.fetchChatHistory(channelId);
+            runtimeStatus.watch = {
+              ...runtimeStatus.watch,
+              chat: lines
+                .slice(-WATCH_CHAT_LINES)
+                .map((line) => ({
+                  id: line.id,
+                  at: line.at,
+                  sender: line.sender,
+                  text: line.text,
+                })),
             };
             return { ok: true, snapshot: buildSnapshot(state, desktopConfig) };
           }

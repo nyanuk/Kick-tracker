@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  appendChatMessage,
-  chatroomChannelName,
-  parseChatFrame,
-  pusherSocketUrl,
-  type ChatMessage,
-} from '../src/renderer/player/chatSocket.js';
-import {
   injectPrefetchSegments,
   liveLatencySeconds,
 } from '../src/renderer/player/lowLatency.js';
@@ -81,60 +74,5 @@ describe('latency readout', () => {
     expect(liveLatencySeconds(new Date(now + 5_000), now)).toBeNull();
     // A VOD-sized gap means we read the wrong thing, not a ten-hour delay.
     expect(liveLatencySeconds(new Date(now - 36_000_000), now)).toBeNull();
-  });
-});
-
-describe('Kick chat socket', () => {
-  it('builds the Pusher endpoint and chatroom channel Kick uses', () => {
-    expect(pusherSocketUrl()).toContain('wss://ws-us2.pusher.com/app/32cbd69e4b950bf97679');
-    expect(pusherSocketUrl()).toContain('protocol=7');
-    expect(chatroomChannelName(123456)).toBe('chatrooms.123456.v2');
-  });
-
-  it('reads a chat message out of a double-encoded Pusher frame', () => {
-    const frame = JSON.stringify({
-      event: 'App\\Events\\ChatMessageEvent',
-      channel: 'chatrooms.123456.v2',
-      data: JSON.stringify({
-        id: 'msg-1',
-        content: 'hello chat',
-        created_at: '2027-01-01T18:14:31.000Z',
-        sender: { username: 'nanuk007', identity: { color: '#53FC18' } },
-      }),
-    });
-    expect(parseChatFrame(frame)).toEqual({
-      id: 'msg-1',
-      sender: 'nanuk007',
-      color: '#53FC18',
-      text: 'hello chat',
-      at: Date.parse('2027-01-01T18:14:31.000Z'),
-    });
-  });
-
-  it('ignores frames that are not chat messages', () => {
-    expect(parseChatFrame(JSON.stringify({ event: 'pusher:pong', data: '{}' }))).toBeNull();
-    expect(
-      parseChatFrame(
-        JSON.stringify({ event: 'App\\Events\\MessageDeletedEvent', data: '{"id":"x"}' }),
-      ),
-    ).toBeNull();
-    expect(parseChatFrame('not json at all')).toBeNull();
-  });
-
-  it('keeps the log bounded and free of repeats', () => {
-    const make = (id: string): ChatMessage => ({
-      id,
-      sender: 's',
-      color: null,
-      text: id,
-      at: 0,
-    });
-    const three = [make('a'), make('b'), make('c')];
-
-    // Pusher can replay a message on reconnect; the log must not double it.
-    expect(appendChatMessage(three, make('b'))).toBe(three);
-
-    const trimmed = appendChatMessage(three, make('d'), 3);
-    expect(trimmed.map((m) => m.id)).toEqual(['b', 'c', 'd']);
   });
 });

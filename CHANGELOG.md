@@ -4,6 +4,16 @@ All notable changes to Kick Tracker are documented here.
 
 ## [Unreleased]
 
+## [0.13.1] - 2027-01-01
+
+### Fixed
+- **Chat now works.** It was written against Kick's Pusher socket, which Kick has since retired — the app key is rejected outright. Chat reads the same history API the auto-chat feature already uses, polled every two seconds while the panel is open.
+
+### Changed
+- The player remembers your volume and whether you muted it.
+- **Low latency** is a switch in the player bar: on, the player chases the live edge and may rebuffer; off, it keeps four seconds of buffer.
+- **Live now** is gone as its own tab. The side rail is Chat and Browse, and the channel search and live list moved into Browse.
+
 ## [0.13.0] - 2027-01-01
 
 ### Added

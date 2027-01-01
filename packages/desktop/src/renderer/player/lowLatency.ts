@@ -108,18 +108,18 @@ export function createPrefetchPlaylistLoader(
 /**
  * hls.js tuned to sit as close to the live edge as IVS allows.
  *
- * `liveSyncDuration` is the buffer we keep between the playhead and the edge.
- * With the prefetched segment injected the edge is roughly real time, so two
- * seconds of buffer means roughly two seconds of latency — and two seconds is
- * about the least that survives a hiccup without stalling. Dropping it below
- * that trades a stutter for every lost packet against tenths of a second.
+ * `liveSyncDuration` is the buffer we keep between the playhead and the edge,
+ * and so very nearly the latency itself: with the prefetched segment injected
+ * the edge is roughly real time. One second chases the stream hard and will
+ * stutter on a bad connection, which is why it is a switch rather than a
+ * constant; four seconds is the comfortable setting.
  */
-export function lowLatencyConfig(): Partial<HlsConfig> {
+export function lowLatencyConfig(lowLatency = true): Partial<HlsConfig> {
   return {
     enableWorker: true,
     backBufferLength: 30,
     liveDurationInfinity: true,
-    liveSyncDuration: 2,
+    liveSyncDuration: lowLatency ? 1 : 4,
     liveMaxLatencyDuration: 12,
     // Barely-audible catch-up after a stall. Higher values are heard as
     // fast-forward; use the Jump to live button for an instant snap instead.
