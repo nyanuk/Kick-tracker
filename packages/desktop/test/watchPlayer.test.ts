@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  emoteUrl,
   injectPrefetchSegments,
   liveLatencySeconds,
+  parseChatTokens,
 } from '../src/renderer/player/lowLatency.js';
 
 const PREFETCH_1 = 'https://cdn.example/seg/9001.ts?dna=a';
@@ -74,5 +76,27 @@ describe('latency readout', () => {
     expect(liveLatencySeconds(new Date(now + 5_000), now)).toBeNull();
     // A VOD-sized gap means we read the wrong thing, not a ten-hour delay.
     expect(liveLatencySeconds(new Date(now - 36_000_000), now)).toBeNull();
+  });
+});
+
+describe('chat line emotes', () => {
+  it('splits Kick\'s inline emote tags out of the text', () => {
+    const tokens = parseChatTokens('gg [emote:5747898:collectiblesOMEGALUL] nice');
+    expect(tokens).toEqual([
+      { kind: 'text', text: 'gg ' },
+      { kind: 'emote', id: '5747898', name: 'collectiblesOMEGALUL' },
+      { kind: 'text', text: ' nice' },
+    ]);
+    expect(emoteUrl('5747898')).toBe('https://files.kick.com/emotes/5747898/fullsize');
+  });
+
+  it('handles a line that is all emotes, and one with none', () => {
+    expect(parseChatTokens('[emote:1:a][emote:2:b]')).toEqual([
+      { kind: 'emote', id: '1', name: 'a' },
+      { kind: 'emote', id: '2', name: 'b' },
+    ]);
+    expect(parseChatTokens('just words')).toEqual([{ kind: 'text', text: 'just words' }]);
+    // A bracket that is not an emote tag stays as written.
+    expect(parseChatTokens('[not an emote]')).toEqual([{ kind: 'text', text: '[not an emote]' }]);
   });
 });

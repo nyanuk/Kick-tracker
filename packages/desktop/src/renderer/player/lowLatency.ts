@@ -145,3 +145,34 @@ export function liveLatencySeconds(playingDate: Date | null, now: number): numbe
   if (!Number.isFinite(seconds) || seconds < 0 || seconds > MAX_SANE_LATENCY_SEC) return null;
   return seconds;
 }
+
+/** One piece of a chat line: plain text, or an emote Kick tagged inline. */
+export type ChatToken =
+  | { kind: 'text'; text: string }
+  | { kind: 'emote'; id: string; name: string };
+
+const EMOTE_TAG = /\[emote:(\d+):([^\]]*)\]/g;
+
+/**
+ * Split a chat line into text and emotes.
+ *
+ * Kick sends emotes inline as `[emote:5747898:collectiblesOMEGALUL]`. Shown
+ * raw they swamp the line, so they are pulled out and drawn as pictures.
+ */
+export function parseChatTokens(text: string): ChatToken[] {
+  const tokens: ChatToken[] = [];
+  let last = 0;
+  EMOTE_TAG.lastIndex = 0;
+  for (let m = EMOTE_TAG.exec(text); m !== null; m = EMOTE_TAG.exec(text)) {
+    if (m.index > last) tokens.push({ kind: 'text', text: text.slice(last, m.index) });
+    tokens.push({ kind: 'emote', id: m[1], name: m[2] || 'emote' });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) tokens.push({ kind: 'text', text: text.slice(last) });
+  return tokens;
+}
+
+/** Where Kick serves an emote image. */
+export function emoteUrl(id: string): string {
+  return `https://files.kick.com/emotes/${id}/fullsize`;
+}

@@ -3,7 +3,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChannelLiveInfo } from '@kick-tracker/core';
 import type { DesktopStateSnapshot, WatchChatLine } from '../../shared/ipc.js';
 import type { DesktopActionOutcome } from '../desktopView.js';
-import { liveLatencySeconds, lowLatencyConfig } from '../player/lowLatency.js';
+import {
+  emoteUrl,
+  liveLatencySeconds,
+  lowLatencyConfig,
+  parseChatTokens,
+} from '../player/lowLatency.js';
 
 export interface WatchTabProps {
   snapshot: DesktopStateSnapshot;
@@ -531,7 +536,21 @@ export function WatchTab({
                   <div key={message.id} className="kd-watch-chat-line">
                     <span className="kd-muted kd-watch-chat-time">{chatTime(message.at)}</span>
                     <span className="kd-watch-chat-user">{message.sender}</span>
-                    <span className="kd-watch-chat-text">{message.text}</span>
+                    <span className="kd-watch-chat-text">
+                      {parseChatTokens(message.text).map((token, i) =>
+                        token.kind === 'text' ? (
+                          <span key={i}>{token.text}</span>
+                        ) : (
+                          <img
+                            key={i}
+                            className="kd-watch-emote"
+                            src={emoteUrl(token.id)}
+                            alt={token.name}
+                            title={token.name}
+                          />
+                        ),
+                      )}
+                    </span>
                   </div>
                 ))
               )}

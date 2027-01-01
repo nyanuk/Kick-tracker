@@ -4,6 +4,11 @@ All notable changes to Kick Tracker are documented here.
 
 ## [Unreleased]
 
+## [0.13.2] - 2027-01-01
+
+### Changed
+- Chat draws emotes as pictures. Kick sends them inline as `[emote:123:name]`, which filled the panel with tag text.
+
 ## [0.13.1] - 2027-01-01
 
 ### Fixed
