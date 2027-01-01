@@ -367,9 +367,6 @@ export function DashboardApp({
   const handleSelectTab = (tab: DashboardTabId): void => {
     if (workspaceOf(tab) === 'kick') lastKickTabRef.current = tab;
     setActiveTab(tab);
-    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
     if (initialTab === undefined && typeof window !== 'undefined') {
       try {
         window.history.replaceState(null, '', `#${tab}`);

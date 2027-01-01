@@ -4,6 +4,16 @@ All notable changes to Kick Tracker are documented here.
 
 ## [Unreleased]
 
+## [0.14.0] - 2027-01-01
+
+### Added
+- **First-run setup guide.** Nine steps walking a new install through signing in, the browser extension, channels to farm, Auto-Drops, claiming, Auto-Chat and running unattended. It reads the live state, so it opens at your first gap instead of page one, and it never greets an existing install. Reopen it from Settings -> About, or Ctrl+K.
+
+### Fixed
+- **Could not pick a stream.** Browse listed categories as collapsed accordions that did not open, so the channels under them were unreachable. Every live channel is now listed under its category straight away.
+- Watch opened on the Chat panel, which says to pick a channel but offers no way to pick one. With nothing playing it opens on the channel list instead.
+- The page jumped back to the top on every tab switch.
+
 ### Changed
 - `release-win.cmd` can publish the tagged release to GitHub with the installer attached. The app already knew how to check GitHub and download an update — nothing was ever published for it to find, which is why every version meant running the installer by hand.
 

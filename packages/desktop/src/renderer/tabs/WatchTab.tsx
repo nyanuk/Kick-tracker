@@ -143,7 +143,6 @@ export function WatchTab({
   });
   const [needsGesture, setNeedsGesture] = useState(false);
 
-  const [openCategory, setOpenCategory] = useState<string | null>(null);
   const [lowLatency, setLowLatency] = useState(() => {
     try {
       return window.localStorage.getItem(LOW_LATENCY_STORAGE_KEY) !== 'false';
@@ -154,8 +153,13 @@ export function WatchTab({
   const [layout, setLayout] = useState<WatchLayout>(() =>
     readStored(LAYOUT_STORAGE_KEY, ['default', 'theatre'] as const, 'default'),
   );
+  // Chat is useless until a channel is picked, so start on the channel list.
   const [panel, setPanel] = useState<SidePanel>(() =>
-    readStored(PANEL_STORAGE_KEY, ['chat', 'browse'] as const, 'chat'),
+    readStored(
+      PANEL_STORAGE_KEY,
+      ['chat', 'browse'] as const,
+      snapshot.status.watch?.slug ? 'chat' : 'browse',
+    ),
   );
 
   const watch = snapshot.status.watch;
@@ -611,26 +615,13 @@ export function WatchTab({
               ) : (
                 categories.map((group) => (
                   <div key={group.category} className="kd-watch-cat">
-                    <button
-                      type="button"
-                      className="kd-watch-cat-head"
-                      aria-expanded={openCategory === group.category}
-                      onClick={() =>
-                        setOpenCategory((current) =>
-                          current === group.category ? null : group.category,
-                        )
-                      }
-                    >
+                    <div className="kd-watch-cat-head">
                       <span className="kd-watch-cat-name">{group.category}</span>
                       <span className="kd-muted kd-watch-cat-count">
                         {group.channels.length} · {formatViewers(group.viewers)}
                       </span>
-                    </button>
-                    {openCategory === group.category && (
-                      <div className="kd-watch-cat-body">
-                        {group.channels.map(channelButton)}
-                      </div>
-                    )}
+                    </div>
+                    <div className="kd-watch-cat-body">{group.channels.map(channelButton)}</div>
                   </div>
                 ))
               )}
