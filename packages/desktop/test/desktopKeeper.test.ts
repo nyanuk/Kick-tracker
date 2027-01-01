@@ -660,6 +660,7 @@ describe('desktopKeeperEngine', () => {
       githubUpdateToken: null,
       phoneLink: null,
       streamAllyBadgesEnabled: true,
+      setupGuideCompleted: false,
       discordBotToken: null,
       discordChannelId: null,
       kickAccounts: createDefaultKickAccounts(),

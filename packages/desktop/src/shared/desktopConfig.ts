@@ -52,6 +52,13 @@ export interface DesktopConfig {
   phoneLink: PhoneLinkConfig | null;
   /** Claim StreamAlly Hardcore Challenge badges for every signed-in account. */
   streamAllyBadgesEnabled: boolean;
+  /**
+   * Whether the first-run setup guide has been finished or dismissed. A
+   * brand-new profile starts at false; a config file written before the guide
+   * existed is upgraded to true when it is read (see `fileStore.ts`), so the
+   * guide never interrupts someone who has already been using the app.
+   */
+  setupGuideCompleted: boolean;
   /** Every Kick account slot, in switcher order. */
   kickAccounts: KickAccountConfig[];
   /** Which account the dashboard is currently showing. */
@@ -127,6 +134,7 @@ export function createDefaultDesktopConfig(): DesktopConfig {
     discordChannelId: null,
     phoneLink: null,
     streamAllyBadgesEnabled: true,
+    setupGuideCompleted: false,
     kickAccounts: createDefaultKickAccounts(),
     activeKickAccountId: PRIMARY_KICK_ACCOUNT_ID,
   };
@@ -214,6 +222,11 @@ export function normalizeDesktopConfig(raw: unknown): DesktopConfig {
       ? raw.discordChannelId.trim()
       : null;
 
+  const setupGuideCompleted =
+    typeof raw.setupGuideCompleted === 'boolean'
+      ? raw.setupGuideCompleted
+      : defaults.setupGuideCompleted;
+
   const kickAccounts = normalizeKickAccounts(raw.kickAccounts);
   const phoneLink = normalizePhoneLink(raw.phoneLink);
   const streamAllyBadgesEnabled =
@@ -244,9 +257,20 @@ export function normalizeDesktopConfig(raw: unknown): DesktopConfig {
     discordChannelId,
     phoneLink,
     streamAllyBadgesEnabled,
+    setupGuideCompleted,
     kickAccounts,
     activeKickAccountId,
   };
+}
+
+/**
+ * True when a parsed `desktopConfig.json` predates `setupGuideCompleted`, i.e.
+ * it was written by a version that had no first-run setup guide. Its owner has
+ * already been using the app, so the guide should not greet them after an
+ * update. A brand-new profile has no file at all and keeps the `false` default.
+ */
+export function configPredatesSetupGuide(raw: unknown): boolean {
+  return isPlainObject(raw) && !('setupGuideCompleted' in raw);
 }
 
 function normalizePhoneLink(raw: unknown): PhoneLinkConfig | null {
