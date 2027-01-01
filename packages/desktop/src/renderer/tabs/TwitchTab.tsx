@@ -39,7 +39,6 @@ export interface TwitchTabProps {
   /** Subfolder to render. Omit (or pass 'all') to stack every section on one page. */
   section?: TwitchSection | 'all';
   onNavigateSection?: (section: TwitchSection) => void;
-  onOpenLiveFocus?: () => void;
 }
 
 type QueueFilter = 'all' | 'active' | 'skipped';
@@ -160,7 +159,6 @@ export function TwitchTab({
   onDispatch,
   section = 'all',
   onNavigateSection,
-  onOpenLiveFocus,
 }: TwitchTabProps) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -599,11 +597,6 @@ export function TwitchTab({
             >
               {runtimeStatus?.isWindowVisible ? 'Hide Twitch Window' : 'Preview Twitch Window'}
             </button>
-            {config.enabled && onOpenLiveFocus && (
-              <button type="button" className="kd-btn kd-btn-twitch" onClick={onOpenLiveFocus}>
-                Live Focus
-              </button>
-            )}
             <button
               type="button"
               className="kd-btn"

@@ -38,7 +38,6 @@ export interface OverviewTabProps {
   onSyncAccountNow?: () => Promise<DesktopActionOutcome>;
   onUpdateUiPrefs: (patch: Partial<UiPrefs>) => Promise<DesktopActionOutcome>;
   onDispatch?: (action: DesktopRendererAction) => Promise<DesktopActionOutcome>;
-  onOpenLiveFocus?: () => void;
   onNavigateTab?: (
     tab:
       | 'overview'
@@ -161,7 +160,6 @@ export function OverviewTab({
   onSyncAccountNow,
   onUpdateUiPrefs,
   onDispatch,
-  onOpenLiveFocus,
   onNavigateTab,
   onOpenTwitchSection,
 }: OverviewTabProps) {
@@ -403,11 +401,6 @@ export function OverviewTab({
                 {kickActive ? 'Stop Kick' : 'Start Kick'}
               </button>
             )}
-            {kickActive && onOpenLiveFocus && (
-              <button type="button" className="kd-btn" onClick={onOpenLiveFocus}>
-                Live Focus
-              </button>
-            )}
             {onNavigateTab && (
               <button
                 type="button"
@@ -481,11 +474,6 @@ export function OverviewTab({
                 onClick={() => void onDispatch({ type: twitchActive ? 'TWITCH_STOP' : 'TWITCH_START' })}
               >
                 {twitchActive ? 'Stop Twitch' : 'Start Twitch'}
-              </button>
-            )}
-            {twitchActive && onOpenLiveFocus && (
-              <button type="button" className="kd-btn" onClick={onOpenLiveFocus}>
-                Live Focus
               </button>
             )}
             {(onOpenTwitchSection || onNavigateTab) && (

@@ -34,7 +34,6 @@ import { BadgeRadarTab } from './tabs/BadgeRadarTab.js';
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette.js';
 import { ToastStack, useToasts } from './components/ToastStack.js';
 import { AccountSwitcher } from './components/AccountSwitcher.js';
-import { ActiveSessionOverlay } from './components/ActiveSessionOverlay.js';
 import { APP_VERSION } from './appVersion.js';
 import {
   BrowserSignInProgress,
@@ -202,14 +201,6 @@ export function DashboardApp({
     section: SettingsSectionFilter;
     nonce: number;
   } | null>(null);
-  // Full-screen Active Session view. Tests pass `initialTab`, so they keep the tab view.
-  const [focusViewOpen, setFocusViewOpen] = useState<boolean>(() =>
-    Boolean(
-      (initialSnapshot?.appState.keeperConfig.enabled ||
-        initialSnapshot?.appState.twitch?.config.enabled) &&
-        initialTab === undefined,
-    ),
-  );
   const [availableUpdate, setAvailableUpdate] = useState<DesktopUpdateCheckResult | null>(null);
   const [updateBannerDismissed, setUpdateBannerDismissed] = useState<boolean>(false);
   const [installingUpdate, setInstallingUpdate] = useState<boolean>(false);
@@ -241,32 +232,6 @@ export function DashboardApp({
     };
   }, [initialSnapshot, updateToken]);
 
-  // Open the focus view when a player (Kick or Twitch) starts; close it when both stop.
-  const liveEnabledFlag = snapshot
-    ? Boolean(snapshot.appState.keeperConfig.enabled || snapshot.appState.twitch?.config.enabled)
-    : undefined;
-  const prevLiveEnabledRef = useRef<boolean | undefined>(liveEnabledFlag);
-  useEffect(() => {
-    const prev = prevLiveEnabledRef.current;
-    prevLiveEnabledRef.current = liveEnabledFlag;
-    if (liveEnabledFlag === undefined || liveEnabledFlag === prev) return;
-    if (!liveEnabledFlag) {
-      setFocusViewOpen(false);
-    } else if (prev === false || initialTab === undefined) {
-      setFocusViewOpen(true);
-    }
-  }, [liveEnabledFlag, initialTab]);
-
-  // Keep the page behind the overlay from scrolling.
-  const overlayVisible = Boolean(liveEnabledFlag && focusViewOpen);
-  useEffect(() => {
-    if (!overlayVisible || typeof document === 'undefined') return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, [overlayVisible]);
 
   // Celebrate a completed sign-in (browser or in-app) from whichever tab is open.
   const authPhase = snapshot?.status.browserAuth?.phase;
@@ -388,7 +353,6 @@ export function DashboardApp({
   const handleSelectTab = (tab: DashboardTabId): void => {
     if (workspaceOf(tab) === 'kick') lastKickTabRef.current = tab;
     setActiveTab(tab);
-    setFocusViewOpen(false);
     if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -562,7 +526,6 @@ export function DashboardApp({
 
   const keeperEnabled = appState.keeperConfig.enabled;
   const twitchEnabled = Boolean(appState.twitch?.config.enabled);
-  const liveEnabled = keeperEnabled || twitchEnabled;
   const autoDropsEnabled = appState.keeperConfig.autoDropsEnabled;
 
   const jumpToChannelsSearch = (query: string, platform: 'kick' | 'twitch', runKickLookup = false): void => {
@@ -660,17 +623,6 @@ export function DashboardApp({
       searchOnly: true,
       run: () => openTwitchSection(s.id),
     })),
-    ...(liveEnabled
-      ? [
-          {
-            id: 'live-focus',
-            label: focusViewOpen ? 'Show Full Dashboard' : 'Open Live Focus View',
-            group: 'Navigate',
-            keywords: 'active session focus live timer',
-            run: () => setFocusViewOpen((open) => !open),
-          },
-        ]
-      : []),
     {
       id: 'player-toggle',
       label: keeperEnabled ? 'Stop Background Player' : 'Start Background Player',
@@ -1067,16 +1019,6 @@ export function DashboardApp({
           </div>
 
           <div className="kd-topbar-actions">
-            {liveEnabled && !focusViewOpen && (
-              <button
-                type="button"
-                className="kd-btn kd-live-focus-btn"
-                title="Return to the full-screen Active Session view"
-                onClick={() => setFocusViewOpen(true)}
-              >
-                <span className="kd-live-focus-dot" aria-hidden="true" /> Live Focus
-              </button>
-            )}
             <button
               type="button"
               className={
@@ -1701,7 +1643,6 @@ export function DashboardApp({
             onSyncAccountNow={() => dispatch({ type: 'SYNC_ACCOUNT_NOW' })}
             onUpdateUiPrefs={(patch) => dispatch({ type: 'UPDATE_UI_PREFS', patch })}
             onDispatch={dispatch}
-            onOpenLiveFocus={() => setFocusViewOpen(true)}
             onNavigateTab={handleSelectTab}
             onOpenTwitchSection={openTwitchSection}
           />
@@ -1726,7 +1667,6 @@ export function DashboardApp({
             onDispatch={dispatch}
             section={twitchSection}
             onNavigateSection={openTwitchSection}
-            onOpenLiveFocus={() => setFocusViewOpen(true)}
           />
         )}
 
@@ -1847,28 +1787,6 @@ export function DashboardApp({
           />
         )}
       </main>
-
-      {liveEnabled && focusViewOpen && (
-        <ActiveSessionOverlay
-          appState={appState}
-          status={status}
-          busy={busyWorkerControl}
-          {...(nowMsOverride !== undefined ? { nowMsOverride } : {})}
-          onShowDashboard={() => setFocusViewOpen(false)}
-          onPreviewKickWindow={() => void runHeaderAction({ type: 'TOGGLE_KICK_WINDOW', visible: true })}
-          onStopPlayer={() => void runHeaderAction({ type: 'KEEPER_STOP' }, 'Background player stopped')}
-          onPreviewTwitchWindow={() =>
-            void runHeaderAction({ type: 'TWITCH_TOGGLE_WINDOW', visible: true })
-          }
-          onStopTwitchPlayer={() =>
-            void runHeaderAction({ type: 'TWITCH_STOP' }, 'Twitch player stopped')
-          }
-          availableUpdate={visibleUpdate}
-          installingUpdate={installingUpdate}
-          onInstallUpdate={() => void handleInstallUpdate()}
-          onDismissUpdate={dismissUpdateBanner}
-        />
-      )}
 
       <CommandPalette
         open={paletteOpen}

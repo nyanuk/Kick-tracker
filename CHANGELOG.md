@@ -4,6 +4,11 @@ All notable changes to Kick Tracker are documented here.
 
 ## [Unreleased]
 
+## [0.13.3] - 2027-01-01
+
+### Removed
+- **Live Focus.** The full-screen session view, its header button, the buttons on Overview and Twitch, and its command-palette entry are gone. The app always opens on the dashboard now. Its CSS is still in index.html, unused.
+
 ## [0.13.2] - 2027-01-01
 
 ### Changed
