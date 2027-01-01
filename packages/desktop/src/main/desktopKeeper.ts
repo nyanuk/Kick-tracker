@@ -3116,9 +3116,11 @@ export function createDesktopKeeperEngine(
               };
             }
             const lines = await actions.fetchChatHistory(channelId);
+            // The endpoint answers newest first; chat reads top to bottom.
+            const ordered = lines.slice().sort((a, b) => a.at - b.at);
             runtimeStatus.watch = {
               ...runtimeStatus.watch,
-              chat: lines
+              chat: ordered
                 .slice(-WATCH_CHAT_LINES)
                 .map((line) => ({
                   id: line.id,

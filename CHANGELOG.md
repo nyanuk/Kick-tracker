@@ -4,6 +4,11 @@ All notable changes to Kick Tracker are documented here.
 
 ## [Unreleased]
 
+## [0.13.4] - 2027-01-01
+
+### Fixed
+- Chat read newest-first. Kick returns history in that order; it is now sorted oldest-first, so it reads top to bottom.
+
 ## [0.13.3] - 2027-01-01
 
 ### Removed
