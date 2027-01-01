@@ -3,7 +3,14 @@ import type {
   BrowserAuthBridgeStatus,
   BrowserLoginTarget,
   DefaultBrowserInfo,
+  NamedBrowserTarget,
 } from '../../shared/ipc.js';
+import {
+  NAMED_BROWSER_EXTENSIONS_URLS,
+  NAMED_BROWSER_NAMES,
+  NAMED_BROWSER_SHORT_NAMES,
+  NAMED_BROWSER_TARGETS,
+} from '../../shared/namedBrowsers.js';
 import type { DesktopActionOutcome } from '../desktopView.js';
 
 /** Short browser label for buttons: "Chrome", "Edge", "Opera GX"... or "Browser" when unknown. */
@@ -14,9 +21,33 @@ export function browserButtonLabel(browser: DefaultBrowserInfo | undefined): str
   return browser.name;
 }
 
-/** Name of the browser the user will actually sign in with (Edge when the default can't run the extension). */
+/**
+ * Browsers worth offering as an extra sign-in target: every one we can launch
+ * by name except the one the main button already opens (the user's default, or
+ * Edge when that default cannot run the extension).
+ */
+export function otherSignInBrowsers(
+  browser: DefaultBrowserInfo | undefined,
+): NamedBrowserTarget[] {
+  const alreadyOffered = browser?.supportsExtension === false ? 'edge' : browser?.id;
+  return NAMED_BROWSER_TARGETS.filter((target) => target !== alreadyOffered);
+}
+
+/** Short label of the browser a sign-in attempt was opened in. */
+export function signInBrowserButtonLabel(auth: BrowserAuthBridgeStatus | undefined): string {
+  const picked = namedTarget(auth?.launchedVia);
+  return picked ? NAMED_BROWSER_SHORT_NAMES[picked] : browserButtonLabel(auth?.browser);
+}
+
+/** The browser explicitly picked for a sign-in, or null when the default one is used. */
+export function namedTarget(target: BrowserLoginTarget | undefined): NamedBrowserTarget | null {
+  return target && target !== 'default' ? target : null;
+}
+
+/** Name of the browser the user will actually sign in with (a picked one wins over the default). */
 export function signInBrowserName(auth: BrowserAuthBridgeStatus | undefined): string {
-  if (auth?.launchedVia === 'edge') return 'Microsoft Edge';
+  const picked = namedTarget(auth?.launchedVia);
+  if (picked) return NAMED_BROWSER_NAMES[picked];
   return auth?.browser?.name ?? 'your browser';
 }
 
@@ -55,7 +86,7 @@ export function BrowserSignInProgress({ auth }: { auth: BrowserAuthBridgeStatus 
   return (
     <div className="kd-signin-progress" role="status" aria-live="polite">
       <span className={stepClass(opened)}>
-        {auth.browser || auth.launchedVia === 'edge' ? `${name} opened` : 'Browser opened'}
+        {auth.browser || namedTarget(auth.launchedVia) ? `${name} opened` : 'Browser opened'}
       </span>
       <span className="kd-signin-sep" aria-hidden="true" />
       <span className={stepClass(extension)}>
@@ -70,7 +101,10 @@ export function BrowserSignInProgress({ auth }: { auth: BrowserAuthBridgeStatus 
 export interface ExtensionSetupGuideProps {
   auth: BrowserAuthBridgeStatus | undefined;
   busy?: boolean;
-  onCopy?: (what: 'extensions_url' | 'extension_folder') => Promise<DesktopActionOutcome>;
+  onCopy?: (
+    what: 'extensions_url' | 'extension_folder',
+    browser?: BrowserLoginTarget,
+  ) => Promise<DesktopActionOutcome>;
   onOpenFolder?: () => Promise<DesktopActionOutcome>;
   onRetry?: (browser?: BrowserLoginTarget) => Promise<DesktopActionOutcome>;
   /** Site being signed in to, for the last step's wording. */
@@ -95,22 +129,24 @@ export function ExtensionSetupGuide({
 
   const browser = auth?.browser;
   const unsupported = browser?.supportsExtension === false;
-  // Set up in Edge when the default browser can't run the extension, or when Edge was picked.
-  const useEdge = unsupported || auth?.launchedVia === 'edge';
-  const targetBrowser: BrowserLoginTarget | undefined = useEdge ? 'edge' : undefined;
-  const setupBrowserName = useEdge
-    ? 'Microsoft Edge'
+  // A browser the user picked by name is what the guide is about; otherwise it
+  // is their default, or Edge when that default can't run the extension.
+  const picked = namedTarget(auth?.launchedVia);
+  const targetBrowser: BrowserLoginTarget | undefined =
+    picked ?? (unsupported ? 'edge' : undefined);
+  const setupBrowserName = targetBrowser
+    ? NAMED_BROWSER_NAMES[targetBrowser]
     : browser && browser.id !== 'unknown'
       ? browser.name
       : 'your browser (Chrome, Edge, Opera GX, Brave…)';
-  const extensionsUrl = useEdge
-    ? 'edge://extensions'
+  const extensionsUrl = targetBrowser
+    ? NAMED_BROWSER_EXTENSIONS_URLS[targetBrowser]
     : (browser?.extensionsUrl ?? 'chrome://extensions');
 
   const copy = async (what: 'extensions_url' | 'extension_folder'): Promise<void> => {
     if (!onCopy) return;
     setError(null);
-    const res = await onCopy(what);
+    const res = await onCopy(what, targetBrowser);
     if (res.ok) {
       setCopied(what);
       setTimeout(() => setCopied((c) => (c === what ? null : c)), 2_000);
@@ -121,7 +157,7 @@ export function ExtensionSetupGuide({
 
   return (
     <div className="kd-setup-guide">
-      {unsupported && (
+      {unsupported && !picked && (
         <div className="kd-setup-note">
           <strong>{browser?.name}</strong> can&apos;t run the Kick Tracker extension. Set it up in{' '}
           <strong>Microsoft Edge</strong> instead (already installed on Windows) — you&apos;ll sign
@@ -200,7 +236,7 @@ export function ExtensionSetupGuide({
                 });
               }}
             >
-              {unsupported ? 'Sign in with Edge' : 'Try Again'}
+              {targetBrowser ? `Sign in with ${NAMED_BROWSER_NAMES[targetBrowser]}` : 'Try Again'}
             </button>
           )}
         </li>

@@ -39,7 +39,15 @@ export interface DefaultBrowserInfo {
   supportsExtension: boolean;
 }
 
-export type BrowserLoginTarget = 'default' | 'edge';
+/**
+ * Which browser a sign-in attempt is opened in: the user's default, or a
+ * specific Chromium browser they picked (Edge ships with Windows; Brave is
+ * detected on disk).
+ */
+export type BrowserLoginTarget = 'default' | 'edge' | 'brave';
+
+/** The browsers Kick Tracker can launch by name, as opposed to the default one. */
+export type NamedBrowserTarget = Exclude<BrowserLoginTarget, 'default'>;
 
 export interface BrowserAuthBridgeStatus {
   phase: 'idle' | 'waiting' | 'connected' | 'error' | 'expired';
@@ -214,7 +222,11 @@ export type DesktopRendererAction =
   | { type: 'IMPORT_KICK_COOKIE'; cookieValue: string }
   | { type: 'OPEN_IN_APP_LOGIN' }
   | { type: 'START_BROWSER_LOGIN'; browser?: BrowserLoginTarget }
-  | { type: 'COPY_SIGN_IN_HELP'; what: 'extensions_url' | 'extension_folder' }
+  | {
+      type: 'COPY_SIGN_IN_HELP';
+      what: 'extensions_url' | 'extension_folder';
+      browser?: BrowserLoginTarget;
+    }
   | { type: 'CANCEL_BROWSER_LOGIN' }
   | { type: 'OPEN_EXTENSION_FOLDER' }
   | { type: 'LOOKUP_KICK_CHANNEL'; slug: string }

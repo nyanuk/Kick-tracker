@@ -39,7 +39,14 @@ import {
   BrowserSignInProgress,
   ExtensionSetupGuide,
   browserButtonLabel,
+  namedTarget,
+  otherSignInBrowsers,
+  signInBrowserButtonLabel,
 } from './components/BrowserSignIn.js';
+import {
+  NAMED_BROWSER_NAMES,
+  NAMED_BROWSER_SHORT_NAMES,
+} from '../shared/namedBrowsers.js';
 
 export type DashboardTabId =
   | 'overview'
@@ -1528,14 +1535,14 @@ export function DashboardApp({
                     onClick={() =>
                       void runHeaderAction({
                         type: 'START_BROWSER_LOGIN',
-                        ...(status.browserAuth?.launchedVia === 'edge'
-                          ? { browser: 'edge' as const }
+                        ...(namedTarget(status.browserAuth?.launchedVia)
+                          ? { browser: status.browserAuth?.launchedVia }
                           : {}),
                       })
                     }
                   >
                     {status.browserAuth.phase === 'waiting'
-                      ? `Open ${status.browserAuth.launchedVia === 'edge' ? 'Edge' : browserButtonLabel(status.browserAuth.browser)} Again`
+                      ? `Open ${signInBrowserButtonLabel(status.browserAuth)} Again`
                       : 'Try Again'}
                   </button>
                   <button
@@ -1568,7 +1575,9 @@ export function DashboardApp({
                   <ExtensionSetupGuide
                     auth={status.browserAuth}
                     busy={busyWorkerControl}
-                    onCopy={(what) => dispatch({ type: 'COPY_SIGN_IN_HELP', what })}
+                    onCopy={(what, browser) =>
+                      dispatch({ type: 'COPY_SIGN_IN_HELP', what, ...(browser ? { browser } : {}) })
+                    }
                     onOpenFolder={() => dispatch({ type: 'OPEN_EXTENSION_FOLDER' })}
                     onRetry={(browser) =>
                       dispatch({ type: 'START_BROWSER_LOGIN', ...(browser ? { browser } : {}) })
@@ -1617,18 +1626,23 @@ export function DashboardApp({
                         ? 'Sign in with Edge'
                         : `Sign in with ${browserButtonLabel(status.browserAuth?.browser)}`}
                     </button>
-                    {status.browserAuth?.browser?.supportsExtension !== false &&
-                      status.browserAuth?.browser?.id !== 'edge' && (
+                    <div className="kd-signin-alt">
+                      <span className="kd-muted">Another account, in another browser?</span>
+                      {otherSignInBrowsers(status.browserAuth?.browser).map((target) => (
                         <button
+                          key={target}
                           type="button"
-                          className="kd-btn"
+                          className="kd-btn kd-btn-sm"
                           disabled={busyWorkerControl}
-                          title="For a Kick account that is signed in to Microsoft Edge instead"
-                          onClick={() => void runHeaderAction({ type: 'START_BROWSER_LOGIN', browser: 'edge' })}
+                          title={`For a Kick account that is signed in to ${NAMED_BROWSER_NAMES[target]} instead`}
+                          onClick={() =>
+                            void runHeaderAction({ type: 'START_BROWSER_LOGIN', browser: target })
+                          }
                         >
-                          Sign in with Edge
+                          {`Use ${NAMED_BROWSER_SHORT_NAMES[target]}`}
                         </button>
-                      )}
+                      ))}
+                    </div>
                     <button
                       type="button"
                       className="kd-link-btn"
@@ -1642,7 +1656,9 @@ export function DashboardApp({
                   <ExtensionSetupGuide
                     auth={status.browserAuth}
                     busy={busyWorkerControl}
-                    onCopy={(what) => dispatch({ type: 'COPY_SIGN_IN_HELP', what })}
+                    onCopy={(what, browser) =>
+                      dispatch({ type: 'COPY_SIGN_IN_HELP', what, ...(browser ? { browser } : {}) })
+                    }
                     onOpenFolder={() => dispatch({ type: 'OPEN_EXTENSION_FOLDER' })}
                     onRetry={(browser) =>
                       dispatch({ type: 'START_BROWSER_LOGIN', ...(browser ? { browser } : {}) })
@@ -1789,7 +1805,9 @@ export function DashboardApp({
             onStartBrowserLogin={(browser) =>
               dispatch({ type: 'START_BROWSER_LOGIN', ...(browser ? { browser } : {}) })
             }
-            onCopySignInHelp={(what) => dispatch({ type: 'COPY_SIGN_IN_HELP', what })}
+            onCopySignInHelp={(what, browser) =>
+              dispatch({ type: 'COPY_SIGN_IN_HELP', what, ...(browser ? { browser } : {}) })
+            }
             onCancelBrowserLogin={() => dispatch({ type: 'CANCEL_BROWSER_LOGIN' })}
             onOpenExtensionFolder={() => dispatch({ type: 'OPEN_EXTENSION_FOLDER' })}
             onOpenKickWindow={() => dispatch({ type: 'TOGGLE_KICK_WINDOW', visible: true })}

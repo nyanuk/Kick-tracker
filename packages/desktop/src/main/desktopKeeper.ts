@@ -103,6 +103,7 @@ export interface DesktopKeeperActions extends Partial<AutoChatActions> {
   /** Copy a sign-in setup helper (extensions page address or extension folder path) to the clipboard. */
   copySignInHelp?(
     what: 'extensions_url' | 'extension_folder',
+    browser?: BrowserLoginTarget,
   ): Promise<{ ok: boolean; error?: string; copied?: string }>;
   cancelBrowserLogin?(): void;
   openExtensionFolder?(): Promise<{ ok: boolean; error?: string }>;
@@ -2992,7 +2993,7 @@ export function createDesktopKeeperEngine(
                 snapshot: buildSnapshot(state, desktopConfig),
               };
             }
-            const copyRes = await actions.copySignInHelp(action.what);
+            const copyRes = await actions.copySignInHelp(action.what, action.browser);
             if (!copyRes.ok) {
               return {
                 ok: false,

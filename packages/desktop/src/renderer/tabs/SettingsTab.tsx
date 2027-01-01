@@ -31,6 +31,10 @@ import {
   browserButtonLabel,
 } from '../components/BrowserSignIn.js';
 import {
+  NAMED_BROWSER_SHORT_NAMES,
+  NAMED_BROWSER_TARGETS,
+} from '../../shared/namedBrowsers.js';
+import {
   formatDateTimeCompact,
   getKickDesktopApi,
   type DesktopActionOutcome,
@@ -56,6 +60,7 @@ export interface SettingsTabProps {
   onOpenExtensionFolder?: () => Promise<DesktopActionOutcome>;
   onCopySignInHelp?: (
     what: 'extensions_url' | 'extension_folder',
+    browser?: BrowserLoginTarget,
   ) => Promise<DesktopActionOutcome>;
   onOpenKickWindow?: () => Promise<DesktopActionOutcome>;
   onClearKickSession?: () => Promise<DesktopActionOutcome>;
@@ -355,15 +360,17 @@ export function SettingsTab({
     }
   };
 
-  const handleStartBrowserLogin = async (): Promise<void> => {
+  const handleStartBrowserLogin = async (browser?: BrowserLoginTarget): Promise<void> => {
     if (!onStartBrowserLogin) return;
     setBusy(true);
     setSettingsError(null);
     setSyncFeedback(null);
     try {
-      // Browsers that can't run the companion extension (Firefox) sign in via Edge.
+      // A browser picked by name wins; otherwise browsers that can't run the
+      // companion extension (Firefox) fall back to Edge.
       const res = await onStartBrowserLogin(
-        status?.browserAuth?.browser?.supportsExtension === false ? 'edge' : undefined,
+        browser ??
+          (status?.browserAuth?.browser?.supportsExtension === false ? 'edge' : undefined),
       );
       if (!res.ok) setSettingsError(res.error);
     } finally {
@@ -654,6 +661,17 @@ export function SettingsTab({
                   ? 'Sign in with Edge'
                   : `Sign in with ${browserButtonLabel(status?.browserAuth?.browser)}`}
               </button>
+              {NAMED_BROWSER_TARGETS.map((target) => (
+                <button
+                  key={target}
+                  type="button"
+                  className="kd-btn"
+                  disabled={busy}
+                  onClick={() => void handleStartBrowserLogin(target)}
+                >
+                  {`Sign in with ${NAMED_BROWSER_SHORT_NAMES[target]}`}
+                </button>
+              ))}
               <button
                 type="button"
                 className="kd-btn"

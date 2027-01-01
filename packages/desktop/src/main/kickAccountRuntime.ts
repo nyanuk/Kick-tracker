@@ -15,6 +15,8 @@ import {
   type KickAccountId,
 } from '../shared/kickAccounts.js';
 import { createBrowserAuthBridge, type BrowserAuthBridge } from './browserAuthBridge.js';
+import { NAMED_BROWSER_EXTENSIONS_URLS } from './namedBrowsers.js';
+import { openUrlInNamedBrowser } from './openInBrowser.js';
 import type { CollectiblesCache } from './collectiblesCache.js';
 import { createCookieVault, type KickCookieVault } from './cookieVault.js';
 import { createDesktopKeeperEngine, type DesktopKeeperEngine } from './desktopKeeper.js';
@@ -161,9 +163,7 @@ export function createKickAccountRuntime(
 
   const authBridge = createBrowserAuthBridge({
     openExternalUrl: (targetUrl) => shell.openExternal(targetUrl),
-    // Edge ships with every Windows 10/11 install and registers this protocol,
-    // so it is a reliable fallback when the default browser can't run the extension.
-    openInEdge: (targetUrl) => shell.openExternal(`microsoft-edge:${targetUrl}`),
+    openInBrowser: (browser, targetUrl) => openUrlInNamedBrowser(browser, targetUrl),
     getBrowserInfo: options.getBrowserInfo,
     onCookiesReceived: async (cookies) => {
       if (!engine) {
@@ -201,7 +201,7 @@ export function createKickAccountRuntime(
     actions: {
       ...worker.actions,
       startBrowserLogin: (opts) => authBridge.startLoginFlow(opts),
-      copySignInHelp: async (what) => {
+      copySignInHelp: async (what, browser) => {
         if (what === 'extension_folder') {
           const extPath = options.resolveExtensionDistPath();
           if (!existsSync(extPath)) {
@@ -210,7 +210,13 @@ export function createKickAccountRuntime(
           clipboard.writeText(extPath);
           return { ok: true, copied: extPath };
         }
-        // Browsers that can't run the extension (Firefox) are set up in Edge instead.
+        // A browser picked by name wins; otherwise use the default browser's own
+        // page, falling back to Edge for one that can't run the extension (Firefox).
+        if (browser && browser !== 'default') {
+          const named = NAMED_BROWSER_EXTENSIONS_URLS[browser];
+          clipboard.writeText(named);
+          return { ok: true, copied: named };
+        }
         const browserInfo = options.getBrowserInfo();
         const url =
           browserInfo?.supportsExtension === false || authBridge.getStatus().launchedVia === 'edge'

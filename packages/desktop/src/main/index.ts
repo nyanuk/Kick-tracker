@@ -74,6 +74,12 @@ import {
 } from './phoneLink.js';
 import { detectDefaultBrowser, type DefaultBrowserInfo } from './defaultBrowser.js';
 import {
+  isNamedBrowserTarget,
+  NAMED_BROWSER_SHORT_NAMES,
+  NAMED_BROWSER_TARGETS,
+} from '../shared/namedBrowsers.js';
+import { openUrlInNamedBrowser, openUrlInTarget } from './openInBrowser.js';
+import {
   createCollectiblesCache,
   getMimeTypeForFilename,
   KICK_ASSET_PROTOCOL,
@@ -514,7 +520,7 @@ if (!gotSingleInstanceLock) {
       const authBridge = createBrowserAuthBridge({
         platform: 'twitch',
         openExternalUrl: (targetUrl) => shell.openExternal(targetUrl),
-        openInEdge: (targetUrl) => shell.openExternal(`microsoft-edge:${targetUrl}`),
+        openInBrowser: (browser, targetUrl) => openUrlInNamedBrowser(browser, targetUrl),
         getBrowserInfo: () => defaultBrowserInfo,
         onCookiesReceived: async (cookies) => {
           const token = cookies.find((c) => c.name === 'auth-token')?.value ?? '';
@@ -847,12 +853,15 @@ if (!gotSingleInstanceLock) {
         autoCloseMs: 15 * 60_000,
         buttons: [
           { id: 'default', label: `Open in ${browserName}`, primary: true },
-          ...(defaultBrowserInfo?.id === 'edge' ? [] : [{ id: 'edge', label: 'Open in Edge' }]),
+          ...NAMED_BROWSER_TARGETS.filter((target) => target !== defaultBrowserInfo?.id).map(
+            (target) => ({ id: target, label: `Open in ${NAMED_BROWSER_SHORT_NAMES[target]}` }),
+          ),
         ],
         onButton: (id) => {
-          void (id === 'edge'
-            ? shell.openExternal(`microsoft-edge:${STREAMALLY_BADGE_PAGE}`)
-            : shell.openExternal(STREAMALLY_BADGE_PAGE));
+          void openUrlInTarget(
+            isNamedBrowserTarget(id) ? id : undefined,
+            STREAMALLY_BADGE_PAGE,
+          );
         },
       });
     };
@@ -1035,9 +1044,7 @@ if (!gotSingleInstanceLock) {
             'This is how a badge alert looks. It stays on top of every app until you close it.',
           );
         } else if (action.type === 'STREAMALLY_OPEN_PAGE') {
-          await (action.browser === 'edge'
-            ? shell.openExternal(`microsoft-edge:${STREAMALLY_BADGE_PAGE}`)
-            : shell.openExternal(STREAMALLY_BADGE_PAGE));
+          await openUrlInTarget(action.browser, STREAMALLY_BADGE_PAGE);
         } else {
           await runStreamAlly();
         }

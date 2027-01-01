@@ -9,7 +9,9 @@ import {
   browserButtonLabel,
   BrowserSignInProgress,
   ExtensionSetupGuide,
+  otherSignInBrowsers,
 } from './BrowserSignIn.js';
+import { NAMED_BROWSER_SHORT_NAMES } from '../../shared/namedBrowsers.js';
 
 export interface TwitchBrowserSignInProps {
   auth: BrowserAuthBridgeStatus | undefined;
@@ -27,7 +29,9 @@ export function TwitchBrowserSignIn({ auth, busy, signedIn, onDispatch }: Twitch
   const [showGuide, setShowGuide] = useState(false);
   const browser = auth?.browser;
   const defaultCanRun = browser?.supportsExtension !== false;
-  const defaultIsEdge = browser?.id === 'edge';
+  // Every other browser we can launch, so a second Twitch account signed in
+  // elsewhere (Edge, Brave) can be picked up too.
+  const alternatives = otherSignInBrowsers(browser);
   const active = auth && auth.phase !== 'idle';
   const start = (target?: BrowserLoginTarget): Promise<DesktopActionOutcome> =>
     onDispatch({ type: 'TWITCH_BROWSER_LOGIN', ...(target ? { browser: target } : {}) });
@@ -48,16 +52,21 @@ export function TwitchBrowserSignIn({ auth, busy, signedIn, onDispatch }: Twitch
             Sign in with {browserButtonLabel(browser)}
           </button>
         )}
-        {(!defaultCanRun || !defaultIsEdge) && (
+        {alternatives.map((target, index) => (
           <button
+            key={target}
             type="button"
-            className={!defaultCanRun && !signedIn ? 'kd-btn kd-btn-twitch-primary' : 'kd-btn kd-btn-twitch'}
+            className={
+              !defaultCanRun && !signedIn && index === 0
+                ? 'kd-btn kd-btn-twitch-primary'
+                : 'kd-btn kd-btn-twitch'
+            }
             disabled={busy}
-            onClick={() => void start('edge')}
+            onClick={() => void start(target)}
           >
-            Sign in with Edge
+            {`Sign in with ${NAMED_BROWSER_SHORT_NAMES[target]}`}
           </button>
-        )}
+        ))}
         <button
           type="button"
           className="kd-btn"

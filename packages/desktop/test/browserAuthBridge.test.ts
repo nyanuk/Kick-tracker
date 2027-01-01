@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBrowserAuthBridge, type BrowserAuthBridge } from '../src/main/browserAuthBridge.js';
 import type { PersistedKickCookie } from '../src/main/cookieVault.js';
 import { classifyBrowserProgId, parseRegQueryProgId } from '../src/main/defaultBrowser.js';
+import type { NamedBrowserTarget } from '../src/shared/ipc.js';
 
 describe('createBrowserAuthBridge', () => {
   const bridges: BrowserAuthBridge[] = [];
@@ -265,13 +266,13 @@ describe('createBrowserAuthBridge', () => {
 
   it('flags browsers that cannot run the extension immediately and can relaunch in Edge', async () => {
     const opened: string[] = [];
-    const edgeOpened: string[] = [];
+    const named: Array<{ browser: NamedBrowserTarget; url: string }> = [];
     const bridge = createBrowserAuthBridge({
       openExternalUrl: (url) => {
         opened.push(url);
       },
-      openInEdge: (url) => {
-        edgeOpened.push(url);
+      openInBrowser: (browser, url) => {
+        named.push({ browser, url });
       },
       onCookiesReceived: async () => ({ ok: true }),
       getBrowserInfo: () => classifyBrowserProgId('FirefoxURL-308046B0AF4A39CB'),
@@ -284,11 +285,35 @@ describe('createBrowserAuthBridge', () => {
     expect(viaDefault.message).toContain("Firefox can't run");
 
     const viaEdge = await bridge.startLoginFlow({ browser: 'edge' });
-    expect(edgeOpened).toHaveLength(1);
-    expect(edgeOpened[0]).toMatch(/^https:\/\/kick\.com\/\?kt_desktop_port=\d+/);
+    expect(named).toHaveLength(1);
+    expect(named[0].browser).toBe('edge');
+    expect(named[0].url).toMatch(/^https:\/\/kick\.com\/\?kt_desktop_port=\d+/);
     expect(viaEdge.launchedVia).toBe('edge');
     expect(viaEdge.needsExtensionSetup).toBeUndefined();
     expect(viaEdge.message).toContain('Microsoft Edge');
+
+    const viaBrave = await bridge.startLoginFlow({ browser: 'brave' });
+    expect(named).toHaveLength(2);
+    expect(named[1].browser).toBe('brave');
+    expect(viaBrave.launchedVia).toBe('brave');
+    expect(viaBrave.needsExtensionSetup).toBeUndefined();
+    expect(viaBrave.message).toContain('Brave');
+  });
+
+  it('reports the error when the picked browser cannot be launched', async () => {
+    const bridge = createBrowserAuthBridge({
+      openExternalUrl: () => {},
+      openInBrowser: () => {
+        throw new Error('Brave was not found on this PC.');
+      },
+      onCookiesReceived: async () => ({ ok: true }),
+      getBrowserInfo: () => classifyBrowserProgId('ChromeHTML'),
+    });
+    bridges.push(bridge);
+
+    const status = await bridge.startLoginFlow({ browser: 'brave' });
+    expect(status.phase).toBe('error');
+    expect(status.message).toContain('Brave was not found');
   });
 });
 

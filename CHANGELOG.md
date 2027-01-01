@@ -4,6 +4,9 @@ All notable changes to Kick Tracker are documented here.
 
 ## [Unreleased]
 
+### Added
+- **Sign in through Brave:** Brave joins Edge as a browser you can sign a Kick or Twitch account in with, even when it is not your default. The app finds brave.exe itself, and the extension setup guide copies `brave://extensions`. StreamAlly badge pages and the alert popup open in Brave too.
+
 ## [0.10.3] - 2026-12-28
 
 ### Fixed

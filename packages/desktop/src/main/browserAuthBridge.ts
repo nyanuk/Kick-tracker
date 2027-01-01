@@ -4,7 +4,9 @@ import type {
   BrowserAuthBridgeStatus,
   BrowserLoginTarget,
   DefaultBrowserInfo,
+  NamedBrowserTarget,
 } from '../shared/ipc.js';
+import { NAMED_BROWSER_NAMES } from './namedBrowsers.js';
 import type { PersistedKickCookie } from './cookieVault.js';
 import { isSessionCookieName } from './kickWorker.js';
 
@@ -40,8 +42,12 @@ export interface BrowserAuthBridgeOptions {
   ) => Promise<{ ok: boolean; error?: string; username?: string }>;
   onStatusChanged?: (status: BrowserAuthBridgeStatus) => void;
   timeoutMs?: number;
-  /** Open a URL specifically in Microsoft Edge (fallback when the default browser can't run the extension). */
-  openInEdge?: (url: string) => Promise<void> | void;
+  /**
+   * Open a URL in a browser the user picked by name (Edge, Brave), rather than
+   * their default one. Used when the default can't run the extension, or when a
+   * second Kick account lives in a different browser.
+   */
+  openInBrowser?: (browser: NamedBrowserTarget, url: string) => Promise<void> | void;
   /** Detected default browser, used for messages and setup help. */
   getBrowserInfo?: () => DefaultBrowserInfo | undefined;
   /** How long to wait for the companion extension to check in before offering setup help. */
@@ -201,7 +207,9 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
 
   const browserInfo = (): DefaultBrowserInfo | undefined => options.getBrowserInfo?.();
   const launchedBrowserName = (): string =>
-    launchedVia === 'edge' ? 'Microsoft Edge' : (browserInfo()?.name ?? 'your browser');
+    launchedVia === 'default'
+      ? (browserInfo()?.name ?? 'your browser')
+      : NAMED_BROWSER_NAMES[launchedVia];
 
   function updateStatus(next: BrowserAuthBridgeStatus): BrowserAuthBridgeStatus {
     const browser = browserInfo();
@@ -380,7 +388,9 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
     async startLoginFlow(opts?: { browser?: BrowserLoginTarget }): Promise<BrowserAuthBridgeStatus> {
       closeServerAndResetToken();
       extensionSeen = false;
-      launchedVia = opts?.browser === 'edge' && options.openInEdge ? 'edge' : 'default';
+      const requested = opts?.browser;
+      launchedVia =
+        requested && requested !== 'default' && options.openInBrowser ? requested : 'default';
       const token = crypto.randomBytes(24).toString('hex');
       activeState = token;
 
@@ -430,8 +440,8 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
 
       const handoffUrl = `${site.landing}?kt_desktop_port=${boundPort}&kt_desktop_state=${token}`;
       try {
-        if (launchedVia === 'edge' && options.openInEdge) {
-          await options.openInEdge(handoffUrl);
+        if (launchedVia !== 'default' && options.openInBrowser) {
+          await options.openInBrowser(launchedVia, handoffUrl);
         } else {
           await options.openExternalUrl(handoffUrl);
         }

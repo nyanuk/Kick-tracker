@@ -2,6 +2,10 @@ import { useState } from 'react';
 import type { DesktopRendererAction, StreamAllyStatus } from '../../shared/ipc.js';
 import type { DesktopActionOutcome } from '../desktopView.js';
 import { KICK_THEME } from '../theme.js';
+import {
+  NAMED_BROWSER_SHORT_NAMES,
+  NAMED_BROWSER_TARGETS,
+} from '../../shared/namedBrowsers.js';
 
 export interface StreamAllyCardProps {
   status?: StreamAllyStatus;
@@ -84,14 +88,17 @@ export function StreamAllyCard({ status, enabled, onDispatch }: StreamAllyCardPr
           >
             Open in Opera
           </button>
-          <button
-            type="button"
-            className="kd-btn"
-            disabled={busy}
-            onClick={() => void run({ type: 'STREAMALLY_OPEN_PAGE', browser: 'edge' })}
-          >
-            Open in Edge
-          </button>
+          {NAMED_BROWSER_TARGETS.map((target) => (
+            <button
+              key={target}
+              type="button"
+              className="kd-btn"
+              disabled={busy}
+              onClick={() => void run({ type: 'STREAMALLY_OPEN_PAGE', browser: target })}
+            >
+              {`Open in ${NAMED_BROWSER_SHORT_NAMES[target]}`}
+            </button>
+          ))}
           <button
             type="button"
             className={enabled ? 'kd-btn' : 'kd-btn kd-btn-primary'}
