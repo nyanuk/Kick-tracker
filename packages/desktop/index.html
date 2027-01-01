@@ -1573,8 +1573,9 @@
         border-color: rgba(83, 252, 24, 0.4);
       }
 
-      .kd-watch-channel-active {
+      .kd-watch-channel.is-active {
         border-color: #53FC18;
+        background: rgba(83, 252, 24, 0.06);
       }
 
       .kd-watch-channel-name {
@@ -1586,6 +1587,141 @@
         font-size: 11px;
       }
 
+
+      /* Theatre mode: the player takes the window, chat stays beside it. */
+      .kd-watch-theatre {
+        grid-template-columns: minmax(0, 1fr) 320px;
+      }
+
+      .kd-watch-theatre .kd-watch-stage {
+        aspect-ratio: auto;
+        height: calc(100vh - 200px);
+        min-height: 320px;
+      }
+
+      .kd-watch-theatre .kd-watch-meta {
+        display: none;
+      }
+
+      .kd-watch-theatre .kd-watch-chat-log {
+        max-height: calc(100vh - 300px);
+      }
+
+      /* Side rail: Chat / Live now / Browse */
+      .kd-watch-panels {
+        display: flex;
+        gap: 4px;
+      }
+
+      .kd-watch-panel-tab {
+        appearance: none;
+        flex: 1;
+        padding: 5px 8px;
+        font-size: 12px;
+        font-weight: 600;
+        border-radius: 8px;
+        border: 1px solid #24292E;
+        background: #0B0E0F;
+        color: #9CA3AF;
+        cursor: pointer;
+        transition: color var(--kd-fast) ease, border-color var(--kd-fast) ease;
+      }
+
+      .kd-watch-panel-tab.is-active {
+        color: #53FC18;
+        border-color: rgba(83, 252, 24, 0.45);
+        background: rgba(83, 252, 24, 0.08);
+      }
+
+      .kd-watch-chat {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-height: 0;
+      }
+
+      .kd-watch-chat-log {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        max-height: 52vh;
+        overflow-y: auto;
+        overflow-wrap: anywhere;
+        padding: 6px;
+        border: 1px solid #24292E;
+        border-radius: 8px;
+        background: #0B0E0F;
+        font-size: 12px;
+        line-height: 1.45;
+      }
+
+      .kd-watch-chat-empty {
+        font-size: 12px;
+        padding: 4px 2px;
+      }
+
+      .kd-watch-chat-time {
+        font-size: 10px;
+        margin-right: 5px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .kd-watch-chat-user {
+        font-weight: 700;
+        color: #53FC18;
+        margin-right: 5px;
+      }
+
+      .kd-watch-chat-send {
+        display: flex;
+        gap: 6px;
+      }
+
+      .kd-watch-chat-send .kd-input {
+        min-width: 0;
+        flex: 1;
+      }
+
+      /* Browse: live channels folded under their category. */
+      .kd-watch-cat-head {
+        appearance: none;
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 8px;
+        border-radius: 8px;
+        border: 1px solid #24292E;
+        background: #14171A;
+        color: inherit;
+        cursor: pointer;
+        font-size: 12px;
+      }
+
+      .kd-watch-cat-head[aria-expanded="true"] {
+        border-color: rgba(83, 252, 24, 0.35);
+      }
+
+      .kd-watch-cat-name {
+        font-weight: 600;
+      }
+
+      .kd-watch-cat-count {
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      .kd-watch-cat-body {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding: 4px 0 6px 10px;
+      }
+
+      .kd-watch-stop {
+        align-self: flex-start;
+      }
       /* Row of extra browsers to sign a further Kick account in with. */
       .kd-signin-alt {
         display: flex;

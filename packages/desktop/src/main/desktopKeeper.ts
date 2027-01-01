@@ -3072,6 +3072,7 @@ export function createDesktopKeeperEngine(
               streamTitle: watched.streamTitle ?? null,
               category: watched.category ?? null,
               viewerCount: watched.viewerCount ?? null,
+              chatroomId: watched.chatroomId ?? null,
               resolvedAt,
               ...(watched.isLive && !watched.playbackUrl
                 ? { error: 'Kick did not return a stream address for this channel.' }

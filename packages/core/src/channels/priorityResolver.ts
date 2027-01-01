@@ -16,6 +16,8 @@ export interface ChannelLiveInfo {
   livestreamId?: string | null;
   /** IVS HLS master playlist for the live stream, when the API exposed one. */
   playbackUrl?: string | null;
+  /** Pusher chatroom id, used to subscribe to the channel{Q}s live chat. */
+  chatroomId?: number | null;
   hasError?: boolean;
 }
 

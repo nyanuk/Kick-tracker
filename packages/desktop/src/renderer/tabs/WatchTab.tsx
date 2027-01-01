@@ -3,36 +3,46 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChannelLiveInfo } from '@kick-tracker/core';
 import type { DesktopStateSnapshot } from '../../shared/ipc.js';
 import type { DesktopActionOutcome } from '../desktopView.js';
+import { liveLatencySeconds, lowLatencyConfig } from '../player/lowLatency.js';
+import {
+  appendChatMessage,
+  connectChatSocket,
+  type ChatConnectionState,
+  type ChatMessage,
+} from '../player/chatSocket.js';
 
 export interface WatchTabProps {
   snapshot: DesktopStateSnapshot;
   busy?: boolean;
   onWatch: (slug: string | null) => Promise<DesktopActionOutcome>;
   onRefresh: () => Promise<DesktopActionOutcome>;
+  onSendChat?: (channelSlug: string, text: string) => Promise<DesktopActionOutcome>;
 }
 
-/**
- * hls.js tuned to sit as close to the live edge as the stream allows.
- *
- * Kick streams through Amazon IVS, which serves low-latency HLS with partial
- * segments. `lowLatencyMode` makes hls.js follow those parts, and the small
- * sync counts plus a catch-up playback rate keep us from drifting behind after
- * a stall. Latency lands around two to four seconds, against roughly ten for
- * kick.com's own page player.
- */
-function lowLatencyConfig(): Partial<ConstructorParameters<typeof Hls>[0]> {
-  return {
-    lowLatencyMode: true,
-    enableWorker: true,
-    backBufferLength: 30,
-    liveDurationInfinity: true,
-    liveSyncDurationCount: 1,
-    liveMaxLatencyDurationCount: 6,
-    maxLiveSyncPlaybackRate: 1.5,
-    // Give up on a stalled fragment quickly instead of buffering behind the edge.
-    fragLoadingMaxRetry: 2,
-    manifestLoadingMaxRetry: 3,
-  };
+/** How much room the player gets. Theatre is the one people actually watch in. */
+export type WatchLayout = 'default' | 'theatre';
+
+/** Which panel the side rail is showing. */
+type SidePanel = 'chat' | 'live' | 'browse';
+
+const LAYOUT_STORAGE_KEY = 'kd.watch.layout';
+const PANEL_STORAGE_KEY = 'kd.watch.panel';
+
+function readStored<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
+  try {
+    const saved = window.localStorage.getItem(key);
+    return allowed.includes(saved as T) ? (saved as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function store(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Private mode or a wiped profile: the layout just won't be remembered.
+  }
 }
 
 function formatViewers(count: number | null | undefined): string {
@@ -47,14 +57,51 @@ function levelLabel(level: Level): string {
   return fps > 30 ? `${height}p${fps}` : `${height}p`;
 }
 
+function chatTime(at: number): string {
+  const d = new Date(at);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+export interface CategoryGroup {
+  category: string;
+  channels: ChannelLiveInfo[];
+  viewers: number;
+}
+
+/**
+ * Group the live channels we know about by what they are streaming.
+ *
+ * Busiest category first, and busiest channel first inside each, so the list
+ * reads the way a browse page does rather than in lookup order.
+ */
+export function groupByCategory(channels: readonly ChannelLiveInfo[]): CategoryGroup[] {
+  const groups = new Map<string, ChannelLiveInfo[]>();
+  for (const channel of channels) {
+    const key = channel.category?.trim() || 'Uncategorised';
+    const list = groups.get(key);
+    if (list) list.push(channel);
+    else groups.set(key, [channel]);
+  }
+  return [...groups.entries()]
+    .map(([category, list]) => ({
+      category,
+      channels: list.slice().sort((a, b) => (b.viewerCount ?? 0) - (a.viewerCount ?? 0)),
+      viewers: list.reduce((sum, c) => sum + (c.viewerCount ?? 0), 0),
+    }))
+    .sort((a, b) => b.viewers - a.viewers || a.category.localeCompare(b.category));
+}
+
 /**
  * The watch screen: an in-app player pulling the channel's IVS playlist
- * directly, with the live channels you follow down the side.
+ * directly, with chat, the live channels you follow, and a category browser
+ * in the rail beside it.
  */
-export function WatchTab({ snapshot, busy, onWatch, onRefresh }: WatchTabProps) {
+export function WatchTab({ snapshot, busy, onWatch, onRefresh, onSendChat }: WatchTabProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
   const [slugInput, setSlugInput] = useState('');
+  const [chatInput, setChatInput] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [latencySec, setLatencySec] = useState<number | null>(null);
   const [levels, setLevels] = useState<Level[]>([]);
@@ -62,9 +109,20 @@ export function WatchTab({ snapshot, busy, onWatch, onRefresh }: WatchTabProps) 
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
   const [needsGesture, setNeedsGesture] = useState(false);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [chatState, setChatState] = useState<ChatConnectionState>('idle');
+  const [openCategory, setOpenCategory] = useState<string | null>(null);
+  const [layout, setLayout] = useState<WatchLayout>(() =>
+    readStored(LAYOUT_STORAGE_KEY, ['default', 'theatre'] as const, 'default'),
+  );
+  const [panel, setPanel] = useState<SidePanel>(() =>
+    readStored(PANEL_STORAGE_KEY, ['chat', 'live', 'browse'] as const, 'chat'),
+  );
 
   const watch = snapshot.status.watch;
   const playbackUrl = watch?.playbackUrl ?? null;
+  const chatroomId = watch?.chatroomId ?? null;
+  const watchedSlug = watch?.slug ?? null;
 
   const liveChannels = useMemo<ChannelLiveInfo[]>(() => {
     const all = Object.values(snapshot.status.liveChannels ?? {});
@@ -72,6 +130,8 @@ export function WatchTab({ snapshot, busy, onWatch, onRefresh }: WatchTabProps) 
       .filter((channel) => channel.isLive)
       .sort((a, b) => (b.viewerCount ?? 0) - (a.viewerCount ?? 0));
   }, [snapshot.status.liveChannels]);
+
+  const categories = useMemo(() => groupByCategory(liveChannels), [liveChannels]);
 
   // Attach hls.js to the current playlist, and tear the old one down first:
   // leaking a player keeps its fragment loader running in the background.
@@ -117,22 +177,36 @@ export function WatchTab({ snapshot, busy, onWatch, onRefresh }: WatchTabProps) 
     };
   }, [playbackUrl]);
 
-  // Keep the latency readout live; hls.latency is only set in low-latency mode.
+  // How far behind the broadcast we actually are, read off the segment stamps.
   useEffect(() => {
     if (!playbackUrl) return undefined;
     const timer = setInterval(() => {
       const hls = hlsRef.current;
-      const video = videoRef.current;
-      if (!hls || !video) return;
-      const fromHls = typeof hls.latency === 'number' && hls.latency > 0 ? hls.latency : null;
-      const fromEdge =
-        typeof hls.liveSyncPosition === 'number' && hls.liveSyncPosition > 0
-          ? Math.max(0, hls.liveSyncPosition - video.currentTime)
-          : null;
-      setLatencySec(fromHls ?? fromEdge);
+      if (!hls) return;
+      setLatencySec(liveLatencySeconds(hls.playingDate ?? null, Date.now()));
     }, 1_000);
     return () => clearInterval(timer);
   }, [playbackUrl]);
+
+  // One chat socket per chatroom, dropped as soon as we switch channels.
+  useEffect(() => {
+    setMessages([]);
+    if (chatroomId === null) {
+      setChatState('idle');
+      return undefined;
+    }
+    const handle = connectChatSocket(chatroomId, {
+      onMessage: (message) => setMessages((prev) => appendChatMessage(prev, message)),
+      onState: setChatState,
+    });
+    return () => handle.close();
+  }, [chatroomId]);
+
+  // Follow the newest message, the way every chat does.
+  useEffect(() => {
+    if (panel !== 'chat') return;
+    chatEndRef.current?.scrollIntoView({ block: 'end' });
+  }, [messages, panel]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -141,14 +215,27 @@ export function WatchTab({ snapshot, busy, onWatch, onRefresh }: WatchTabProps) 
     video.muted = muted;
   }, [volume, muted]);
 
+  /**
+   * Snap straight to the live edge.
+   *
+   * The end of the buffer is the newest frame we actually hold, so seeking
+   * there lands on live in one step. hls.liveSyncPosition is only the target
+   * hls.js is drifting toward, and seeking to it leaves the catch-up rate
+   * running, which is the fast-forward you hear instead of a jump.
+   */
   const jumpToLive = useCallback((): void => {
     const hls = hlsRef.current;
     const video = videoRef.current;
-    if (!hls || !video) return;
-    const target = hls.liveSyncPosition;
+    if (!video) return;
+    const buffered = video.buffered;
+    const bufferEnd = buffered.length > 0 ? buffered.end(buffered.length - 1) : null;
+    const target = bufferEnd ?? hls?.liveSyncPosition ?? null;
     if (typeof target === 'number' && Number.isFinite(target)) {
-      video.currentTime = target;
+      // A hair short of the very end: seeking onto the boundary itself stalls.
+      video.currentTime = Math.max(0, target - 0.25);
     }
+    // Cancel any catch-up still in progress so playback resumes at normal speed.
+    video.playbackRate = 1;
     void video.play().catch(() => setNeedsGesture(true));
   }, []);
 
@@ -179,11 +266,48 @@ export function WatchTab({ snapshot, busy, onWatch, onRefresh }: WatchTabProps) 
     void video.requestFullscreen?.().catch(() => undefined);
   }, []);
 
+  const toggleLayout = useCallback((): void => {
+    setLayout((current) => {
+      const next: WatchLayout = current === 'theatre' ? 'default' : 'theatre';
+      store(LAYOUT_STORAGE_KEY, next);
+      return next;
+    });
+  }, []);
+
+  const choosePanel = useCallback((next: SidePanel): void => {
+    setPanel(next);
+    store(PANEL_STORAGE_KEY, next);
+  }, []);
+
+  const sendChat = useCallback(async (): Promise<void> => {
+    const text = chatInput.trim();
+    if (!text || !watchedSlug || !onSendChat) return;
+    setChatInput('');
+    const res = await onSendChat(watchedSlug, text);
+    if (!res.ok) setError(res.error);
+  }, [chatInput, onSendChat, watchedSlug]);
+
   const title = watch?.streamTitle ?? null;
   const name = watch?.displayName ?? watch?.slug ?? null;
+  const theatre = layout === 'theatre';
+
+  const channelButton = (channel: ChannelLiveInfo) => (
+    <button
+      key={channel.slug}
+      type="button"
+      className={`kd-watch-channel${channel.slug === watchedSlug ? ' is-active' : ''}`}
+      disabled={busy}
+      onClick={() => void startWatching(channel.slug)}
+    >
+      <span className="kd-watch-channel-name">{channel.displayName ?? channel.slug}</span>
+      <span className="kd-muted kd-watch-channel-sub">
+        {channel.category ?? 'No category'} · {formatViewers(channel.viewerCount)}
+      </span>
+    </button>
+  );
 
   return (
-    <div className="kd-watch">
+    <div className={`kd-watch${theatre ? ' kd-watch-theatre' : ''}`}>
       <div className="kd-watch-main">
         <div className="kd-watch-stage">
           {playbackUrl ? (
@@ -244,7 +368,7 @@ export function WatchTab({ snapshot, busy, onWatch, onRefresh }: WatchTabProps) 
               setMuted(false);
             }}
           />
-          <span className="kd-watch-latency" title="Seconds behind the live edge">
+          <span className="kd-watch-latency" title="Seconds behind the live broadcast">
             {latencySec === null ? '—' : `${latencySec.toFixed(1)}s behind`}
           </span>
           <button
@@ -273,6 +397,14 @@ export function WatchTab({ snapshot, busy, onWatch, onRefresh }: WatchTabProps) 
               </option>
             ))}
           </select>
+          <button
+            type="button"
+            className={`kd-btn kd-btn-sm${theatre ? ' kd-btn-primary' : ''}`}
+            title="Give the player the whole window"
+            onClick={toggleLayout}
+          >
+            Theatre
+          </button>
           <button
             type="button"
             className="kd-btn kd-btn-sm"
@@ -317,58 +449,144 @@ export function WatchTab({ snapshot, busy, onWatch, onRefresh }: WatchTabProps) 
       </div>
 
       <aside className="kd-watch-side">
-        <form
-          className="kd-watch-pick"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const slug = slugInput.trim();
-            if (!slug) return;
-            setSlugInput('');
-            void startWatching(slug);
-          }}
-        >
-          <input
-            className="kd-input"
-            placeholder="Channel name"
-            value={slugInput}
-            onChange={(e) => setSlugInput(e.target.value)}
-          />
-          <button type="submit" className="kd-btn kd-btn-sm" disabled={busy}>
-            Watch
-          </button>
-        </form>
-        <div className="kd-watch-side-title">Live now</div>
-        <div className="kd-watch-list">
-          {liveChannels.length === 0 && (
-            <div className="kd-muted kd-watch-sub">
-              No live channels yet. They appear once the app syncs your follows.
-            </div>
-          )}
-          {liveChannels.map((channel) => (
+        <div className="kd-watch-panels" role="tablist" aria-label="Watch panels">
+          {(['chat', 'live', 'browse'] as const).map((id) => (
             <button
-              key={channel.slug}
+              key={id}
               type="button"
-              className={
-                channel.slug === watch?.slug
-                  ? 'kd-watch-channel kd-watch-channel-active'
-                  : 'kd-watch-channel'
-              }
-              disabled={busy}
-              onClick={() => void startWatching(channel.slug)}
+              role="tab"
+              aria-selected={panel === id}
+              className={`kd-watch-panel-tab${panel === id ? ' is-active' : ''}`}
+              onClick={() => choosePanel(id)}
             >
-              <span className="kd-watch-channel-name">
-                {channel.displayName ?? channel.slug}
-              </span>
-              <span className="kd-muted kd-watch-channel-sub">
-                {channel.category ?? '—'} · {formatViewers(channel.viewerCount)}
-              </span>
+              {id === 'chat' ? 'Chat' : id === 'live' ? 'Live now' : 'Browse'}
             </button>
           ))}
         </div>
-        {watch?.slug && (
+
+        {panel === 'chat' && (
+          <div className="kd-watch-chat">
+            <div className="kd-watch-chat-log">
+              {messages.length === 0 ? (
+                <div className="kd-muted kd-watch-chat-empty">
+                  {chatroomId === null
+                    ? 'Pick a channel to load its chat.'
+                    : chatState === 'open'
+                      ? 'Connected. Waiting for the next message…'
+                      : 'Connecting to chat…'}
+                </div>
+              ) : (
+                messages.map((message) => (
+                  <div key={message.id} className="kd-watch-chat-line">
+                    <span className="kd-muted kd-watch-chat-time">{chatTime(message.at)}</span>
+                    <span
+                      className="kd-watch-chat-user"
+                      style={message.color ? { color: message.color } : undefined}
+                    >
+                      {message.sender}
+                    </span>
+                    <span className="kd-watch-chat-text">{message.text}</span>
+                  </div>
+                ))
+              )}
+              <div ref={chatEndRef} />
+            </div>
+            <form
+              className="kd-watch-chat-send"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void sendChat();
+              }}
+            >
+              <input
+                className="kd-input"
+                placeholder={onSendChat ? 'Send a message' : 'Sign in to chat'}
+                value={chatInput}
+                disabled={!onSendChat || !watchedSlug}
+                onChange={(e) => setChatInput(e.target.value)}
+              />
+              <button
+                type="submit"
+                className="kd-btn kd-btn-sm"
+                disabled={!onSendChat || !watchedSlug || chatInput.trim().length === 0}
+              >
+                Send
+              </button>
+            </form>
+          </div>
+        )}
+
+        {panel === 'live' && (
+          <>
+            <form
+              className="kd-watch-pick"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const slug = slugInput.trim();
+                if (!slug) return;
+                setSlugInput('');
+                void startWatching(slug);
+              }}
+            >
+              <input
+                className="kd-input"
+                placeholder="Channel name"
+                value={slugInput}
+                onChange={(e) => setSlugInput(e.target.value)}
+              />
+              <button type="submit" className="kd-btn kd-btn-sm" disabled={busy}>
+                Watch
+              </button>
+            </form>
+            <div className="kd-watch-list">
+              {liveChannels.length === 0 ? (
+                <div className="kd-muted kd-watch-chat-empty">
+                  No live channels tracked yet. Scan channels or type a name above.
+                </div>
+              ) : (
+                liveChannels.map(channelButton)
+              )}
+            </div>
+          </>
+        )}
+
+        {panel === 'browse' && (
+          <div className="kd-watch-list">
+            {categories.length === 0 ? (
+              <div className="kd-muted kd-watch-chat-empty">
+                No categories yet — they fill in as channels are scanned.
+              </div>
+            ) : (
+              categories.map((group) => (
+                <div key={group.category} className="kd-watch-cat">
+                  <button
+                    type="button"
+                    className="kd-watch-cat-head"
+                    aria-expanded={openCategory === group.category}
+                    onClick={() =>
+                      setOpenCategory((current) =>
+                        current === group.category ? null : group.category,
+                      )
+                    }
+                  >
+                    <span className="kd-watch-cat-name">{group.category}</span>
+                    <span className="kd-muted kd-watch-cat-count">
+                      {group.channels.length} · {formatViewers(group.viewers)}
+                    </span>
+                  </button>
+                  {openCategory === group.category && (
+                    <div className="kd-watch-cat-body">{group.channels.map(channelButton)}</div>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {watchedSlug && (
           <button
             type="button"
-            className="kd-btn kd-btn-sm"
+            className="kd-btn kd-btn-sm kd-watch-stop"
             disabled={busy}
             onClick={() => void startWatching(null)}
           >

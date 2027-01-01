@@ -1686,6 +1686,9 @@ export function DashboardApp({
             busy={busyWorkerControl}
             onWatch={(slug) => dispatch({ type: 'WATCH_CHANNEL', slug })}
             onRefresh={() => dispatch({ type: 'WATCH_REFRESH' })}
+            onSendChat={(channelSlug, text) =>
+              dispatch({ type: 'AUTO_CHAT_REPLY', channelSlug, text })
+            }
           />
         )}
 

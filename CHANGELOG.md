@@ -4,6 +4,18 @@ All notable changes to Kick Tracker are documented here.
 
 ## [Unreleased]
 
+## [0.13.0] - 2027-01-01
+
+### Added
+- **Live chat** on the Watch page, straight off Kick's chat socket, with a box to send messages as the signed-in account.
+- **Theatre mode**: the player takes the window and chat stays beside it. The choice is remembered, as is which side panel you had open.
+- **Browse** panel: live channels folded under their category, busiest first.
+
+### Changed
+- **Latency cut from about six seconds to about two.** Kick's IVS stream is not low-latency HLS at all — no partial segments — so hls.js could only ever play the last finished 4.2s segment, which is already a second and a half old. It does publish : the segment being encoded right now. The player rewrites those into real segments, which moves the live edge into the present.
+- **Jump to live snaps instead of fast-forwarding.** It seeks to the end of the buffer rather than nudging hls.js' sync target, and resets playback speed. Automatic catch-up after a stall is down from 1.5x to 1.1x, slow enough not to hear.
+- The seconds-behind readout now measures the frame on screen against the wall clock, from the stream's own timestamps, instead of the distance to the end of the playlist.
+
 ## [0.12.0] - 2027-01-01
 
 ### Added

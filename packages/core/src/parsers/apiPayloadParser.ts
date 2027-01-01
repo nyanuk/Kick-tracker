@@ -362,6 +362,13 @@ function parseSingleChannel(
     (livestream ? readNonEmptyString(livestream, ['playback_url', 'playbackUrl']) : null) ??
     readNonEmptyString(rawItem, ['playback_url', 'playbackUrl']);
 
+  // The chatroom id is what the live chat socket subscribes to; it hangs off
+  // the channel rather than the livestream, so it survives going offline.
+  const chatroomId =
+    readFiniteNumber(source, ['chatroom_id', 'chatroomId']) ??
+    (isRecord(source.chatroom) ? readFiniteNumber(source.chatroom, ['id']) : null) ??
+    (isRecord(rawItem.chatroom) ? readFiniteNumber(rawItem.chatroom, ['id']) : null);
+
   const info: ChannelLiveInfo = {
     slug: slug.toLowerCase(),
     isLive,
@@ -374,6 +381,7 @@ function parseSingleChannel(
   if (viewerCount !== null) info.viewerCount = Math.max(0, viewerCount);
   if (rawLivestreamId !== null) info.livestreamId = rawLivestreamId;
   if (playbackUrl !== null) info.playbackUrl = playbackUrl;
+  if (chatroomId !== null) info.chatroomId = chatroomId;
 
   return info;
 }
