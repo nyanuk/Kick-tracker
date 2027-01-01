@@ -4,6 +4,9 @@ All notable changes to Kick Tracker are documented here.
 
 ## [Unreleased]
 
+### Changed
+- `release-win.cmd` can publish the tagged release to GitHub with the installer attached. The app already knew how to check GitHub and download an update — nothing was ever published for it to find, which is why every version meant running the installer by hand.
+
 ## [0.13.4] - 2027-01-01
 
 ### Fixed

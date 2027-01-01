@@ -110,14 +110,37 @@ echo SUCCESS: %INSTALLER%
 echo.
 
 where git >nul 2>&1
-if errorlevel 1 goto :install
+if errorlevel 1 goto :publish
 choice /C YN /T 60 /D N /M "Commit everything and tag v%APP_VERSION% in git (auto-No in 60s)"
-if errorlevel 2 goto :install
+if errorlevel 2 goto :publish
 git add --renormalize . || goto :fail
 git add -A || goto :fail
 git commit -m "release: v%APP_VERSION%" || goto :fail
 git tag -a "v%APP_VERSION%" -m "Kick Tracker v%APP_VERSION%" || goto :fail
 echo Committed and tagged v%APP_VERSION%.
+
+:publish
+rem Publishing the installer to a GitHub release is what lets the app update
+rem itself: its updater reads the latest release and downloads this asset, so
+rem without this step every update means running the installer by hand.
+where gh >nul 2>&1
+if errorlevel 1 goto :install
+git rev-parse -q --verify "refs/tags/v%APP_VERSION%" >nul 2>&1
+if errorlevel 1 (
+  echo No tag v%APP_VERSION% - skipping the GitHub release.
+  goto :install
+)
+choice /C YN /T 60 /D N /M "Publish v%APP_VERSION% to GitHub for in-app update (auto-No in 60s)"
+if errorlevel 2 goto :install
+git push origin HEAD || goto :fail
+git push origin "v%APP_VERSION%" || goto :fail
+gh release view "v%APP_VERSION%" >nul 2>&1
+if errorlevel 1 (
+  gh release create "v%APP_VERSION%" "%INSTALLER%" --title "Kick Tracker v%APP_VERSION%" --notes "See CHANGELOG.md." || goto :fail
+) else (
+  gh release upload "v%APP_VERSION%" "%INSTALLER%" --clobber || goto :fail
+)
+echo Published v%APP_VERSION%. The app will offer it on its next update check.
 
 :install
 choice /C YN /T 30 /D Y /M "Install v%APP_VERSION% now (auto-Yes in 30s)"
