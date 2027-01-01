@@ -120,7 +120,10 @@ export function WatchTab({
 }: WatchTabProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
-  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const chatLogRef = useRef<HTMLDivElement | null>(null);
+  /** Whether chat sticks to the newest line; off while reading back. */
+  const followChatRef = useRef(true);
+  const lastChatTopRef = useRef(0);
   const [slugInput, setSlugInput] = useState('');
   const [chatInput, setChatInput] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -231,12 +234,20 @@ export function WatchTab({
     return () => clearInterval(timer);
   }, [playbackUrl]);
 
+  // The parent passes a new callback on every render. Kept in a ref so that
+  // doesn't restart the poll: each poll re-renders, so it would never pause.
+  const pollChatRef = useRef(onPollChat);
+  useEffect(() => {
+    pollChatRef.current = onPollChat;
+  }, [onPollChat]);
+  const canPollChat = Boolean(onPollChat);
+
   // Poll chat only while its panel is open, so a hidden panel costs nothing.
   useEffect(() => {
-    if (panel !== 'chat' || !watchedSlug || !onPollChat) return undefined;
+    if (panel !== 'chat' || !watchedSlug || !canPollChat) return undefined;
     let stopped = false;
     const tick = (): void => {
-      if (!stopped) void onPollChat();
+      if (!stopped) void pollChatRef.current?.();
     };
     tick();
     const timer = setInterval(tick, CHAT_POLL_MS);
@@ -244,13 +255,29 @@ export function WatchTab({
       stopped = true;
       clearInterval(timer);
     };
-  }, [panel, watchedSlug, onPollChat]);
+  }, [panel, watchedSlug, canPollChat]);
 
-  // Follow the newest message, the way every chat does.
+  // A different channel, or chat reopened, starts at the newest message.
   useEffect(() => {
-    if (panel !== 'chat') return;
-    chatEndRef.current?.scrollIntoView({ block: 'end' });
-  }, [messages, panel]);
+    followChatRef.current = true;
+  }, [panel, watchedSlug]);
+
+  // Follow the newest message by scrolling the chat box alone. scrollIntoView
+  // would also scroll the page, yanking it back on every chat poll.
+  useEffect(() => {
+    const log = chatLogRef.current;
+    if (panel !== 'chat' || !log || !followChatRef.current) return;
+    log.scrollTop = log.scrollHeight;
+  }, [messages, panel, watchedSlug]);
+
+  const handleChatScroll = useCallback((): void => {
+    const log = chatLogRef.current;
+    if (!log) return;
+    const gap = log.scrollHeight - log.scrollTop - log.clientHeight;
+    if (log.scrollTop < lastChatTopRef.current && gap > 2) followChatRef.current = false;
+    else if (gap < 40) followChatRef.current = true;
+    lastChatTopRef.current = log.scrollTop;
+  }, []);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -528,7 +555,7 @@ export function WatchTab({
 
         {panel === 'chat' && (
           <div className="kd-watch-chat">
-            <div className="kd-watch-chat-log">
+            <div ref={chatLogRef} className="kd-watch-chat-log" onScroll={handleChatScroll}>
               {messages.length === 0 ? (
                 <div className="kd-muted kd-watch-chat-empty">
                   {watchedSlug
@@ -558,7 +585,6 @@ export function WatchTab({
                   </div>
                 ))
               )}
-              <div ref={chatEndRef} />
             </div>
             <form
               className="kd-watch-chat-send"
