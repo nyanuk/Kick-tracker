@@ -1066,7 +1066,7 @@ export function createTwitchKeeper(options: TwitchKeeperOptions): TwitchKeeper {
         // Re-check with a fresh cookie; a GQL `currentUser: null` re-blocks if it's stale.
         await clearAuthBlocked(null);
       } else if (!hasSavedSessionCookie && twitch.runtime.username && twitch.config.enabled) {
-        await markAuthBlocked('Twitch sign-in expired while Kick Tracker was closed. Sign in again.');
+        await markAuthBlocked('Twitch sign-in expired while Kicker was closed. Sign in again.');
       }
     },
 

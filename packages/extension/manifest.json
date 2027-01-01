@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Kick Tracker",
+  "name": "Kicker",
   "version": "0.14.0",
   "description": "Track Kick XP, level ETA, streaks, reward unpacks, and keep streams alive.",
   "icons": {
@@ -10,7 +10,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Kick Tracker",
+    "default_title": "Kicker",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",

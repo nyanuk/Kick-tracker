@@ -497,7 +497,7 @@ export function TwitchTab({
       )}
       {runtimeStatus?.inAppLoginPending && (
         <div className="kd-alert kd-alert-success" role="status">
-          Twitch sign-in window is open — log in there and Kick Tracker picks up the session
+          Twitch sign-in window is open — log in there and Kicker picks up the session
           automatically.
         </div>
       )}

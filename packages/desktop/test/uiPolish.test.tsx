@@ -397,7 +397,7 @@ describe('Command palette, toasts & render performance helpers', () => {
       }),
     ).replace(/<!-- -->/g, '');
     // No build-time define under vitest -> 'dev' fallback
-    expect(html).toContain('Kick Tracker vdev');
+    expect(html).toContain('Kicker vdev');
     expect(html).toContain('About &amp; Keyboard Shortcuts');
     expect(html).toContain('Command palette');
     expect(html).toContain('Switch tabs');

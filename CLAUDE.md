@@ -1,4 +1,4 @@
-# Kick Tracker — notes for Claude
+# Kicker — notes for Claude
 
 Kick.com watch-time / drops tracker: a Windows Electron desktop app plus a
 Chrome MV3 companion extension. npm workspaces monorepo.
@@ -28,20 +28,24 @@ Chrome MV3 companion extension. npm workspaces monorepo.
   `packages/extension/manifest.json`, and `CHANGELOG.md` — bump all together.
 
 ## Machine facts
-- Repo: `D:\Kick extension`. Installed app: `E:\kicktracker\Kick Tracker`
+- Repo: `D:\Kick extension`. Installed app: under `E:\kicktracker`
   (per-user NSIS install; installer upgrades in place).
 - User data: `%APPDATA%\KickTracker` (`state.json`, `desktopConfig.json`).
 - Windows, Czech locale. User's browser: Opera GX (extension loaded unpacked —
   restart Opera or click Reload in `opera://extensions` after extension changes).
 
 ## Conventions and gotchas
+- The app was called Kick Tracker up to v0.14.0. These keep the old name on
+  purpose: `appId`, `app.setName('KickTracker')` (data folder), storage keys,
+  `@kick-tracker/*` packages, and `Kick-Tracker-Setup.exe` (older installs look
+  for exactly that file when updating). Kick Tracker Remote is a separate app.
 - Files use CRLF line endings; keep them (`.gitattributes` has `* text=auto`).
 - Another agent (Antigravity) edits this repo too. Re-read a file right before
   editing it, never overwrite changes you didn't make, and if both changed the
   same thing, ask which version to keep.
-- Don't force-close or relaunch the app blindly: Kick Tracker is single-instance,
+- Don't force-close or relaunch the app blindly: Kicker is single-instance,
   so a stuck copy makes every new launch just focus a blank window. Check for a
-  running `Kick Tracker.exe` first.
+  running `Kicker.exe` (or the older `Kick Tracker.exe`) first.
 - `.asar` files are misreported (0 bytes) by Electron-based file tools; check them
   with a real shell (`dir`, `npx asar list`).
 - Packaging can fail with EBUSY on files in `release\`; the script builds into a

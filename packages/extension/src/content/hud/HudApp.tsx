@@ -472,7 +472,7 @@ export function HudApp({
       >
         <div className="kt-title-row">
           <span className="kt-dot" />
-          <strong style={{ fontSize: '12px' }}>Kick Tracker</strong>
+          <strong style={{ fontSize: '12px' }}>Kicker</strong>
         </div>
         <span className={badgeClass}>{metrics.keeperBadge.label}</span>
       </div>

@@ -46,7 +46,7 @@ export interface DefaultBrowserInfo {
  */
 export type BrowserLoginTarget = 'default' | 'edge' | 'brave';
 
-/** The browsers Kick Tracker can launch by name, as opposed to the default one. */
+/** The browsers Kicker can launch by name, as opposed to the default one. */
 export type NamedBrowserTarget = Exclude<BrowserLoginTarget, 'default'>;
 
 export interface BrowserAuthBridgeStatus {

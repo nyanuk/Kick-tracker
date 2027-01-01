@@ -271,7 +271,7 @@ describe('desktopAuthHandoff content script helper', () => {
     expect(storage.getItem(DESKTOP_HANDOFF_STORAGE_KEY)).toBeNull();
 
     const bannerText = body.children[0].children[1].textContent;
-    expect(bannerText).toContain('Connected to Kick Tracker Desktop');
+    expect(bannerText).toContain('Connected to Kicker Desktop');
 
     // No further polling after connected
     await vi.advanceTimersByTimeAsync(5_000);
@@ -324,7 +324,7 @@ describe('desktopAuthHandoff content script helper', () => {
     const sendOffline = vi.fn(async (): Promise<ExtensionRuntimeResponse> => ({
       ok: false,
       desktopAuthStatus: 'unreachable',
-      error: 'Kick Tracker Desktop is not waiting for sign-in right now.',
+      error: 'Kicker Desktop is not waiting for sign-in right now.',
     }));
 
     const stop2 = startDesktopAuthHandoff(win2, doc2, {
@@ -334,7 +334,7 @@ describe('desktopAuthHandoff content script helper', () => {
     });
 
     await vi.waitFor(() => expect(sendOffline).toHaveBeenCalledTimes(1));
-    expect(body2.children[0].children[1].textContent).toContain('Reconnecting to Kick Tracker Desktop');
+    expect(body2.children[0].children[1].textContent).toContain('Reconnecting to Kicker Desktop');
     expect(storage2.getItem(DESKTOP_HANDOFF_STORAGE_KEY)).not.toBeNull();
 
     await vi.advanceTimersByTimeAsync(1_000);

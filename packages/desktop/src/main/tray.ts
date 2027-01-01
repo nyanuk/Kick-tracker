@@ -12,13 +12,13 @@ function normalizeSlug(slug: string | null | undefined): string | null {
 /**
  * Format the Windows system tray hover tooltip concisely within Windows' 127-char limit.
  * Examples:
- * - `Kick Tracker • Lvl 63 (75%) • Watching #1 xqc`
- * - `Kick Tracker • Lvl 63 (75%) • Stopped`
- * - `Kick Tracker • Auth Needed`
- * - `Kick Tracker • Account 2 • Lvl 7 (12%) • Watching xqc`
+ * - `Kicker • Lvl 63 (75%) • Watching #1 xqc`
+ * - `Kicker • Lvl 63 (75%) • Stopped`
+ * - `Kicker • Auth Needed`
+ * - `Kicker • Account 2 • Lvl 7 (12%) • Watching xqc`
  */
 export function buildTrayTooltip(appState: AppState, accountLabel?: string | null): string {
-  const parts: string[] = ['Kick Tracker'];
+  const parts: string[] = ['Kicker'];
   if (accountLabel) parts.push(accountLabel);
 
   if (appState.profileProgress) {
@@ -79,7 +79,7 @@ const WORKER_MODE_OPTIONS: ReadonlyArray<{ mode: DesktopWorkerMode; label: strin
 export function createTrayController(options: TrayControllerOptions): TrayController {
   const icon = nativeImage.createFromPath(options.iconPath);
   const tray = new Tray(icon);
-  tray.setToolTip('Kick Tracker');
+  tray.setToolTip('Kicker');
 
   tray.on('click', () => {
     options.onOpenDashboard();
@@ -226,7 +226,7 @@ export function createTrayController(options: TrayControllerOptions): TrayContro
     template.push(
       { type: 'separator' },
       {
-        label: 'Quit Kick Tracker',
+        label: 'Quit Kicker',
         click: () => {
           options.onQuit();
         },

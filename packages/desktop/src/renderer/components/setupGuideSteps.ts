@@ -118,12 +118,12 @@ export function deriveSetupSteps(snapshot: DesktopStateSnapshot): SetupStep[] {
     {
       id: 'welcome',
       title: 'Welcome',
-      blurb: 'What Kick Tracker does, and what it needs from you.',
+      blurb: 'What Kicker does, and what it needs from you.',
       requirement: 'none',
       done: true,
       statusLabel: '',
       detail:
-        'Kick Tracker farms Kick watch time in the background, claims your daily and 3-hour rewards, and tracks drops, badges and emotes. Setting it up takes a couple of minutes.',
+        'Kicker farms Kick watch time in the background, claims your daily and 3-hour rewards, and tracks drops, badges and emotes. Setting it up takes a couple of minutes.',
     },
     {
       id: 'account',
@@ -229,7 +229,7 @@ export function deriveSetupSteps(snapshot: DesktopStateSnapshot): SetupStep[] {
           ]
             .filter(Boolean)
             .join(' ')
-        : 'Kick Tracker can start farming by itself once your PC goes idle, and launch straight into the system tray so it never steals focus.',
+        : 'Kicker can start farming by itself once your PC goes idle, and launch straight into the system tray so it never steals focus.',
     },
     {
       id: 'done',

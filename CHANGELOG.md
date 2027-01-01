@@ -1,8 +1,11 @@
 # Changelog
 
-All notable changes to Kick Tracker are documented here.
+All notable changes to Kicker (formerly Kick Tracker) are documented here.
 
 ## [Unreleased]
+
+### Changed
+- **Renamed to Kicker.** New name in the app, tray, shortcuts, installer and browser extension. Settings, sign-ins and history carry over, and existing installs still update in place. The installer file is still `Kick-Tracker-Setup.exe`, because older versions look for that name when updating.
 
 ## [0.14.0] - 2027-01-01
 

@@ -3310,7 +3310,7 @@ export function createDesktopKeeperEngine(
               return {
                 ok: false,
                 error:
-                  'No Kick Collectibles found yet. Sign in to Kick first so Kick Tracker can download your library.',
+                  'No Kick Collectibles found yet. Sign in to Kick first so Kicker can download your library.',
                 snapshot: buildSnapshot(saved, desktopConfig),
               };
             }
@@ -4115,7 +4115,7 @@ export function createDesktopKeeperEngine(
             runtimeStatus.browserAuth = {
               phase: 'connected',
               message:
-                'Signed in inside Kick Tracker — syncing profile, drops, and reward history...',
+                'Signed in inside Kicker — syncing profile, drops, and reward history...',
             };
           }
         }

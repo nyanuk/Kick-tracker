@@ -1,5 +1,6 @@
+# Kept from the Kick Tracker days so the installer upgrades existing installs.
 appId: com.kicktracker.desktop
-productName: Kick Tracker
+productName: Kicker
 electronVersion: "45.5.0"
 directories:
   output: release
@@ -21,7 +22,8 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: Kick Tracker
+  shortcutName: Kicker
+  # v0.14.0 and older only update from an asset with this exact name.
   artifactName: Kick-Tracker-Setup.exe
   installerIcon: resources/icon.ico
   uninstallerIcon: resources/icon.ico

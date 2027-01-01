@@ -340,7 +340,7 @@ export function SettingsTab({
                 className="kd-btn kd-btn-primary"
                 onClick={() =>
                   downloadTextFile(
-                    'kick-tracker-backup.json',
+                    'kicker-backup.json',
                     exportStateToJson(state),
                     'application/json',
                   )

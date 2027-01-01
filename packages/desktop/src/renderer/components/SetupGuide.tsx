@@ -45,7 +45,7 @@ function stepRailClass(step: SetupStep, isCurrent: boolean): string {
 }
 
 /**
- * First-run setup guide: a step-by-step walk through everything Kick Tracker
+ * First-run setup guide: a step-by-step walk through everything Kicker
  * needs before it is useful. Every step reads the live snapshot, so a user who
  * is already part-way set up sees what is done and can skip ahead.
  */
@@ -343,7 +343,7 @@ export function SetupGuide({
           if (e.target === e.currentTarget) onClose();
         }}
       >
-        <div className="kd-onboard" role="dialog" aria-modal="true" aria-label="Kick Tracker setup">
+        <div className="kd-onboard" role="dialog" aria-modal="true" aria-label="Kicker setup">
           <div className="kd-onboard-head">
             <div>
               <div className="kd-onboard-kicker">Setup guide</div>

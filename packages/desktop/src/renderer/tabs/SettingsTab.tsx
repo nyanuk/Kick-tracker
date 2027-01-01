@@ -521,7 +521,7 @@ export function SettingsTab({
         setCookieDraft('');
         setSyncFeedback({
           tone: 'success',
-          message: 'Cookie imported and saved securely! Kick Tracker will remember your session across restarts.',
+          message: 'Cookie imported and saved securely! Kicker will remember your session across restarts.',
         });
       }
     } finally {
@@ -1456,7 +1456,7 @@ export function SettingsTab({
       >
         <div className="kd-grid-2">
           <div className="kd-subcard">
-            <div className="kd-muted kd-label">Kick Tracker Desktop</div>
+            <div className="kd-muted kd-label">Kicker Desktop</div>
             <div className="kd-mono kd-kpi-sm">v{APP_VERSION}</div>
             <div className="kd-muted" style={{ fontSize: '12px', marginTop: '6px' }}>
               Background watch-time keeper, drop planner and rewards tracker for Kick.

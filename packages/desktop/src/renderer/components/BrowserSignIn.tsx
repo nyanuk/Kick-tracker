@@ -159,7 +159,7 @@ export function ExtensionSetupGuide({
     <div className="kd-setup-guide">
       {unsupported && !picked && (
         <div className="kd-setup-note">
-          <strong>{browser?.name}</strong> can&apos;t run the Kick Tracker extension. Set it up in{' '}
+          <strong>{browser?.name}</strong> can&apos;t run the Kicker extension. Set it up in{' '}
           <strong>Microsoft Edge</strong> instead (already installed on Windows) — you&apos;ll sign
           in to Kick there once, and that&apos;s it.
         </div>
@@ -191,9 +191,9 @@ export function ExtensionSetupGuide({
         </li>
         <li>
           <div>
-            Click <strong>Load unpacked</strong> and choose the Kick Tracker extension folder — you
+            Click <strong>Load unpacked</strong> and choose the Kicker extension folder — you
             can paste the folder path into the picker. Already installed? Click{' '}
-            <strong>Reload</strong> on its card instead (needed after each Kick Tracker update).
+            <strong>Reload</strong> on its card instead (needed after each Kicker update).
           </div>
           <div className="kd-row" style={{ gap: '6px', flexWrap: 'nowrap' }}>
             {onCopy && (

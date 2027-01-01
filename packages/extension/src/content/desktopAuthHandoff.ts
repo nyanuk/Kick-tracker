@@ -222,11 +222,11 @@ export function startDesktopAuthHandoff(
 
     const title = doc.createElement('div');
     title.setAttribute('style', 'font-weight:700;color:#53FC18;font-size:13px;');
-    title.textContent = 'Kick Tracker Desktop Sign-In';
+    title.textContent = 'Kicker Desktop Sign-In';
 
     const message = doc.createElement('div');
     message.textContent =
-      `Step 1 of 2: Sign in to ${site} on this page — Kick Tracker Desktop will connect automatically.`;
+      `Step 1 of 2: Sign in to ${site} on this page — Kicker Desktop will connect automatically.`;
 
     const row = doc.createElement('div');
     row.setAttribute('style', 'display:flex;gap:8px;justify-content:flex-end;');
@@ -319,7 +319,7 @@ export function startDesktopAuthHandoff(
       clearStoredHandoff(win);
       stopPolling();
       setBannerState(
-        'Sign-in session timed out. Open Kick Tracker Desktop and click "Sign in with Browser" to try again.',
+        'Sign-in session timed out. Open Kicker Desktop and click "Sign in with Browser" to try again.',
         { hideSyncButton: true, tone: 'warning', dismissLabel: 'Close' },
       );
       return;
@@ -345,8 +345,8 @@ export function startDesktopAuthHandoff(
             : null;
         setBannerState(
           username
-            ? `Connected ${site} to Kick Tracker Desktop as @${username}! You can close this tab.`
-            : 'Connected to Kick Tracker Desktop! You can close this tab.',
+            ? `Connected ${site} to Kicker Desktop as @${username}! You can close this tab.`
+            : 'Connected to Kicker Desktop! You can close this tab.',
           { hideSyncButton: true, tone: 'accent', dismissLabel: 'Close' },
         );
         clearAutoDismiss();
@@ -361,7 +361,7 @@ export function startDesktopAuthHandoff(
         clearStoredHandoff(win);
         stopPolling();
         setBannerState(
-          'Sign-in session timed out. Open Kick Tracker Desktop and click "Sign in with Browser" to try again.',
+          'Sign-in session timed out. Open Kicker Desktop and click "Sign in with Browser" to try again.',
           { hideSyncButton: true, tone: 'warning', dismissLabel: 'Close' },
         );
         return;
@@ -369,7 +369,7 @@ export function startDesktopAuthHandoff(
 
       if (response.desktopAuthStatus === 'processing') {
         consecutiveUnreachable = 0;
-        setBannerState(`Step 2 of 2: Connecting your ${site} account to Kick Tracker Desktop...`, {
+        setBannerState(`Step 2 of 2: Connecting your ${site} account to Kicker Desktop...`, {
           tone: 'accent',
         });
         return;
@@ -381,12 +381,12 @@ export function startDesktopAuthHandoff(
           clearStoredHandoff(win);
           stopPolling();
           setBannerState(
-            'This sign-in link has ended. Open Kick Tracker Desktop and click "Sign in with Browser" to start a fresh connection.',
+            'This sign-in link has ended. Open Kicker Desktop and click "Sign in with Browser" to start a fresh connection.',
             { hideSyncButton: true, tone: 'warning', dismissLabel: 'Close' },
           );
           return;
         }
-        setBannerState('Reconnecting to Kick Tracker Desktop...', {
+        setBannerState('Reconnecting to Kicker Desktop...', {
           tone: 'warning',
         });
         return;
@@ -397,7 +397,7 @@ export function startDesktopAuthHandoff(
         setBannerState(response.error || `Waiting for ${site} sign-in...`, { tone: 'warning' });
       } else {
         setBannerState(
-          `Step 1 of 2: Sign in to ${site} on this page — Kick Tracker Desktop will connect automatically.`,
+          `Step 1 of 2: Sign in to ${site} on this page — Kicker Desktop will connect automatically.`,
           { tone: 'accent' },
         );
       }

@@ -1,5 +1,5 @@
 /**
- * Browsers Kick Tracker can open by name, instead of whatever the user's
+ * Browsers Kicker can open by name, instead of whatever the user's
  * default is. Edge ships with Windows and has a URL protocol, so it needs no
  * lookup; Brave has to be found on disk before it can be launched.
  */

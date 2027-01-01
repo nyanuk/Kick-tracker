@@ -157,7 +157,7 @@ export function DashboardApp({
           className="kd-card kd-muted"
           style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
         >
-          Loading Kick Tracker Dashboard...
+          Loading Kicker Dashboard...
         </div>
       </div>
     );
@@ -330,7 +330,7 @@ export function DashboardApp({
               }}
             />
             <div>
-              <h1 style={{ margin: 0, fontSize: '18px', fontWeight: 800 }}>Kick Tracker</h1>
+              <h1 style={{ margin: 0, fontSize: '18px', fontWeight: 800 }}>Kicker</h1>
               <div className="kd-muted kd-mono" style={{ fontSize: '12px' }}>
                 {appState.profileProgress?.username || 'Profile not synced'} • {metrics.levelSummaryText}
               </div>

@@ -256,6 +256,9 @@ describe('sanitizeBrowserUserAgent and isAllowedOAuthPopupUrl', () => {
     expect(sanitizeBrowserUserAgent(packagedSpacedUa)).toBe(
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.8078.109 Safari/537.36',
     );
+    expect(sanitizeBrowserUserAgent(packagedSpacedUa.replace('Kick Tracker/', 'Kicker/'))).toBe(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.8078.109 Safari/537.36',
+    );
   });
 
   it('identifies permitted OAuth popup URLs for Google, Apple, and Kick login', () => {
@@ -301,7 +304,7 @@ describe('buildTrayTooltip', () => {
       },
     };
 
-    expect(buildTrayTooltip(state)).toBe('Kick Tracker • Lvl 63 (75%) • Watching #1 xqc');
+    expect(buildTrayTooltip(state)).toBe('Kicker • Lvl 63 (75%) • Watching #1 xqc');
   });
 
   it('formats stopped and auth_blocked states accurately', () => {
@@ -323,7 +326,7 @@ describe('buildTrayTooltip', () => {
         enabled: false,
       },
     };
-    expect(buildTrayTooltip(stoppedState)).toBe('Kick Tracker • Lvl 63 (75%) • Stopped');
+    expect(buildTrayTooltip(stoppedState)).toBe('Kicker • Lvl 63 (75%) • Stopped');
 
     const authBlockedState: AppState = {
       ...base,
@@ -336,7 +339,7 @@ describe('buildTrayTooltip', () => {
         playbackState: 'auth_blocked',
       },
     };
-    expect(buildTrayTooltip(authBlockedState)).toBe('Kick Tracker • Auth Needed');
+    expect(buildTrayTooltip(authBlockedState)).toBe('Kicker • Auth Needed');
   });
 });
 

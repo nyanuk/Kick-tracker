@@ -1,4 +1,4 @@
-# Kick Tracker
+# Kicker
 
 Desktop tracker & background stream keeper for **Kick** and **Twitch** — watch-time XP & level ETA, automatic Drops farming & claiming, Twitch Channel Points auto-claim, Daily/3h Reward case unpacking & Collectibles library, Badge Radar, and Discord alerts.
 

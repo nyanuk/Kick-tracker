@@ -238,7 +238,7 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
       updateStatus({
         phase: 'waiting',
         extensionDetected: true,
-        message: `Connected to ${launchedBrowserName()}. Finish signing in to ${site.name} in the browser tab — Kick Tracker will connect automatically.`,
+        message: `Connected to ${launchedBrowserName()}. Finish signing in to ${site.name} in the browser tab — Kicker will connect automatically.`,
         ...(status.expiresAt ? { expiresAt: status.expiresAt } : {}),
       });
     }
@@ -430,7 +430,7 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
           phase: 'expired',
           message: extensionSeen
             ? 'Browser sign-in timed out after 5 minutes. Try again when ready.'
-            : `Browser sign-in timed out — ${launchedBrowserName()} never connected. Set up the Kick Tracker extension there, or use Email & password sign-in.`,
+            : `Browser sign-in timed out — ${launchedBrowserName()} never connected. Set up the Kicker extension there, or use Email & password sign-in.`,
           needsExtensionSetup: !extensionSeen,
         });
       }, timeoutMs);
@@ -458,7 +458,7 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
         return updateStatus({
           phase: 'waiting',
           needsExtensionSetup: true,
-          message: `${browser.name} can't run the Kick Tracker extension. Use Microsoft Edge instead (already on your PC), or sign in with Email & password.`,
+          message: `${browser.name} can't run the Kicker extension. Use Microsoft Edge instead (already on your PC), or sign in with Email & password.`,
           expiresAt,
         });
       }
@@ -469,7 +469,7 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
           updateStatus({
             phase: 'waiting',
             needsExtensionSetup: true,
-            message: `${launchedBrowserName()} hasn't connected yet. Already signed in there? Then the Kick Tracker extension probably isn't installed — set it up below (one time, about a minute).`,
+            message: `${launchedBrowserName()} hasn't connected yet. Already signed in there? Then the Kicker extension probably isn't installed — set it up below (one time, about a minute).`,
             expiresAt,
           });
         }
@@ -480,7 +480,7 @@ export function createBrowserAuthBridge(options: BrowserAuthBridgeOptions): Brow
 
       return updateStatus({
         phase: 'waiting',
-        message: `Opened ${launchedBrowserName()} — sign in to ${site.name} in the new tab. Kick Tracker connects automatically.`,
+        message: `Opened ${launchedBrowserName()} — sign in to ${site.name} in the new tab. Kicker connects automatically.`,
         expiresAt,
       });
     },

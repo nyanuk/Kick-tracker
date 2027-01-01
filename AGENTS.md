@@ -1,4 +1,4 @@
-# Kick Tracker — Workspace Rules
+# Kicker — Workspace Rules
 
 ## Release & In-App Update Policy
 - Whenever code changes are completed, bump the version across `package.json`, `packages/desktop/package.json`, `packages/extension/manifest.json`, and `CHANGELOG.md`, then:

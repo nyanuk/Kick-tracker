@@ -10,7 +10,7 @@ export interface ReactRootLike {
 export const HUD_HOST_ID = 'kick-tracker-hud-root';
 
 /**
- * Mount the collapsible Kick Tracker HUD inside an open ShadowRoot on `doc`
+ * Mount the collapsible Kicker HUD inside an open ShadowRoot on `doc`
  * and return an idempotent cleanup function.
  */
 export function mountHud(

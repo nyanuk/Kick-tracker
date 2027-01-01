@@ -5,18 +5,12 @@ cd /d "%~dp0"
 for /f "usebackq delims=" %%v in (`node -p "require('./packages/desktop/package.json').version"`) do set "APP_VERSION=%%v"
 echo.
 echo ==============================================
-echo   Kick Tracker release build  v%APP_VERSION%
+echo   Kicker release build  v%APP_VERSION%
 echo ==============================================
 echo.
 
-tasklist /FI "IMAGENAME eq Kick Tracker.exe" 2>nul | find /I "Kick Tracker.exe" >nul
-if not errorlevel 1 (
-  echo Closing the running Kick Tracker so it does not lock any files...
-  taskkill /IM "Kick Tracker.exe" >nul 2>&1
-  timeout /t 3 /nobreak >nul
-  taskkill /IM "Kick Tracker.exe" /F >nul 2>&1
-  timeout /t 2 /nobreak >nul
-)
+rem Kicker was called Kick Tracker up to v0.14.0, so close either one.
+for %%P in ("Kicker.exe" "Kick Tracker.exe") do call :close_app %%P
 
 echo [0/5] Checking the Electron runtime...
 set "EL_DIST=%~dp0node_modules\electron\dist"
@@ -116,7 +110,7 @@ if errorlevel 2 goto :publish
 git add --renormalize . || goto :fail
 git add -A || goto :fail
 git commit -m "release: v%APP_VERSION%" || goto :fail
-git tag -a "v%APP_VERSION%" -m "Kick Tracker v%APP_VERSION%" || goto :fail
+git tag -a "v%APP_VERSION%" -m "Kicker v%APP_VERSION%" || goto :fail
 echo Committed and tagged v%APP_VERSION%.
 
 :publish
@@ -136,7 +130,7 @@ git push origin HEAD || goto :fail
 git push origin "v%APP_VERSION%" || goto :fail
 gh release view "v%APP_VERSION%" >nul 2>&1
 if errorlevel 1 (
-  gh release create "v%APP_VERSION%" "%INSTALLER%" --title "Kick Tracker v%APP_VERSION%" --notes "See CHANGELOG.md." || goto :fail
+  gh release create "v%APP_VERSION%" "%INSTALLER%" --title "Kicker v%APP_VERSION%" --notes "See CHANGELOG.md." || goto :fail
 ) else (
   gh release upload "v%APP_VERSION%" "%INSTALLER%" --clobber || goto :fail
 )
@@ -151,6 +145,16 @@ exit /b 0
 :done
 start "" explorer.exe "%~dp0packages\desktop\release\%APP_VERSION%"
 timeout /t 120
+exit /b 0
+
+:close_app
+tasklist /FI "IMAGENAME eq %~1" 2>nul | find /I "%~1" >nul
+if errorlevel 1 exit /b 0
+echo Closing the running %~1 so it does not lock any files...
+taskkill /IM "%~1" >nul 2>&1
+timeout /t 3 /nobreak >nul
+taskkill /IM "%~1" /F >nul 2>&1
+timeout /t 2 /nobreak >nul
 exit /b 0
 
 :fail

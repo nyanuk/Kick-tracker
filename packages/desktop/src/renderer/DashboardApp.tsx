@@ -403,7 +403,7 @@ export function DashboardApp({
           className="kd-card kd-muted"
           style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
         >
-          {headerError || 'Loading Kick Tracker Desktop Dashboard...'}
+          {headerError || 'Loading Kicker Desktop Dashboard...'}
         </div>
         {!headerError && (
           <div className="kd-grid-2" aria-hidden="true">
@@ -987,7 +987,7 @@ export function DashboardApp({
             />
             <div className="kd-brand-text">
               <div className="kd-brand-title">
-                <h1>Kick Tracker</h1>
+                <h1>Kicker</h1>
                 <div className="kd-header-pills">
                   <span className="kd-badge kd-mono" style={pillStyle}>
                     {statusPill.label}
@@ -1193,7 +1193,7 @@ export function DashboardApp({
                   </button>
                 </div>
                 <div className="kd-menu-version kd-muted kd-mono">
-                  Kick Tracker v{APP_VERSION} • <kbd className="kd-kbd">Ctrl K</kbd> for commands
+                  Kicker v{APP_VERSION} • <kbd className="kd-kbd">Ctrl K</kbd> for commands
                 </div>
               </div>
             </details>
@@ -1462,7 +1462,7 @@ export function DashboardApp({
               <div className="kd-signin-pending">
                 <div style={{ color: KICK_THEME.accent, fontSize: '12px' }}>
                   Kick sign-in window is open — log in with your Kick email/password (2FA works too).
-                  Kick Tracker closes it automatically, then syncs your profile and rewards.
+                  Kicker closes it automatically, then syncs your profile and rewards.
                 </div>
                 <div className="kd-row" style={{ gap: '8px', justifyContent: 'flex-start' }}>
                   <button

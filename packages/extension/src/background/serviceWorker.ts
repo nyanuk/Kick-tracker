@@ -391,7 +391,7 @@ const DESKTOP_PRESENCE_TIMEOUT_MS = 3_000;
 const announcedDesktopStates = new Set<string>();
 
 /**
- * Tell Kick Tracker Desktop "the companion extension is installed and the Kick
+ * Tell Kicker Desktop "the companion extension is installed and the Kick
  * tab is open" as soon as a sign-in handoff starts, before the user has finished
  * logging in. The desktop app uses this to show "Connected to <browser> — sign in
  * in the tab" instead of waiting silently, and to offer setup help quickly when
@@ -439,7 +439,7 @@ export interface DesktopAuthSyncDeps {
 
 /**
  * Validate Kick session cookies from the active browser profile and forward
- * them to Kick Tracker Desktop's single-use localhost callback bridge.
+ * them to Kicker Desktop's single-use localhost callback bridge.
  */
 export async function handleDesktopAuthSync(
   port: number,
@@ -449,18 +449,18 @@ export async function handleDesktopAuthSync(
 ): Promise<ExtensionRuntimeResponse> {
   const site = DESKTOP_AUTH_SITES[platform];
   if (!Number.isInteger(port) || port < 1024 || port > 65535) {
-    return { ok: false, error: 'Invalid Kick Tracker Desktop callback port.' };
+    return { ok: false, error: 'Invalid Kicker Desktop callback port.' };
   }
   const cleanState = typeof state === 'string' ? state.trim() : '';
   if (!DESKTOP_AUTH_STATE_RE.test(cleanState)) {
-    return { ok: false, error: 'Invalid Kick Tracker Desktop state token.' };
+    return { ok: false, error: 'Invalid Kicker Desktop state token.' };
   }
 
   const getAllCookies =
     deps.getAllCookies ??
     (async (filter: { domain: string }) => {
       if (!globalThis.chrome?.cookies?.getAll) {
-        throw new Error('Browser cookies permission is unavailable. Reload the Kick Tracker extension.');
+        throw new Error('Browser cookies permission is unavailable. Reload the Kicker extension.');
       }
       return (await chrome.cookies.getAll(filter)) as DesktopAuthCookieRecord[];
     });
@@ -564,13 +564,13 @@ export async function handleDesktopAuthSync(
       return {
         ok: false,
         desktopAuthStatus: 'processing',
-        error: 'Still finishing sign-in with Kick Tracker Desktop...',
+        error: 'Still finishing sign-in with Kicker Desktop...',
       };
     }
     return {
       ok: false,
       desktopAuthStatus: 'unreachable',
-      error: 'Kick Tracker Desktop is not waiting for sign-in right now.',
+      error: 'Kicker Desktop is not waiting for sign-in right now.',
     };
   } finally {
     if (timer !== null) {

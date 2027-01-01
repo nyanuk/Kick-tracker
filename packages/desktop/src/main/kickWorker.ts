@@ -120,6 +120,7 @@ export function sanitizeBrowserUserAgent(rawUserAgent: string): string {
     .replace(/Electron\/\S+\s?/g, '')
     .replace(/@kick-tracker\/desktop\/\S+\s?/gi, '')
     .replace(/Kick\s*Tracker\/\S+\s?/gi, '')
+    .replace(/\bKicker\/\S+\s?/gi, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
 }
@@ -2219,7 +2220,7 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
       return {
         authVerified: false,
         authWarning:
-          'Cookies saved, but no Kick session_token cookie was found (kick_session alone is a guest cookie). Reload the Kick Tracker extension in your browser, or use Sign in Inside App with your Kick email and password.',
+          'Cookies saved, but no Kick session_token cookie was found (kick_session alone is a guest cookie). Reload the Kicker extension in your browser, or use Sign in Inside App with your Kick email and password.',
       };
     }
 

@@ -115,6 +115,7 @@ const AUTO_CHAT_INTERVAL_MS = 15_000;
 const DROPS_SCAN_INTERVAL_MS = 5 * 60_000;
 const BADGE_SCAN_INTERVAL_MS = 2 * 60 * 60_000;
 
+// Names the user data folder (%APPDATA%\KickTracker): changing it loses user data.
 app.setName('KickTracker');
 app.commandLine.appendSwitch('disable-quic');
 app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
@@ -576,7 +577,7 @@ if (!gotSingleInstanceLock) {
         height: 780,
         minWidth: 900,
         minHeight: 620,
-        title: 'Kick Tracker',
+        title: 'Kicker',
         backgroundColor: '#0B0E0F',
         icon: appIconPath,
         autoHideMenuBar: true,
@@ -1260,8 +1261,8 @@ if (!gotSingleInstanceLock) {
         try {
           const state = await activeRuntime().store.loadAppState();
           const opts: Electron.SaveDialogOptions = {
-            title: 'Export Kick Tracker Backup (JSON)',
-            defaultPath: `kick-tracker-backup-${formatDateStamp()}.json`,
+            title: 'Export Kicker Backup (JSON)',
+            defaultPath: `kicker-backup-${formatDateStamp()}.json`,
             filters: [{ name: 'JSON Backup', extensions: ['json'] }],
           };
           const saveResult =
@@ -1291,7 +1292,7 @@ if (!gotSingleInstanceLock) {
             return { ok: false, error: 'Invalid import mode.' };
           }
           const opts: Electron.OpenDialogOptions = {
-            title: 'Import Kick Tracker Backup (JSON)',
+            title: 'Import Kicker Backup (JSON)',
             properties: ['openFile'],
             filters: [{ name: 'JSON Backup', extensions: ['json'] }],
           };
@@ -1329,8 +1330,8 @@ if (!gotSingleInstanceLock) {
           }
           const state = await activeRuntime().store.loadAppState();
           const opts: Electron.SaveDialogOptions = {
-            title: `Export Kick Tracker ${kind === 'rewards' ? 'Rewards' : 'Channels'} (CSV)`,
-            defaultPath: `kick-tracker-${kind}-${formatDateStamp()}.csv`,
+            title: `Export Kicker ${kind === 'rewards' ? 'Rewards' : 'Channels'} (CSV)`,
+            defaultPath: `kicker-${kind}-${formatDateStamp()}.csv`,
             filters: [{ name: 'CSV Files', extensions: ['csv'] }],
           };
           const saveResult =

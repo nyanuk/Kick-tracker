@@ -4,7 +4,7 @@ cd /d "%~dp0.."
 
 echo.
 echo ==============================================
-echo   Kick Tracker - PC Setup from Source
+echo   Kicker - PC Setup from Source
 echo ==============================================
 echo.
 
@@ -43,7 +43,7 @@ echo.
 echo ==============================================
 echo   Build complete! Choose what to do next:
 echo     [1] Package ^& install Kick-Tracker-Setup.exe
-echo     [2] Launch Kick Tracker right now
+echo     [2] Launch Kicker right now
 echo     [3] Exit
 echo ==============================================
 echo.
@@ -57,7 +57,7 @@ call "%~dp0..\release-win.cmd"
 exit /b %ERRORLEVEL%
 
 :launch
-echo Starting Kick Tracker...
+echo Starting Kicker...
 call npm --workspace @kick-tracker/desktop exec electron .
 exit /b %ERRORLEVEL%
 

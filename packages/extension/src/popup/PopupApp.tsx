@@ -118,7 +118,7 @@ export function PopupApp({
   if (!appState) {
     return (
       <div className="kp-shell">
-        <div className="kp-card kp-muted">Loading Kick Tracker...</div>
+        <div className="kp-card kp-muted">Loading Kicker...</div>
       </div>
     );
   }
