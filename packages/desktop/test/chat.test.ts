@@ -239,6 +239,24 @@ describe('live chat connection', () => {
     const order = updates.map((u) => u.type);
     expect(order.indexOf('removed')).toBeGreaterThan(order.indexOf('lines'));
     expect(updates).toContainEqual({ slug: 'haiset', type: 'removedUser', senderId: 7 });
+    ws.say(
+      push('UserBannedEvent', {
+        id: 'b1',
+        user: { id: 8, username: 'bob' },
+        banned_by: { username: 'ModA' },
+        permanent: false,
+        expires_at: new Date(Date.now() + 600_000).toISOString(),
+      }),
+      push('UserUnbannedEvent', { id: 'b2', user: { username: 'bob' }, unbanned_by: { username: 'ModB' } }),
+    );
+    const logged = updates.flatMap((u) => (u.type === 'log' ? [u.entry] : []));
+    expect(logged).toMatchObject([
+      { action: 'timeout', by: 'ModA', target: 'bob', detail: '10m' },
+      { action: 'unban', by: 'ModB', target: 'bob' },
+    ]);
+    // A refused channel feed must not take the chat down with it.
+    ws.say({ id: 4, error: { code: 103 } });
+    expect(updates.some((u) => u.type === 'status' && u.status === 'polling')).toBe(false);
     chat.close();
   });
 

@@ -10,6 +10,13 @@ All notable changes to Kicker (formerly Kick Tracker) are documented here.
 - **7TV:** channel and global emotes, animated and zero-width ones included, plus the name paints and badges chatters have set.
 - Messages removed by a moderator are greyed out, and replies show who they answer.
 
+- **Watch, Mod, Stream:** pick what you do on Kick in the setup guide (one or several) and change it later in Settings. Mod and Stream turn on the mod tools below, in channels where your account is a mod or the owner.
+- **Mod buttons** on every chat message: delete, timeout with your own lengths, and ban, with Undo.
+- **User card:** click a name to see when they joined, followed and subscribed, whether they are banned, and their recent messages.
+- **Chat modes:** slow, followers only, subscribers only and emotes only.
+- **Slash commands:** `/timeout`, `/ban`, `/unban`, `/user`, `/slow`, `/followers`, `/subs`, `/emotes` and `/clear`.
+- **Mod log** of what every moderator does while the chat is open. Kick does not say who deleted a message or changed a mode.
+
 ### Changed
 - **New main screen,** laid out like kick.com: channels on the left, the stream in the middle, chat on the right.
 - The big header is now one slim top menu: Watch, Drops, Levels, Channels, Twitch and Settings, with the other pages sorted under them. Accounts and player status moved into Menu.

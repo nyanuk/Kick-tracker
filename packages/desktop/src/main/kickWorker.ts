@@ -40,6 +40,8 @@ import {
   type ChatHistoryLine,
   type ChatSendOutcome,
 } from './kickChat.js';
+import { moderateKickChat } from './kickModeration.js';
+import type { ChatModRequest, ChatModResult } from '../shared/chatMod.js';
 import { installResourceFilter, type ResourceFilterSession } from './resourceFilter.js';
 
 export const KICK_WORKER_PARTITION = 'persist:kick';
@@ -1585,6 +1587,8 @@ export interface KickWorkerManagerOptions {
 
 export interface KickWorkerManager {
   actions: DesktopKeeperActions;
+  /** Look someone up or moderate a chat as this account. */
+  moderateChat(slug: string, request: ChatModRequest): Promise<ChatModResult>;
   getWebContentsId(): number | null;
   getSessionFetch(): typeof fetch | undefined;
   syncDesktopConfig(nextConfig: DesktopConfig): Promise<void>;
@@ -2594,6 +2598,16 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
 
   return {
     actions,
+
+    async moderateChat(slug: string, request: ChatModRequest): Promise<ChatModResult> {
+      return moderateKickChat({
+        slug,
+        request,
+        sessionToken: decodeCookieToken(await readRawSessionToken()),
+        fetchFn: resolveSessionFetch() ?? globalThis.fetch,
+      });
+    },
+
 
     getWebContentsId(): number | null {
       if (!workerWindow || workerWindow.isDestroyed()) {

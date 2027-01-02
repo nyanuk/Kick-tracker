@@ -16,7 +16,21 @@ import {
   type ChatterStyle,
   type SevenTvEmote,
 } from '../../shared/chat.js';
+import {
+  CHAT_COMMANDS,
+  formatMinutes,
+  parseChatCommand,
+  type ChatModRequest,
+  type UserRole,
+  wantsModTools,
+} from '../../shared/chatMod.js';
+import { Icon } from '../components/Icon.js';
 import type { DesktopActionOutcome } from '../desktopView.js';
+import { ChatModesPanel } from './ChatModesPanel.js';
+import { chatTime } from './chatTime.js';
+import { ModLog } from './ModLog.js';
+import { UserCard } from './UserCard.js';
+import type { Moderation } from './useModeration.js';
 
 /** Kick draws these itself and sends no artwork, so they get a small glyph. */
 const ROLE_GLYPHS: Record<string, { glyph: string; color: string }> = {
@@ -70,15 +84,22 @@ interface ChatRowProps {
   style: ChatterStyle | undefined;
   emotes: Record<string, SevenTvEmote>;
   removed: boolean;
-}
-
-function chatTime(at: number): string {
-  const d = new Date(at);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  onUser?: (username: string) => void;
+  /** Set when this line can be moderated. */
+  onModerate?: (request: ChatModRequest) => void;
+  timeoutMinutes?: readonly number[];
 }
 
 // Memoized: a busy chat re-renders several times a second, old lines never do.
-export const ChatRow = memo(function ChatRow({ line, style, emotes, removed }: ChatRowProps) {
+export const ChatRow = memo(function ChatRow({
+  line,
+  style,
+  emotes,
+  removed,
+  onUser,
+  onModerate,
+  timeoutMinutes = [],
+}: ChatRowProps) {
   const parts = useMemo(() => parseChatMessage(line.text, emotes), [line.text, emotes]);
   return (
     <div className={`kd-chat-line${removed ? ' is-removed' : ''}`}>
@@ -88,9 +109,15 @@ export const ChatRow = memo(function ChatRow({ line, style, emotes, removed }: C
         <Badge key={`${badge.id}-${i}`} badge={badge} />
       ))}
       {style?.badge && <Badge badge={style.badge} />}
-      <span className="kd-chat-name" style={nameStyle(line, style)} title={style?.paint?.name}>
+      <button
+        type="button"
+        className="kd-chat-name-btn kd-chat-name"
+        style={nameStyle(line, style)}
+        title={style?.paint?.name}
+        onClick={() => onUser?.(line.sender)}
+      >
         {line.sender}
-      </span>
+      </button>
       <span className="kd-muted">: </span>
       <span className="kd-chat-text">
         {parts.map((part, i) => {
@@ -117,6 +144,41 @@ export const ChatRow = memo(function ChatRow({ line, style, emotes, removed }: C
         })}
       </span>
       {removed && <span className="kd-muted kd-chat-removed-tag"> (removed)</span>}
+      {onModerate && (
+        <span className="kd-chat-mod" role="group" aria-label={`Moderate ${line.sender}`}>
+          {!removed && (
+            <button
+              type="button"
+              className="kd-icon-btn"
+              title="Delete message"
+              aria-label="Delete message"
+              onClick={() => onModerate({ type: 'delete', messageId: line.id })}
+            >
+              <Icon name="trash" />
+            </button>
+          )}
+          {timeoutMinutes.map((minutes) => (
+            <button
+              key={minutes}
+              type="button"
+              className="kd-icon-btn"
+              title={`Time out for ${formatMinutes(minutes)}`}
+              onClick={() => onModerate({ type: 'timeout', username: line.sender, minutes })}
+            >
+              {formatMinutes(minutes)}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="kd-icon-btn kd-icon-btn-danger"
+            title="Ban"
+            aria-label={`Ban ${line.sender}`}
+            onClick={() => onModerate({ type: 'ban', username: line.sender })}
+          >
+            <Icon name="ban" />
+          </button>
+        </span>
+      )}
     </div>
   );
 });
@@ -124,16 +186,100 @@ export const ChatRow = memo(function ChatRow({ line, style, emotes, removed }: C
 export interface ChatPanelProps {
   chat: ChatState;
   onSend?: (text: string) => Promise<DesktopActionOutcome>;
+  roles?: readonly UserRole[];
+  moderation?: Moderation;
+  timeoutMinutes?: readonly number[];
+  /** The signed-in account, whose own lines get no ban button. */
+  myUsername?: string | null;
 }
 
-export function ChatPanel({ chat, onSend }: ChatPanelProps) {
+/** Kick refuses to moderate the streamer, and nobody bans themselves. */
+function canActOn(line: ChatLine, myUsername: string | null): boolean {
+  return (
+    line.sender.toLowerCase() !== myUsername?.toLowerCase() &&
+    !line.badges.some((badge) => badge.id === 'broadcaster')
+  );
+}
+
+/** What to say once an action went through, and how to take it back. */
+function describeDone(request: ChatModRequest): { text: string; undo?: ChatModRequest } | null {
+  switch (request.type) {
+    case 'ban':
+      return {
+        text: `Banned ${request.username}`,
+        undo: { type: 'unban', username: request.username },
+      };
+    case 'timeout':
+      return {
+        text: `Timed out ${request.username} for ${formatMinutes(request.minutes)}`,
+        undo: { type: 'unban', username: request.username },
+      };
+    case 'unban':
+      return { text: `${request.username} can chat again` };
+    case 'clear':
+      return { text: 'Chat cleared' };
+    default:
+      return null;
+  }
+}
+
+export function ChatPanel({
+  chat,
+  onSend,
+  roles = [],
+  moderation,
+  timeoutMinutes = [],
+  myUsername = null,
+}: ChatPanelProps) {
   const logRef = useRef<HTMLDivElement | null>(null);
   /** Whether chat sticks to the newest line; off while reading back. */
   const followRef = useRef(true);
   const lastTopRef = useRef(0);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const [paused, setPaused] = useState(false);
+  /** Held still under a mod's mouse, so a button never slides onto someone else. */
+  const [held, setHeld] = useState(false);
   const [input, setInput] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState<'chat' | 'log'>('chat');
+  const [modesOpen, setModesOpen] = useState(false);
+  const [modBusy, setModBusy] = useState(false);
+  const [cardUser, setCardUser] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [notice, setNotice] = useState<{ text: string; undo?: ChatModRequest } | null>(null);
+  const [ownDeletes, setOwnDeletes] = useState<ReadonlySet<string>>(() => new Set());
+
+  const showLog = wantsModTools(roles);
+  const canModerate = showLog && moderation?.canModerate === true;
+  const ask = moderation?.ask;
+
+  const moderate = useCallback(
+    async (request: ChatModRequest): Promise<void> => {
+      if (!ask) return;
+      setError(null);
+      setNotice(null);
+      setModBusy(true);
+      const res = await ask(request);
+      setModBusy(false);
+      if (!res.ok) {
+        setError(res.error ?? 'That did not work');
+        return;
+      }
+      if (request.type === 'delete') {
+        setOwnDeletes((current) => new Set([...current, `delete:${request.messageId}`]));
+      }
+      setNotice(describeDone(request));
+      setRevision((n) => n + 1);
+    },
+    [ask],
+  );
+  const closeCard = useCallback(() => setCardUser(null), []);
+
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timer = setTimeout(() => setNotice(null), 8_000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   const setFollow = useCallback((follow: boolean): void => {
     followRef.current = follow;
@@ -143,13 +289,18 @@ export function ChatPanel({ chat, onSend }: ChatPanelProps) {
   useEffect(() => {
     setFollow(true);
     setError(null);
+    setNotice(null);
+    setCardUser(null);
+    setModesOpen(false);
+    setView('chat');
+    setOwnDeletes(new Set());
   }, [chat.slug, setFollow]);
 
   // Scroll the chat box alone. scrollIntoView would also move the page.
   useEffect(() => {
     const log = logRef.current;
-    if (log && followRef.current) log.scrollTop = log.scrollHeight;
-  }, [chat.lines, chat.emotes, chat.styles, chat.slug]);
+    if (log && followRef.current && !held) log.scrollTop = log.scrollHeight;
+  }, [chat.lines, chat.emotes, chat.styles, chat.slug, view, held]);
 
   const handleScroll = useCallback((): void => {
     const log = logRef.current;
@@ -162,7 +313,27 @@ export function ChatPanel({ chat, onSend }: ChatPanelProps) {
 
   const send = async (): Promise<void> => {
     const text = input.trim();
-    if (!text || !chat.slug || !onSend) return;
+    if (!text || !chat.slug) return;
+    const command = parseChatCommand(text);
+    if (command) {
+      if (command.kind === 'error') {
+        setError(command.error);
+        return;
+      }
+      if (command.kind === 'user') {
+        setInput('');
+        setCardUser(command.username);
+        return;
+      }
+      if (!canModerate) {
+        setError('You are not a mod in this chat');
+        return;
+      }
+      setInput('');
+      await moderate(command.request);
+      return;
+    }
+    if (!onSend) return;
     setInput('');
     setError(null);
     setFollow(true);
@@ -177,10 +348,43 @@ export function ChatPanel({ chat, onSend }: ChatPanelProps) {
   return (
     <div className="kd-chat">
       <div className="kd-chat-head">
-        <strong>Chat</strong>
+        {showLog ? (
+          <div className="kd-chat-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'chat'}
+              onClick={() => setView('chat')}
+            >
+              Chat
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'log'}
+              onClick={() => setView('log')}
+            >
+              Mod log
+              {chat.log.length > 0 && <span className="kd-muted">{chat.log.length}</span>}
+            </button>
+            {canModerate && chat.modes && (
+              <button
+                type="button"
+                aria-expanded={modesOpen}
+                onClick={() => setModesOpen((open) => !open)}
+              >
+                Modes
+              </button>
+            )}
+          </div>
+        ) : (
+          <strong>Chat</strong>
+        )}
         {chat.slug && (
           <span className="kd-muted kd-chat-status">
-            {chat.status === 'live'
+            {held && view === 'chat'
+              ? 'Paused'
+              : chat.status === 'live'
               ? 'Live'
               : chat.status === 'polling'
                 ? 'Reconnecting…'
@@ -188,8 +392,38 @@ export function ChatPanel({ chat, onSend }: ChatPanelProps) {
           </span>
         )}
       </div>
+      {modesOpen && canModerate && chat.modes && (
+        <ChatModesPanel
+          modes={chat.modes}
+          busy={modBusy}
+          onChange={(patch) => void moderate({ type: 'modes', patch })}
+        />
+      )}
       <div className="kd-chat-body">
-        <div ref={logRef} className="kd-chat-log" onScroll={handleScroll}>
+        {cardUser && ask && (
+          <UserCard
+            key={cardUser}
+            username={cardUser}
+            lines={chat.lines.filter((l) => l.sender.toLowerCase() === cardUser.toLowerCase())}
+            canModerate={canModerate}
+            timeoutMinutes={timeoutMinutes}
+            revision={revision}
+            ask={ask}
+            onAction={(request) => void moderate(request)}
+            onClose={closeCard}
+          />
+        )}
+        {view === 'log' && (
+          <ModLog entries={chat.log} ownDeletes={ownDeletes} onUser={setCardUser} />
+        )}
+        <div
+          ref={logRef}
+          className="kd-chat-log"
+          hidden={view === 'log'}
+          onScroll={handleScroll}
+          onMouseEnter={() => setHeld(canModerate)}
+          onMouseLeave={() => setHeld(false)}
+        >
           {chat.lines.length === 0 ? (
             <div className="kd-muted kd-watch-note">
               {chat.slug ? 'Loading chat…' : 'Pick a channel to load its chat.'}
@@ -202,11 +436,16 @@ export function ChatPanel({ chat, onSend }: ChatPanelProps) {
                 style={line.senderId === null ? undefined : chat.styles[line.senderId]}
                 emotes={chat.emotes}
                 removed={chat.removed.has(line.id)}
+                onUser={setCardUser}
+                onModerate={
+                  canModerate && canActOn(line, myUsername) ? moderate : undefined
+                }
+                timeoutMinutes={timeoutMinutes}
               />
             ))
           )}
         </div>
-        {paused && (
+        {paused && view === 'chat' && (
           <button
             type="button"
             className="kd-btn kd-btn-sm kd-chat-resume"
@@ -220,7 +459,43 @@ export function ChatPanel({ chat, onSend }: ChatPanelProps) {
           </button>
         )}
       </div>
-      {error && <div className="kd-alert kd-chat-error">{error}</div>}
+      {error && (
+        <div className="kd-alert kd-chat-error" role="alert">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div className="kd-chat-notice" role="status">
+          <span>{notice.text}</span>
+          {notice.undo && (
+            <button
+              type="button"
+              className="kd-btn kd-btn-sm"
+              onClick={() => notice.undo && void moderate(notice.undo)}
+            >
+              Undo
+            </button>
+          )}
+        </div>
+      )}
+      {canModerate && /^\/\S*$/.test(input) && (
+        <ul className="kd-chat-commands">
+          {CHAT_COMMANDS.filter((c) => c.usage.startsWith(input.toLowerCase())).map((c) => (
+            <li key={c.usage}>
+              <button
+                type="button"
+                onClick={() => {
+                  setInput(`${c.usage.split(' ')[0]} `);
+                  inputRef.current?.focus();
+                }}
+              >
+                <code>{c.usage}</code>
+                <span className="kd-muted">{c.does}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <form
         className="kd-chat-send"
         onSubmit={(e) => {
@@ -229,6 +504,7 @@ export function ChatPanel({ chat, onSend }: ChatPanelProps) {
         }}
       >
         <input
+          ref={inputRef}
           className="kd-input"
           placeholder="Send a message"
           aria-label="Chat message"

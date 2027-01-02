@@ -4,6 +4,7 @@ import type { DesktopStateSnapshot } from '../../shared/ipc.js';
 /** Steps of the first-run setup guide, in the order they are shown. */
 export type SetupStepId =
   | 'welcome'
+  | 'role'
   | 'account'
   | 'extension'
   | 'channels'
@@ -39,6 +40,7 @@ export interface SetupStep {
 
 export const SETUP_STEP_IDS: readonly SetupStepId[] = [
   'welcome',
+  'role',
   'account',
   'extension',
   'channels',
@@ -124,6 +126,18 @@ export function deriveSetupSteps(snapshot: DesktopStateSnapshot): SetupStep[] {
       statusLabel: '',
       detail:
         'Kicker farms Kick watch time in the background, claims your daily and 3-hour rewards, and tracks drops, badges and emotes. Setting it up takes a couple of minutes.',
+    },
+    {
+      id: 'role',
+      title: 'What you do on Kick',
+      blurb: 'Pick one or more, and the app shows the tools for it.',
+      requirement: 'recommended',
+      done: desktopConfig.roles.length > 0,
+      statusLabel:
+        desktopConfig.roles.length > 0
+          ? desktopConfig.roles.map((role) => role[0].toUpperCase() + role.slice(1)).join(', ')
+          : 'Not picked yet',
+      detail: 'You can change this later in Settings, under Watch, Mod & Stream.',
     },
     {
       id: 'account',

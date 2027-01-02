@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ChatBadge, ChatLine, ChatUpdate } from '../shared/chat.js';
+import { formatMinutes } from '../shared/chatMod.js';
+import { parseChatModes } from './kickModeration.js';
 import { createSevenTvClient, type SevenTvClient } from './sevenTv.js';
 
 /**
@@ -261,6 +263,36 @@ export function createLiveChat(options: LiveChatOptions): LiveChat {
       }, POLL_MS);
     };
 
+    const loadModes = async (): Promise<void> => {
+      if (!target) return;
+      const data = await request(`${WEB_API}/channels/${target.channelId}/chat/settings`);
+      const modes = parseChatModes(data?.data);
+      if (!stopped && modes) emit({ slug, type: 'modes', modes, at: Date.now() });
+    };
+
+    const logBan = (payload: Json, lifted = false): void => {
+      const name = asRecord(payload.user)?.username;
+      const by = asRecord(lifted ? payload.unbanned_by : payload.banned_by)?.username;
+      if (typeof name !== 'string') return;
+      const now = Date.now();
+      const until = typeof payload.expires_at === 'string' ? Date.parse(payload.expires_at) : NaN;
+      const timeout = !lifted && payload.permanent !== true && Number.isFinite(until);
+      emit({
+        slug,
+        type: 'log',
+        entry: {
+          id: `ban:${typeof payload.id === 'string' ? payload.id : `${name}:${now}`}:${lifted}`,
+          at: now,
+          action: lifted ? 'unban' : timeout ? 'timeout' : 'ban',
+          by: typeof by === 'string' ? by : null,
+          target: name,
+          ...(timeout
+            ? { detail: formatMinutes(Math.max(1, Math.round((until - now) / 60_000))) }
+            : {}),
+        },
+      });
+    };
+
     const handleEvent = (event: string, payload: Json): void => {
       switch (event.split('\\').pop()) {
         case 'ChatMessageEvent': {
@@ -272,7 +304,13 @@ export function createLiveChat(options: LiveChatOptions): LiveChat {
           const id = asRecord(payload.message)?.id;
           if (typeof id === 'string') {
             flush();
-            emit({ slug, type: 'removed', ids: [id] });
+            emit({
+              slug,
+              type: 'removed',
+              ids: [id],
+              at: Date.now(),
+              ...(payload.aiModerated === true ? { by: 'Kick AutoMod' } : {}),
+            });
           }
           return;
         }
@@ -282,11 +320,20 @@ export function createLiveChat(options: LiveChatOptions): LiveChat {
             flush();
             emit({ slug, type: 'removedUser', senderId });
           }
+          logBan(payload);
+          return;
+        }
+        case 'UserUnbannedEvent':
+          logBan(payload, true);
+          return;
+        case 'ChatSettingsChanged': {
+          const modes = parseChatModes(payload.settings);
+          if (modes) emit({ slug, type: 'modes', modes, at: Date.now() });
           return;
         }
         case 'ChatroomClearEvent':
           flush();
-          emit({ slug, type: 'cleared' });
+          emit({ slug, type: 'cleared', at: Date.now() });
           return;
       }
     };
@@ -344,6 +391,7 @@ export function createLiveChat(options: LiveChatOptions): LiveChat {
       }
       socket = ws;
       const SUBSCRIBE_ID = 2;
+      const CHANNEL_SUBSCRIBE_ID = 4;
       const heard = (): void => {
         if (silenceTimer) clearTimeout(silenceTimer);
         silenceTimer = setTimeout(() => ws.close(), SILENCE_MS);
@@ -363,6 +411,8 @@ export function createLiveChat(options: LiveChatOptions): LiveChat {
         );
       };
       const handleReply = (reply: Json): void => {
+        // Without the channel feed only mode changes are missed; chat itself works.
+        if (reply.id === CHANNEL_SUBSCRIBE_ID) return;
         if (reply.error) {
           ws.close();
           return;
@@ -374,6 +424,13 @@ export function createLiveChat(options: LiveChatOptions): LiveChat {
             JSON.stringify({
               subscribe: { channel: `chatrooms.${room.chatroomId}.v2` },
               id: SUBSCRIBE_ID,
+            }),
+          );
+          // Chat mode changes are announced on the channel, not the chatroom.
+          ws.send(
+            JSON.stringify({
+              subscribe: { channel: `channel_${room.channelId}` },
+              id: CHANNEL_SUBSCRIBE_ID,
             }),
           );
           return;
@@ -388,6 +445,7 @@ export function createLiveChat(options: LiveChatOptions): LiveChat {
           emit({ slug, type: 'status', status: 'live' });
           // Fill in whatever was said before we joined.
           void loadHistory();
+          void loadModes();
           return;
         }
         const data = asRecord(asRecord(asRecord(reply.push)?.pub)?.data);

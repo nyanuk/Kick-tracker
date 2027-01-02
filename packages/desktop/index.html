@@ -1935,6 +1935,253 @@
         line-height: 1;
       }
 
+      .kd-chat-name-btn {
+        appearance: none;
+        padding: 0;
+        border: none;
+        background-color: transparent;
+        color: inherit;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .kd-chat-name-btn:hover {
+        text-decoration: underline;
+      }
+
+      .kd-chat-log[hidden] {
+        display: none;
+      }
+
+      .kd-chat-tabs {
+        display: flex;
+        gap: 4px;
+      }
+
+      .kd-chat-tabs button,
+      .kd-chat-commands button {
+        appearance: none;
+        border: none;
+        background: none;
+        color: #9CA3AF;
+        font: inherit;
+        cursor: pointer;
+      }
+
+      .kd-chat-tabs button {
+        display: inline-flex;
+        gap: 6px;
+        padding: 4px 8px;
+        border-radius: 8px;
+      }
+
+      .kd-chat-tabs button:hover,
+      .kd-chat-commands button:hover {
+        color: #F9FAFB;
+      }
+
+      .kd-chat-tabs button[aria-selected='true'],
+      .kd-chat-tabs button[aria-expanded='true'] {
+        background: #24292E;
+        color: #F9FAFB;
+      }
+
+      .kd-chat-line {
+        position: relative;
+      }
+
+      /* Over the end of the line, so showing it never moves the text. */
+      .kd-chat-mod {
+        position: absolute;
+        top: 0;
+        right: 0;
+        display: flex;
+        gap: 2px;
+        padding: 2px;
+        border: 1px solid #30363C;
+        border-radius: 8px;
+        background: #1E2328;
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .kd-chat-line:hover .kd-chat-mod,
+      .kd-chat-mod:focus-within {
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      .kd-icon-btn {
+        appearance: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 24px;
+        height: 24px;
+        padding: 0 4px;
+        border: none;
+        border-radius: 6px;
+        background: none;
+        color: #D1D5DB;
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        cursor: pointer;
+      }
+
+      .kd-icon-btn:hover {
+        background: #30363C;
+        color: #F9FAFB;
+      }
+
+      .kd-icon-btn-danger:hover {
+        color: #F87171;
+      }
+
+      .kd-modlog {
+        margin: 0;
+        list-style: none;
+      }
+
+      .kd-modlog-row {
+        display: flex;
+        gap: 4px;
+        padding: 4px 0;
+      }
+
+      .kd-modlog-text {
+        display: block;
+      }
+
+      .kd-chat-modes {
+        display: grid;
+        gap: 8px;
+        padding: 12px;
+        border-bottom: 1px solid #24292E;
+        font-size: 13px;
+      }
+
+      .kd-chat-modes label {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        min-height: 32px;
+      }
+
+      .kd-chat-modes select {
+        width: 128px;
+      }
+
+      .kd-user-card {
+        position: absolute;
+        z-index: 2;
+        inset: 8px 8px auto;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        max-height: calc(100% - 16px);
+        padding: 12px;
+        border: 1px solid #30363C;
+        border-radius: 12px;
+        background: #1A1E22;
+        font-size: 13px;
+      }
+
+      .kd-user-card header {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .kd-user-card header > div {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .kd-user-card header img {
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        object-fit: cover;
+      }
+
+      .kd-user-banned {
+        color: #F87171;
+        font-size: 12px;
+      }
+
+      .kd-user-card dl {
+        display: grid;
+        gap: 4px;
+        margin: 0;
+      }
+
+      .kd-user-card dl > div {
+        display: flex;
+        justify-content: space-between;
+      }
+
+      .kd-user-card dt {
+        color: #9CA3AF;
+      }
+
+      .kd-user-card dd {
+        margin: 0;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .kd-user-actions {
+        display: grid;
+        gap: 8px;
+      }
+
+      .kd-user-actions > div {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+
+      .kd-user-messages {
+        min-height: 40px;
+        max-height: 240px;
+        overflow-y: auto;
+        overflow-wrap: anywhere;
+        line-height: 1.5;
+      }
+
+      .kd-chat-notice {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 8px 12px;
+        border-top: 1px solid #24292E;
+        font-size: 12px;
+      }
+
+      .kd-chat-commands {
+        max-height: 200px;
+        margin: 0;
+        padding: 8px;
+        overflow-y: auto;
+        border-top: 1px solid #24292E;
+        list-style: none;
+        font-size: 12px;
+      }
+
+      .kd-chat-commands button {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        width: 100%;
+        padding: 6px 4px;
+        text-align: left;
+      }
+
+      .kd-chat-commands code {
+        color: #F9FAFB;
+      }
+
       .kd-chat-name {
         font-weight: 700;
       }

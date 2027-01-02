@@ -10,6 +10,7 @@ import {
   type KickDesktopApi,
 } from '../shared/ipc.js';
 import type { ChatUpdate } from '../shared/chat.js';
+import type { ChatModRequest, ChatModResult } from '../shared/chatMod.js';
 
 const kickDesktopApi: KickDesktopApi = {
   getSnapshot(): Promise<DesktopStateSnapshot> {
@@ -72,6 +73,14 @@ const kickDesktopApi: KickDesktopApi = {
 
   openChat(slug: string | null): Promise<void> {
     return ipcRenderer.invoke(IPC_CHANNELS.OPEN_CHAT, slug) as Promise<void>;
+  },
+
+  moderateChat(slug: string, request: ChatModRequest): Promise<ChatModResult> {
+    return ipcRenderer.invoke(
+      IPC_CHANNELS.MODERATE_CHAT,
+      slug,
+      request,
+    ) as Promise<ChatModResult>;
   },
 
   subscribeChat(listener: (update: ChatUpdate) => void): () => void {

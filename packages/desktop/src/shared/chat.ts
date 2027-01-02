@@ -3,6 +3,12 @@
  * Kick and 7TV) and the renderer (which draws the lines).
  */
 
+import {
+  describeModeChanges,
+  type ChatModes,
+  type ModLogEntry,
+} from './chatMod.js';
+
 export interface ChatBadge {
   /** Kick's badge type ("moderator", "subscriber"…) or the badge's own name. */
   id: string;
@@ -51,15 +57,20 @@ export type ChatUpdate = { slug: string } & (
   | { type: 'reset' }
   | { type: 'status'; status: ChatConnection }
   | { type: 'lines'; lines: ChatLine[] }
-  | { type: 'removed'; ids: string[] }
+  /** `at` is set when it just happened, which also puts it in the mod log. */
+  | { type: 'removed'; ids: string[]; at?: number; by?: string }
   | { type: 'removedUser'; senderId: number }
-  | { type: 'cleared' }
+  | { type: 'cleared'; at?: number }
+  | { type: 'log'; entry: ModLogEntry }
+  | { type: 'modes'; modes: ChatModes; at?: number }
   | { type: 'emotes'; emotes: Record<string, SevenTvEmote> }
   | { type: 'styles'; styles: Record<number, ChatterStyle> }
 );
 
 /** Lines kept on screen. */
 export const MAX_CHAT_LINES = 300;
+/** Mod log entries kept while the chat is open. */
+export const MAX_MOD_LOG = 300;
 
 export interface ChatState {
   slug: string | null;
@@ -69,10 +80,23 @@ export interface ChatState {
   removed: ReadonlySet<string>;
   emotes: Record<string, SevenTvEmote>;
   styles: Record<number, ChatterStyle>;
+  /** Null until Kick has told us. */
+  modes: ChatModes | null;
+  /** What moderators did since the chat was opened, oldest first. */
+  log: ModLogEntry[];
 }
 
 export function createChatState(slug: string | null = null): ChatState {
-  return { slug, status: 'connecting', lines: [], removed: new Set(), emotes: {}, styles: {} };
+  return {
+    slug,
+    status: 'connecting',
+    lines: [],
+    removed: new Set(),
+    emotes: {},
+    styles: {},
+    modes: null,
+    log: [],
+  };
 }
 
 /** Merge new lines in, without duplicates, oldest first and capped. */
@@ -90,6 +114,12 @@ export function mergeChatLines(
   return [...current, ...fresh].sort((a, b) => a.at - b.at).slice(-MAX_CHAT_LINES);
 }
 
+function addToLog(log: ModLogEntry[], entries: readonly ModLogEntry[]): ModLogEntry[] {
+  const known = new Set(log.map((entry) => entry.id));
+  const fresh = entries.filter((entry) => !known.has(entry.id));
+  return fresh.length === 0 ? log : [...log, ...fresh].slice(-MAX_MOD_LOG);
+}
+
 export function applyChatUpdate(state: ChatState, update: ChatUpdate): ChatState {
   if (update.slug !== state.slug) return state;
   switch (update.type) {
@@ -105,7 +135,26 @@ export function applyChatUpdate(state: ChatState, update: ChatUpdate): ChatState
       return { ...state, lines, removed };
     }
     case 'removed':
-      return { ...state, removed: new Set([...state.removed, ...update.ids]) };
+      return {
+        ...state,
+        removed: new Set([...state.removed, ...update.ids]),
+        log:
+          update.at === undefined
+            ? state.log
+            : addToLog(
+                state.log,
+                update.ids.map((id) => {
+                  const line = state.lines.find((l) => l.id === id);
+                  return {
+                    id: `delete:${id}`,
+                    at: update.at as number,
+                    action: 'delete' as const,
+                    by: update.by ?? null,
+                    ...(line ? { target: line.sender, detail: line.text } : {}),
+                  };
+                }),
+              ),
+      };
     case 'removedUser':
       return {
         ...state,
@@ -115,7 +164,37 @@ export function applyChatUpdate(state: ChatState, update: ChatUpdate): ChatState
         ]),
       };
     case 'cleared':
-      return { ...state, removed: new Set(state.lines.map((l) => l.id)) };
+      return {
+        ...state,
+        removed: new Set(state.lines.map((l) => l.id)),
+        log:
+          update.at === undefined
+            ? state.log
+            : addToLog(state.log, [
+                { id: `clear:${update.at}`, at: update.at, action: 'clear', by: null },
+              ]),
+      };
+    case 'log':
+      return { ...state, log: addToLog(state.log, [update.entry]) };
+    case 'modes': {
+      const { at, modes } = update;
+      // The first answer is what was already set, not a change.
+      const changes = state.modes && at !== undefined ? describeModeChanges(state.modes, modes) : [];
+      return {
+        ...state,
+        modes,
+        log: addToLog(
+          state.log,
+          changes.map((detail) => ({
+            id: `mode:${at}:${detail}`,
+            at: at ?? 0,
+            action: 'mode' as const,
+            by: null,
+            detail,
+          })),
+        ),
+      };
+    }
     case 'emotes':
       return { ...state, emotes: update.emotes };
     case 'styles':

@@ -22,6 +22,7 @@ import type {
 } from '../../shared/ipc.js';
 import { TwitchBrowserSignIn } from '../components/TwitchBrowserSignIn.js';
 import { KICK_THEME } from '../theme.js';
+import { ChatRoleSettings } from '../components/ChatRoleSettings.js';
 import { CollapsibleSection } from '../components/CollapsibleSection.js';
 import { DrillHeading, DrillInGroup } from '../components/DrillIn.js';
 import { APP_VERSION } from '../appVersion.js';
@@ -1294,6 +1295,25 @@ export function SettingsTab({
       {showApp && (
       <>
       {showHeadings && <DrillHeading>App</DrillHeading>}
+      <CollapsibleSection
+        title="Watch, Mod & Stream"
+        subtitle="What you do on Kick, and your mod buttons."
+        defaultOpen={false}
+        summaryRight={
+          <span className="kd-badge kd-mono">
+            {desktopConfig.roles.length > 0
+              ? desktopConfig.roles.map((role) => role[0].toUpperCase() + role.slice(1)).join(', ')
+              : 'Watch'}
+          </span>
+        }
+      >
+        <ChatRoleSettings
+          config={desktopConfig}
+          disabled={busy}
+          onUpdate={onUpdateDesktopConfig}
+        />
+      </CollapsibleSection>
+
       <CollapsibleSection
         title="Windows Notifications & Desktop Startup"
         subtitle="Windows alerts, start with Windows, tray."

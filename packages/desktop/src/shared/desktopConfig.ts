@@ -5,6 +5,7 @@ import {
   PRIMARY_KICK_ACCOUNT_ID,
   type KickAccountId,
 } from './kickAccounts.js';
+import { normalizeTimeoutMinutes, normalizeUserRoles, type UserRole } from './chatMod.js';
 
 export type DesktopWorkerMode = 'hidden' | 'offscreen_1fps' | 'micro_window';
 
@@ -59,6 +60,10 @@ export interface DesktopConfig {
    * guide never interrupts someone who has already been using the app.
    */
   setupGuideCompleted: boolean;
+  /** What the user does on Kick; empty until picked, which means just watching. */
+  roles: UserRole[];
+  /** Lengths of the quick timeout buttons in chat, in minutes. */
+  modTimeoutMinutes: number[];
   /** Every Kick account slot, in switcher order. */
   kickAccounts: KickAccountConfig[];
   /** Which account the dashboard is currently showing. */
@@ -135,6 +140,8 @@ export function createDefaultDesktopConfig(): DesktopConfig {
     phoneLink: null,
     streamAllyBadgesEnabled: true,
     setupGuideCompleted: false,
+    roles: [],
+    modTimeoutMinutes: normalizeTimeoutMinutes(undefined),
     kickAccounts: createDefaultKickAccounts(),
     activeKickAccountId: PRIMARY_KICK_ACCOUNT_ID,
   };
@@ -258,6 +265,8 @@ export function normalizeDesktopConfig(raw: unknown): DesktopConfig {
     phoneLink,
     streamAllyBadgesEnabled,
     setupGuideCompleted,
+    roles: normalizeUserRoles(raw.roles),
+    modTimeoutMinutes: normalizeTimeoutMinutes(raw.modTimeoutMinutes),
     kickAccounts,
     activeKickAccountId,
   };

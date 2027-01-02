@@ -661,6 +661,8 @@ describe('desktopKeeperEngine', () => {
       phoneLink: null,
       streamAllyBadgesEnabled: true,
       setupGuideCompleted: false,
+      roles: [],
+      modTimeoutMinutes: [1, 10, 60, 1440],
       discordBotToken: null,
       discordChannelId: null,
       kickAccounts: createDefaultKickAccounts(),

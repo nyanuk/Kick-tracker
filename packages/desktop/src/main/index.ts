@@ -74,6 +74,7 @@ import {
   type PhoneToPcMessage,
 } from './phoneLink.js';
 import { createLiveChat } from './liveChat.js';
+import { normalizeModRequest, type ChatModResult } from '../shared/chatMod.js';
 import { detectDefaultBrowser, type DefaultBrowserInfo } from './defaultBrowser.js';
 import {
   isNamedBrowserTarget,
@@ -1415,6 +1416,18 @@ if (!gotSingleInstanceLock) {
       assertFromDashboard(event);
       liveChat.open(typeof slug === 'string' ? slug : null);
     });
+
+    ipcMain.handle(
+      IPC_CHANNELS.MODERATE_CHAT,
+      async (event, slug: unknown, raw: unknown): Promise<ChatModResult> => {
+        assertFromDashboard(event);
+        const request = normalizeModRequest(raw);
+        if (!request || typeof slug !== 'string' || !/^[a-z0-9_-]{1,64}$/i.test(slug)) {
+          return { ok: false, error: 'That is not a valid request' };
+        }
+        return activeRuntime().worker.moderateChat(slug.toLowerCase(), request);
+      },
+    );
 
     ipcMain.handle(IPC_CHANNELS.OPEN_RELEASES_PAGE, async (event): Promise<void> => {
       assertFromDashboard(event);

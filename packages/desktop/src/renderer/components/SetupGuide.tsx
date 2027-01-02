@@ -12,6 +12,7 @@ import {
   ExtensionSetupGuide,
   browserButtonLabel,
 } from './BrowserSignIn.js';
+import { RolePicker } from './RolePicker.js';
 import {
   countSetupStepsRemaining,
   deriveSetupSteps,
@@ -119,6 +120,15 @@ export function SetupGuide({
                 : `${remaining} ${remaining === 1 ? 'thing needs' : 'things need'} setting up. Each step shows whether it is already done, so you can skip what you have.`}
             </div>
           </div>
+        );
+
+      case 'role':
+        return (
+          <RolePicker
+            roles={desktopConfig.roles}
+            disabled={busy}
+            onChange={(roles) => void run({ type: 'UPDATE_DESKTOP_CONFIG', patch: { roles } })}
+          />
         );
 
       case 'account':

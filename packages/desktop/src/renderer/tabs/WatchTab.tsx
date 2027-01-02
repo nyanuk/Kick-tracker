@@ -7,6 +7,8 @@ import { liveLatencySeconds, lowLatencyConfig } from '../player/lowLatency.js';
 import { formatViewers } from '../channelList.js';
 import { ChatPanel } from '../chat/ChatPanel.js';
 import { useLiveChat } from '../chat/useLiveChat.js';
+import { useModeration } from '../chat/useModeration.js';
+import { wantsModTools } from '../../shared/chatMod.js';
 import { ChannelRail } from '../components/ChannelRail.js';
 
 export interface WatchTabProps {
@@ -105,6 +107,8 @@ export function WatchTab({
   const playbackUrl = watch?.playbackUrl ?? null;
   const watchedSlug = watch?.slug ?? null;
   const chat = useLiveChat(watchedSlug);
+  const { roles, modTimeoutMinutes, activeKickAccountId } = snapshot.desktopConfig;
+  const moderation = useModeration(watchedSlug, wantsModTools(roles), activeKickAccountId);
 
   const liveChannels = useMemo<ChannelLiveInfo[]>(() => {
     const all = Object.values(snapshot.status.liveChannels ?? {});
@@ -426,6 +430,10 @@ export function WatchTab({
       <aside className="kd-watch-side" aria-label="Chat">
         <ChatPanel
           chat={chat}
+          roles={roles}
+          moderation={moderation}
+          timeoutMinutes={modTimeoutMinutes}
+          myUsername={snapshot.appState.profileProgress?.username ?? null}
           onSend={
             onSendChat && watchedSlug ? (text) => onSendChat(watchedSlug, text) : undefined
           }

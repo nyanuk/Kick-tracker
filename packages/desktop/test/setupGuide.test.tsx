@@ -81,11 +81,11 @@ describe('setup guide steps', () => {
   it('marks everything undone on a brand-new profile', () => {
     const steps = deriveSetupSteps(freshSnapshot());
     expect(steps.filter((s) => s.requirement !== 'none').every((s) => !s.done)).toBe(true);
-    // welcome + done are always "done"; the other 7 are outstanding, of which
+    // welcome + done are always "done"; the other 8 are outstanding, of which
     // auto-chat and the unattended step are optional and do not block.
-    expect(countSetupStepsRemaining(steps)).toBe(5);
+    expect(countSetupStepsRemaining(steps)).toBe(6);
     expect(firstUnfinishedSetupStepIndex(steps)).toBe(
-      steps.findIndex((s) => s.id === 'account'),
+      steps.findIndex((s) => s.id === 'role'),
     );
   });
 
@@ -199,6 +199,7 @@ describe('setup guide steps', () => {
 
   it('opens at the first outstanding step so a part-way setup is not re-walked', () => {
     const snap = freshSnapshot();
+    snap.desktopConfig.roles = ['watch'];
     snap.status.hasSavedSessionCookie = true;
     snap.status.browserAuth = { phase: 'connected', extensionDetected: true };
     snap.appState.keeperConfig.priorityChannels = ['xqc'];
@@ -243,6 +244,7 @@ describe('setup guide first-run flag', () => {
 describe('setup guide rendering', () => {
   it('renders the step rail, the current step and the first outstanding step', () => {
     const snap = freshSnapshot();
+    snap.desktopConfig.roles = ['watch'];
     snap.status.hasSavedSessionCookie = true;
     snap.status.browserAuth = { phase: 'connected', extensionDetected: true };
     const html = renderToStaticMarkup(
@@ -300,6 +302,9 @@ describe('setup guide rendering', () => {
 
     // The guide always lands on the next outstanding step, so completing them
     // one at a time walks the whole flow.
+    expect(render()).toContain('I moderate');
+
+    snap.desktopConfig.roles = ['watch', 'mod'];
     expect(render()).toContain('Sign in with Email &amp; Password');
 
     snap.status.hasSavedSessionCookie = true;
@@ -327,6 +332,7 @@ describe('setup guide rendering', () => {
 
   it('shows a finished step as done rather than asking for it again', () => {
     const snap = freshSnapshot();
+    snap.desktopConfig.roles = ['watch'];
     snap.appState.keeperConfig.priorityChannels = ['xqc'];
     snap.appState.keeperConfig.autoDropsEnabled = true;
     snap.appState.keeperConfig.autoClaimEnabled = true;

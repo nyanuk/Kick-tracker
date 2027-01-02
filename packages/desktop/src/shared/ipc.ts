@@ -1,4 +1,5 @@
 import type { ChatUpdate } from './chat.js';
+import type { ChatModRequest, ChatModResult } from './chatMod.js';
 import type {
   AccountSyncSummary,
   AppState,
@@ -325,6 +326,7 @@ export const IPC_CHANNELS = {
   OPEN_RELEASES_PAGE: 'kick-desktop:open-releases-page',
   OPEN_CHAT: 'kick-desktop:open-chat',
   CHAT_UPDATE: 'kick-desktop:chat-update',
+  MODERATE_CHAT: 'kick-desktop:moderate-chat',
 } as const;
 
 export interface DesktopUpdateCheckResult {
@@ -365,6 +367,8 @@ export interface KickDesktopApi {
   /** Follow a channel's live chat, or stop with null. */
   openChat(slug: string | null): Promise<void>;
   subscribeChat(listener: (update: ChatUpdate) => void): () => void;
+  /** Look someone up or moderate, as the account the dashboard is showing. */
+  moderateChat(slug: string, request: ChatModRequest): Promise<ChatModResult>;
 }
 
 /**
