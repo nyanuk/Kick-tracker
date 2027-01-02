@@ -4,6 +4,8 @@ All notable changes to Kicker (formerly Kick Tracker) are documented here.
 
 ## [Unreleased]
 
+## [0.18.0] - 2027-01-02
+
 ### Added
 - Tab fills in names and emotes in chat. Suggestions open after an @ or a colon; press Tab again for the next one.
 - A Chatters list that remembers who wrote in each channel, to search for a name and ping it.
