@@ -4,6 +4,8 @@ All notable changes to Kicker (formerly Kick Tracker) are documented here.
 
 ## [Unreleased]
 
+## [0.16.1] - 2027-01-02
+
 ### Added
 - Channel pictures in the channel list, and names shown at every window size.
 - Point at a channel to see a live picture of its stream, the title, category and viewers.
