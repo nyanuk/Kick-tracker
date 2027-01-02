@@ -4,6 +4,8 @@ All notable changes to Kicker (formerly Kick Tracker) are documented here.
 
 ## [Unreleased]
 
+## [0.17.1] - 2027-01-02
+
 ### Fixed
 - Update checks keep working when GitHub's hourly limit for your internet address is used up (HTTP 403).
 
