@@ -4,11 +4,7 @@ All notable changes to Kicker (formerly Kick Tracker) are documented here.
 
 ## [Unreleased]
 
-### Changed
-- **New look.** Calmer dark greys, with Kick green kept for what is live, selected or farming. One main button per page, plain labels instead of pills, and one set of line icons.
-- **Watch time as a play bar.** Levels, cases and drops all show progress the same way, like the bar under a stream.
-- **Plainer wording** across every page, for example "Drops plan" and "How often each rarity drops".
-- Pages use more of the window, the menu no longer shifts between pages, and glows and looping animations are gone.
+## [0.16.0] - 2027-01-02
 
 ### Added
 - **Live chat.** The Watch page is now connected to Kick's live chat, so messages arrive as they are sent instead of every few seconds. If the connection drops it falls back to reading history until it is back.
@@ -24,6 +20,10 @@ All notable changes to Kicker (formerly Kick Tracker) are documented here.
 - **Mod log** of what every moderator does while the chat is open. Kick does not say who deleted a message or changed a mode.
 
 ### Changed
+- **New look.** Calmer dark greys, with Kick green kept for what is live, selected or farming. One main button per page, plain labels instead of pills, and one set of line icons.
+- **Watch time as a play bar.** Levels, cases and drops all show progress the same way, like the bar under a stream.
+- **Plainer wording** across every page, for example "Drops plan" and "How often each rarity drops".
+- Pages use more of the window, the menu no longer shifts between pages, and glows and looping animations are gone.
 - **New main screen,** laid out like kick.com: channels on the left, the stream in the middle, chat on the right.
 - The big header is now one slim top menu: Watch, Drops, Levels, Channels, Twitch and Settings, with the other pages sorted under them. Accounts and player status moved into Menu.
 
