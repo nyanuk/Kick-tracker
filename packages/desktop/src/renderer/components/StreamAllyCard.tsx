@@ -49,12 +49,12 @@ export function StreamAllyCard({ status, enabled, onDispatch }: StreamAllyCardPr
       style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
       aria-label="StreamAlly badges"
     >
-      <div className="kd-row" style={{ flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
+      <div className="kd-row" style={{ flexWrap: 'wrap', gap: '12px', marginBottom: '12px' }}>
         <div>
           <h2 className="kd-section-title">
             StreamAlly badges{' '}
             <span className="kd-badge" style={{ marginLeft: '6px', color: enabled ? KICK_THEME.accent : undefined }}>
-              {enabled ? 'ON' : 'OFF'}
+              {enabled ? 'On' : 'Off'}
             </span>
           </h2>
           <p className="kd-muted kd-subtext">
@@ -134,7 +134,7 @@ export function StreamAllyCard({ status, enabled, onDispatch }: StreamAllyCardPr
           )}
 
           {recent.length > 0 && (
-            <div className="kd-muted" style={{ fontSize: '11px' }}>
+            <div className="kd-muted" style={{ fontSize: '12px' }}>
               Opened recently:{' '}
               {recent.map((e) => `${clock(e.at)} ${e.badgeName}`).join(' · ')}
             </div>

@@ -13,9 +13,9 @@
         margin: 0;
         padding: 0;
         min-height: 100vh;
-        background-color: #0B0E0F;
-        color: #F9FAFB;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+        background-color: #101112;
+        color: #EDEEEF;
+        font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
         font-size: 13px;
         line-height: 1.45;
         -webkit-font-smoothing: antialiased;
@@ -23,18 +23,32 @@
       }
 
       body {
-        background:
-          radial-gradient(ellipse 90% 45% at 50% -15%, rgba(83, 252, 24, 0.055), transparent 70%) no-repeat,
-          #0B0E0F;
+        background: #101112;
+      }
+
+      button, input, select, textarea {
+        font-family: inherit;
+      }
+
+      html {
+        scrollbar-gutter: stable;
       }
 
       .kd-shell {
-        max-width: 1180px;
-        margin: 0 auto;
-        padding: 18px 20px 40px;
+        max-width: none;
+        margin: 0;
+        padding: 0 20px 40px;
         display: flex;
         flex-direction: column;
         gap: 16px;
+      }
+
+      /* The menu spans the window, so it stays put between pages. */
+      .kd-shell:not(.kd-shell-watch)
+        > :not(.kd-topnav, .kd-palette-backdrop, .kd-modal-backdrop, .kd-session-overlay, .kd-toast-stack) {
+        width: 100%;
+        max-width: 1280px;
+        margin-inline: auto;
       }
 
       .kd-stack {
@@ -44,37 +58,26 @@
       }
 
       .kd-card {
-        background: #14171A;
-        border: 1px solid #24292E;
+        background: #17181A;
+        border: 1px solid #242528;
         border-radius: 12px;
-        padding: 18px 20px;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 16px rgba(0, 0, 0, 0.22);
+        padding: 20px;
       }
 
-      .kd-card:hover {
-        border-color: #2E353D;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 8px 24px rgba(0, 0, 0, 0.3);
-      }
 
       .kd-subcard {
-        background: #0D1012;
-        border: 1px solid #22272C;
-        border-radius: 10px;
-        padding: 12px 14px;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.025);
-        transition: border-color 160ms ease, background-color 160ms ease;
+        background: #1D1E21;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        padding: 12px 16px;
       }
 
-      .kd-subcard:hover {
-        background: #0F1315;
-        border-color: #2E353D;
-      }
 
       .kd-row {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 10px;
+        gap: 12px;
       }
 
       .kd-grid-2 {
@@ -104,42 +107,45 @@
 
       .kd-tab {
         appearance: none;
-        border: 1px solid #24292E;
-        background: #0B0E0F;
-        color: #9CA3AF;
+        border: 1px solid #28292C;
+        background: #101112;
+        color: #A3A5A9;
         border-radius: 8px;
-        padding: 7px 14px;
+        padding: 8px 16px;
         font-size: 13px;
-        font-weight: 700;
+        font-weight: 600;
         cursor: pointer;
       }
 
       .kd-tab:not(.kd-tab-active):hover {
-        border-color: #3A424B;
+        border-color: #46484C;
         background: rgba(255, 255, 255, 0.04);
-        color: #E5E7EB;
+        color: #D6D7D9;
       }
 
       .kd-tab-active {
-        background: #53FC18;
-        color: #0B0E0F;
-        border-color: #53FC18;
+        background: #28292C;
+        color: #EDEEEF;
+        border-color: #36383B;
       }
 
       .kd-mono {
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .kd-code {
+        font-family: ui-monospace, Consolas, monospace;
         font-variant-numeric: tabular-nums;
       }
 
       .kd-muted {
-        color: #9CA3AF;
+        color: #A3A5A9;
       }
 
       .kd-section-title {
         margin: 0;
-        font-size: 15px;
-        font-weight: 700;
-        letter-spacing: -0.015em;
+        font-size: 16px;
+        font-weight: 600;
       }
 
       .kd-subtext {
@@ -148,74 +154,69 @@
       }
 
       .kd-label {
-        font-size: 11px;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
+        font-size: 12px;
       }
 
       .kd-kpi {
         font-size: 24px;
-        font-weight: 800;
+        font-weight: 600;
         margin-top: 4px;
-        letter-spacing: -0.015em;
       }
 
       .kd-kpi-sm {
-        font-size: 17px;
-        font-weight: 700;
+        font-size: 18px;
+        font-weight: 600;
         margin-top: 4px;
-        letter-spacing: -0.015em;
       }
 
       .kd-badge {
         display: inline-flex;
         align-items: center;
-        padding: 3px 9px;
-        border-radius: 999px;
-        font-size: 11px;
-        font-weight: 700;
-        border: 1px solid #24292E;
-        background: #0B0E0F;
+        gap: 6px;
+        padding: 0;
+        border: none;
+        background: none;
+        color: #A3A5A9;
+        font-size: 12px;
+        font-weight: 500;
         white-space: nowrap;
       }
 
       .kd-bar-track {
         width: 100%;
-        height: 8px;
-        border-radius: 999px;
-        background: #0B0E0F;
-        border: 1px solid #24292E;
-        overflow: hidden;
+        height: 4px;
+        margin-block: 4px;
+        border-radius: 2px;
+        background: #303236;
       }
 
       .kd-bar-fill {
         position: relative;
         height: 100%;
-        border-radius: 999px;
-        overflow: hidden;
+        border-radius: 2px;
       }
 
       .kd-btn {
         appearance: none;
-        border: 1px solid #24292E;
-        background: #0B0E0F;
-        color: #F9FAFB;
+        border: 1px solid #36383B;
+        background: #242528;
+        color: #EDEEEF;
         border-radius: 8px;
-        min-height: 34px;
-        padding: 0 14px;
+        min-height: 32px;
+        padding: 0 12px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 6px;
-        font-size: 12px;
-        font-weight: 600;
+        gap: 8px;
+        font-size: 13px;
+        font-weight: 500;
         line-height: 1.2;
         cursor: pointer;
         white-space: nowrap;
       }
 
       .kd-btn:hover {
-        border-color: #9CA3AF;
+        background: #303236;
       }
 
       .kd-btn:disabled {
@@ -224,43 +225,72 @@
       }
 
       .kd-btn-primary {
+        background: #EDEEEF;
+        color: #101112;
+        border-color: #EDEEEF;
+      }
+
+      .kd-btn-primary:not(:disabled):hover {
+        background: #FFFFFF;
+      }
+
+      /* The one green button: farming on and off. */
+      .kd-btn-accent {
         background: #53FC18;
-        color: #0B0E0F;
+        color: #101112;
         border-color: #53FC18;
       }
 
+      .kd-btn-accent:not(:disabled):hover {
+        background: #7BFD4D;
+      }
+
+      .kd-btn.is-on {
+        color: #53FC18;
+      }
+
+      /* Row tools stay quiet until the row is used. */
+      .kd-btn-quiet {
+        background: transparent;
+        border-color: transparent;
+        color: #A3A5A9;
+      }
+
+      .kd-btn-quiet:not(:disabled):hover {
+        background: #303236;
+        color: #EDEEEF;
+      }
+
       .kd-btn-danger {
-        background: rgba(239, 68, 68, 0.16);
-        color: #EF4444;
-        border-color: rgba(239, 68, 68, 0.45);
+        color: #F87171;
       }
 
       .kd-seg {
         appearance: none;
-        border: 1px solid #24292E;
-        background: #0B0E0F;
-        color: #9CA3AF;
+        border: 1px solid #28292C;
+        background: #101112;
+        color: #A3A5A9;
         border-radius: 8px;
-        padding: 6px 11px;
+        padding: 6px 12px;
         font-size: 12px;
         font-weight: 600;
         cursor: pointer;
       }
 
       .kd-seg-active {
-        color: #53FC18;
-        border-color: rgba(83, 252, 24, 0.5);
-        background: rgba(83, 252, 24, 0.1);
+        color: #EDEEEF;
+        border-color: #36383B;
+        background: #28292C;
       }
 
       .kd-input {
         width: 100%;
         min-width: 0;
-        background: #0B0E0F;
-        color: #F9FAFB;
-        border: 1px solid #24292E;
+        background: #101112;
+        color: #EDEEEF;
+        border: 1px solid #28292C;
         border-radius: 8px;
-        padding: 7px 10px;
+        padding: 8px 12px;
         font-size: 13px;
       }
 
@@ -272,15 +302,15 @@
       .kd-field {
         display: flex;
         flex-direction: column;
-        gap: 5px;
+        gap: 4px;
         font-size: 12px;
-        color: #9CA3AF;
+        color: #A3A5A9;
       }
 
       .kd-check {
         display: inline-flex;
         align-items: center;
-        gap: 7px;
+        gap: 8px;
         cursor: pointer;
         font-size: 13px;
       }
@@ -290,20 +320,20 @@
         align-items: center;
         justify-content: space-between;
         gap: 12px;
-        background: #0B0E0F;
-        border: 1px solid #24292E;
+        background: #1D1E21;
+        border: 1px solid transparent;
         border-radius: 10px;
-        padding: 10px 12px;
+        padding: 12px 12px;
         cursor: pointer;
       }
 
       .kd-radio-card {
         display: flex;
         align-items: flex-start;
-        gap: 10px;
-        border: 1px solid #24292E;
+        gap: 12px;
+        border: 1px solid #28292C;
         border-radius: 10px;
-        padding: 9px 11px;
+        padding: 8px 12px;
         cursor: pointer;
       }
 
@@ -321,10 +351,10 @@
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        background: #0B0E0F;
-        border: 1px solid #24292E;
+        background: #1D1E21;
+        border: 1px solid transparent;
         border-radius: 10px;
-        padding: 9px 12px;
+        padding: 8px 12px;
       }
 
       .kd-table-wrap {
@@ -340,18 +370,16 @@
 
       .kd-table th,
       .kd-table td {
-        padding: 9px 10px;
-        border-bottom: 1px solid #24292E;
+        padding: 8px 12px;
+        border-bottom: 1px solid #28292C;
         text-align: left;
         vertical-align: middle;
       }
 
       .kd-table th {
-        color: #9CA3AF;
-        font-size: 11px;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
-        font-weight: 700;
+        color: #A3A5A9;
+        font-size: 12px;
+        font-weight: 600;
       }
 
       .kd-rarity-swatch {
@@ -373,9 +401,9 @@
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        background: #0B0E0F;
-        color: #F9FAFB;
-        border: 1px solid #24292E;
+        background: #101112;
+        color: #EDEEEF;
+        border: 1px solid #28292C;
         border-radius: 8px;
         padding: 6px 8px;
         font-size: 12px;
@@ -392,7 +420,7 @@
         border: 1px solid rgba(239, 68, 68, 0.45);
         color: #FCA5A5;
         border-radius: 10px;
-        padding: 10px 12px;
+        padding: 12px 12px;
         font-size: 12px;
       }
 
@@ -409,20 +437,19 @@
       }
 
       .kd-empty {
-        background: #0B0E0F;
-        border: 1px dashed #24292E;
-        border-radius: 10px;
-        padding: 14px;
-        color: #9CA3AF;
+        background: #1D1E21;
+        border-radius: 8px;
+        padding: 16px;
+        color: #A3A5A9;
         text-align: center;
       }
 
       .kd-pre {
         margin: 0;
-        padding: 10px;
+        padding: 12px;
         border-radius: 8px;
-        background: #14171A;
-        border: 1px solid #24292E;
+        background: #17181A;
+        border: 1px solid #28292C;
         font-size: 12px;
         overflow-x: auto;
         white-space: pre-wrap;
@@ -447,25 +474,25 @@
         max-height: calc(100vh - 32px);
         overflow-y: auto;
         margin: auto;
-        background: #14171A;
-        border: 1px solid #24292E;
+        background: #17181A;
+        border: 1px solid #28292C;
         border-radius: 12px;
         padding: 16px;
         display: flex;
         flex-direction: column;
-        gap: 10px;
+        gap: 12px;
       }
 
       .kd-collectible-grid {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(112px, 128px));
-        gap: 10px;
+        gap: 12px;
       }
 
       .kd-collectible-card {
         position: relative;
-        background: #0E1114;
-        border: 1px solid #24292E;
+        background: #1D1E21;
+        border: 1px solid #28292C;
         border-radius: 10px;
         padding: 0;
         overflow: hidden;
@@ -476,13 +503,12 @@
         justify-content: center;
         cursor: pointer;
         text-align: center;
-        color: #F9FAFB;
+        color: #EDEEEF;
         transition: transform 0.14s ease, border-color 0.14s ease, opacity 0.14s ease, filter 0.14s ease;
       }
 
       .kd-collectible-card:hover {
-        transform: translateY(-1px);
-        border-color: #2E353D;
+        border-color: #46484C;
       }
 
       .kd-collectible-card:active {
@@ -498,10 +524,10 @@
 
       .kd-drop-collectible-card {
         position: relative;
-        background: #0F1317;
-        border: 1px solid #24292E;
+        background: #1D1E21;
+        border: 1px solid #28292C;
         border-radius: 10px;
-        padding: 10px 8px;
+        padding: 12px 8px;
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -510,12 +536,12 @@
         min-height: 142px;
         cursor: pointer;
         text-align: center;
-        color: #F9FAFB;
+        color: #EDEEEF;
         transition: transform 0.14s ease, border-color 0.14s ease;
       }
 
       .kd-drop-collectible-card:hover {
-        transform: translateY(-2px);
+        border-color: #46484C;
       }
 
       .kd-drop-collectible-art-box {
@@ -566,11 +592,11 @@
         height: 20px;
         border-radius: 50%;
         background: rgba(11, 14, 15, 0.92);
-        border: 1px solid #374151;
+        border: 1px solid #36383B;
         display: flex;
         align-items: center;
         justify-content: center;
-        color: #E5E7EB;
+        color: #D6D7D9;
         box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
       }
 
@@ -605,11 +631,11 @@
         height: 196px;
         margin: 4px auto;
         border-radius: 14px;
-        background: radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.08), #0B0E0F 75%);
+        background: #1D1E21;
         display: flex;
         align-items: center;
         justify-content: center;
-        padding: 14px;
+        padding: 16px;
         overflow: hidden;
       }
 
@@ -618,7 +644,7 @@
         height: 332px;
         margin: 4px auto;
         border-radius: 14px;
-        background: #0B0E0F;
+        background: #101112;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -636,14 +662,14 @@
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        border: 1px solid #24292E;
-        background: #0B0E0F;
-        color: #F9FAFB;
+        border: 1px solid #28292C;
+        background: #242528;
+        color: #EDEEEF;
         border-radius: 8px;
         min-height: 34px;
-        padding: 0 14px;
+        padding: 0 16px;
         font-size: 12px;
-        font-weight: 600;
+        font-weight: 500;
         cursor: pointer;
         white-space: nowrap;
       }
@@ -653,7 +679,7 @@
       }
 
       .kd-menu-trigger:hover {
-        border-color: #9CA3AF;
+        background: #303236;
       }
 
       .kd-menu-panel {
@@ -663,16 +689,14 @@
         z-index: 40;
         width: 340px;
         max-width: calc(100vw - 32px);
-        background: rgba(20, 23, 26, 0.86);
-        -webkit-backdrop-filter: blur(10px);
-        backdrop-filter: blur(10px);
-        border: 1px solid #2E353D;
+        background: #1D1E21;
+        border: 1px solid #36383B;
         border-radius: 12px;
         padding: 12px;
         box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 16px 36px rgba(0, 0, 0, 0.65);
         display: flex;
         flex-direction: column;
-        gap: 10px;
+        gap: 12px;
       }
 
       .kd-disclosure {
@@ -705,7 +729,7 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        color: #9CA3AF;
+        color: #A3A5A9;
         transition: transform 0.16s ease;
         flex-shrink: 0;
       }
@@ -715,44 +739,45 @@
       }
 
       .kd-disclosure-body {
-        padding: 16px 20px 18px;
-        border-top: 1px solid #24292E;
+        padding: 16px 20px 20px;
+        border-top: 1px solid #28292C;
       }
 
       .kd-pill-live {
         color: #53FC18;
-        border-color: rgba(83, 252, 24, 0.4);
-        background: rgba(83, 252, 24, 0.12);
+      }
+
+      .kd-pill-live::before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+
+      /* On, done or on time: readable, but not as loud as live. */
+      .kd-pill-good {
+        color: #EDEEEF;
       }
 
       .kd-pill-urgent {
         color: #FBBF24;
-        border-color: rgba(245, 158, 11, 0.45);
-        background: rgba(245, 158, 11, 0.14);
       }
 
       .kd-pill-tight {
         color: #FB923C;
-        border-color: rgba(249, 115, 22, 0.45);
-        background: rgba(249, 115, 22, 0.14);
       }
 
       .kd-pill-upcoming {
-        color: #60A5FA;
-        border-color: rgba(59, 130, 246, 0.45);
-        background: rgba(59, 130, 246, 0.14);
+        color: #D6D7D9;
       }
 
       .kd-pill-danger {
         color: #F87171;
-        border-color: rgba(239, 68, 68, 0.45);
-        background: rgba(239, 68, 68, 0.14);
       }
 
       .kd-pill-muted {
-        color: #9CA3AF;
-        border-color: #24292E;
-        background: #0B0E0F;
+        color: #A3A5A9;
       }
 
       .kd-calc-grid {
@@ -762,7 +787,8 @@
       }
       /* ===================== Motion, polish & new UI (palette, toasts) ===================== */
       :root {
-        --kd-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+        --kd-ease: cubic-bezier(0.22, 1, 0.36, 1);
+        --kd-border: #28292C;
         --kd-fast: 140ms;
         --kd-med: 220ms;
         --kd-accent: #53FC18;
@@ -773,17 +799,17 @@
 
       html {
         scroll-behavior: smooth;
-        scrollbar-color: #2E353D #0B0E0F;
+        scrollbar-color: #36383B #101112;
       }
 
       ::-webkit-scrollbar { width: 10px; height: 10px; }
-      ::-webkit-scrollbar-track { background: #0B0E0F; }
+      ::-webkit-scrollbar-track { background: #101112; }
       ::-webkit-scrollbar-thumb {
-        background: #24292E;
-        border: 2px solid #0B0E0F;
+        background: #28292C;
+        border: 2px solid #101112;
         border-radius: 999px;
       }
-      ::-webkit-scrollbar-thumb:hover { background: #3A424B; }
+      ::-webkit-scrollbar-thumb:hover { background: #46484C; }
 
       ::selection { background: rgba(83, 252, 24, 0.28); }
 
@@ -814,27 +840,16 @@
         transform: scale(0.97);
       }
 
-      .kd-btn-primary:not(:disabled):hover {
-        transform: translateY(-1px);
-        box-shadow: 0 0 0 3px rgba(83, 252, 24, 0.18), 0 6px 18px rgba(83, 252, 24, 0.18);
-      }
-
-      .kd-btn-primary:not(:disabled):active {
-        transform: scale(0.97);
-      }
 
       .kd-btn-danger:not(:disabled):hover {
-        box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.16);
+        background: rgba(239, 68, 68, 0.14);
       }
 
-      .kd-tab-active {
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 14px rgba(83, 252, 24, 0.22);
-      }
 
       .kd-toggle-row:hover,
       .kd-radio-card:hover,
       .kd-list-item:hover {
-        border-color: #3A424B;
+        border-color: #46484C;
       }
 
       .kd-card {
@@ -857,25 +872,17 @@
         transition: width 600ms var(--kd-ease);
       }
 
-      /* Subtle moving sheen on progress fills */
-      @keyframes kd-bar-sheen {
-        0% { transform: translateX(-100%); }
-        60%, 100% { transform: translateX(100%); }
-      }
-
+      /* Watch time is drawn like a stream's play bar, with a playhead. */
       .kd-bar-fill::after {
         content: '';
         position: absolute;
-        inset: 0;
-        background: linear-gradient(
-          90deg,
-          transparent 0%,
-          rgba(255, 255, 255, 0.22) 50%,
-          transparent 100%
-        );
-        transform: translateX(-100%);
-        animation: kd-bar-sheen 2.8s ease-in-out infinite;
-        pointer-events: none;
+        top: 50%;
+        right: -5px;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: inherit;
+        transform: translateY(-50%);
       }
 
       /* Tab switch: content fades/rises in, children stagger slightly */
@@ -919,7 +926,7 @@
       }
 
       details.kd-disclosure:hover > .kd-disclosure-summary .kd-disclosure-chevron {
-        color: #F9FAFB;
+        color: #EDEEEF;
       }
 
       /* Menu popover: scale/fade from its trigger */
@@ -934,18 +941,7 @@
       }
 
       .kd-menu-popover[open] > .kd-menu-trigger {
-        border-color: var(--kd-accent);
-        color: var(--kd-accent);
-      }
-
-      /* Live indicators breathe */
-      @keyframes kd-pulse {
-        0%, 100% { box-shadow: 0 0 0 0 rgba(83, 252, 24, 0.55); }
-        50% { box-shadow: 0 0 0 6px rgba(83, 252, 24, 0); }
-      }
-
-      .kd-live-dot {
-        animation: kd-pulse 2.2s ease-in-out infinite;
+        background: #303236;
       }
 
       .kd-live-dot-idle {
@@ -967,10 +963,10 @@
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        padding: 3px 10px;
+        padding: 4px 12px;
         border: 1px solid var(--kd-border);
         border-radius: 999px;
-        font-size: 11px;
+        font-size: 12px;
         line-height: 1.5;
         transition: border-color var(--kd-fast) ease, background-color var(--kd-fast) ease;
       }
@@ -987,7 +983,7 @@
       }
 
       .kd-account-chip-sub {
-        font-size: 10px;
+        font-size: 12px;
         opacity: 0.75;
       }
 
@@ -998,34 +994,32 @@
       .kd-account-rename {
         max-width: 160px;
         padding: 2px 8px;
-        font-size: 11px;
+        font-size: 12px;
       }
 
       /* All-time totals grid */
       .kd-stat-grid {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-        gap: 10px;
+        gap: 12px;
         margin-bottom: 12px;
       }
 
       .kd-stat {
         border: 1px solid var(--kd-border);
         border-radius: 10px;
-        padding: 10px 12px;
+        padding: 12px 12px;
         background: rgba(255, 255, 255, 0.015);
       }
 
       .kd-stat-label {
-        font-size: 11px;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
+        font-size: 12px;
       }
 
       .kd-stat-value {
         font-size: 20px;
         line-height: 1.3;
-        color: var(--kd-accent);
+        color: #EDEEEF;
       }
 
       .kd-lifetime-channels {
@@ -1043,7 +1037,7 @@
         display: flex;
         justify-content: space-between;
         gap: 12px;
-        padding: 3px 0;
+        padding: 4px 0;
         border-bottom: 1px solid rgba(255, 255, 255, 0.04);
       }
 
@@ -1066,14 +1060,14 @@
       .kd-kbd {
         display: inline-flex;
         align-items: center;
-        padding: 1px 5px;
+        padding: 2px 4px;
         border-radius: 5px;
-        border: 1px solid #2E353D;
+        border: 1px solid #36383B;
         border-bottom-width: 2px;
-        background: #0B0E0F;
-        color: #9CA3AF;
+        background: #101112;
+        color: #A3A5A9;
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-        font-size: 10px;
+        font-size: 12px;
         font-weight: 600;
         line-height: 1.4;
         white-space: nowrap;
@@ -1083,10 +1077,10 @@
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        color: #9CA3AF;
+        color: #A3A5A9;
       }
 
-      .kd-palette-trigger:hover { color: #F9FAFB; }
+      .kd-palette-trigger:hover { color: #EDEEEF; }
 
       /* Command palette */
       @keyframes kd-fade-in {
@@ -1115,10 +1109,10 @@
       .kd-palette {
         width: 100%;
         max-width: 560px;
-        background: #14171A;
-        border: 1px solid #2E353D;
+        background: #17181A;
+        border: 1px solid #36383B;
         border-radius: 14px;
-        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(83, 252, 24, 0.06);
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
         overflow: hidden;
         display: flex;
         flex-direction: column;
@@ -1128,9 +1122,9 @@
       .kd-palette-search {
         display: flex;
         align-items: center;
-        gap: 10px;
-        padding: 12px 14px;
-        border-bottom: 1px solid #24292E;
+        gap: 12px;
+        padding: 12px 16px;
+        border-bottom: 1px solid #28292C;
       }
 
       .kd-palette-search-icon {
@@ -1144,7 +1138,7 @@
         background: transparent;
         border: none;
         outline: none;
-        color: #F9FAFB;
+        color: #EDEEEF;
         font-size: 14px;
       }
 
@@ -1155,12 +1149,10 @@
       }
 
       .kd-palette-group {
-        padding: 8px 10px 4px;
-        font-size: 10px;
-        font-weight: 700;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-        color: #6B7280;
+        padding: 8px 12px 4px;
+        font-size: 12px;
+        font-weight: 600;
+        color: #85878B;
       }
 
       .kd-palette-item {
@@ -1169,13 +1161,13 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 10px;
+        gap: 12px;
         text-align: left;
         border: 1px solid transparent;
         background: transparent;
-        color: #E5E7EB;
+        color: #D6D7D9;
         border-radius: 8px;
-        padding: 8px 10px;
+        padding: 8px 12px;
         font-size: 13px;
         cursor: pointer;
         transition: background-color 90ms ease, border-color 90ms ease, color 90ms ease;
@@ -1189,21 +1181,21 @@
       .kd-palette-item-active {
         background: var(--kd-accent-soft);
         border-color: rgba(83, 252, 24, 0.35);
-        color: #F9FAFB;
+        color: #EDEEEF;
       }
 
       .kd-palette-empty {
         padding: 24px;
         text-align: center;
-        color: #9CA3AF;
+        color: #A3A5A9;
       }
 
       .kd-palette-footer {
         display: flex;
-        gap: 14px;
-        padding: 8px 14px;
-        border-top: 1px solid #24292E;
-        font-size: 11px;
+        gap: 16px;
+        padding: 8px 16px;
+        border-top: 1px solid #28292C;
+        font-size: 12px;
       }
 
       /* Toasts */
@@ -1232,13 +1224,11 @@
         pointer-events: auto;
         display: flex;
         align-items: center;
-        gap: 10px;
-        padding: 10px 12px;
+        gap: 12px;
+        padding: 12px 12px;
         border-radius: 10px;
-        background: rgba(20, 23, 26, 0.84);
-        -webkit-backdrop-filter: blur(10px);
-        backdrop-filter: blur(10px);
-        border: 1px solid #2E353D;
+        background: #1D1E21;
+        border: 1px solid #36383B;
         box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 12px 30px rgba(0, 0, 0, 0.55);
         font-size: 12px;
         animation: kd-toast-in 220ms var(--kd-ease) both;
@@ -1256,8 +1246,8 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        font-size: 11px;
-        font-weight: 800;
+        font-size: 12px;
+        font-weight: 600;
       }
 
       .kd-toast-success { border-color: rgba(83, 252, 24, 0.4); }
@@ -1273,34 +1263,27 @@
         appearance: none;
         border: none;
         background: transparent;
-        color: #6B7280;
+        color: #85878B;
         font-size: 16px;
         line-height: 1;
         cursor: pointer;
         padding: 0 2px;
       }
 
-      .kd-toast-close:hover { color: #F9FAFB; }
+      .kd-toast-close:hover { color: #EDEEEF; }
 
       /* Loading skeleton */
-      @keyframes kd-shimmer {
-        from { background-position: -200% 0; }
-        to { background-position: 200% 0; }
-      }
-
       .kd-skeleton {
         border-radius: 12px;
-        border: 1px solid #24292E;
-        background: linear-gradient(90deg, #14171A 0%, #1B1F23 50%, #14171A 100%);
-        background-size: 200% 100%;
-        animation: kd-shimmer 1.4s linear infinite;
+        border: 1px solid #28292C;
+        background: #17181A;
       }
 
       .kd-menu-version {
         margin-top: 6px;
         padding-top: 8px;
-        border-top: 1px solid #24292E;
-        font-size: 10px;
+        border-top: 1px solid #28292C;
+        font-size: 12px;
         text-align: center;
       }
 
@@ -1308,7 +1291,7 @@
       .kd-grid-tiles {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-        gap: 10px;
+        gap: 12px;
       }
 
       /* Nested (non-accordion) <details>: replace the native triangle with the
@@ -1335,9 +1318,9 @@
         height: 16px;
         flex-shrink: 0;
         border-radius: 4px;
-        border: 1px solid #24292E;
-        color: #9CA3AF;
-        font-size: 10px;
+        border: 1px solid #28292C;
+        color: #A3A5A9;
+        font-size: 12px;
         transition: transform var(--kd-med) var(--kd-ease), color var(--kd-fast) ease,
           border-color var(--kd-fast) ease;
       }
@@ -1349,7 +1332,7 @@
       }
 
       details:not(.kd-disclosure):not(.kd-menu-popover) > summary:hover::before {
-        color: #F9FAFB;
+        color: #EDEEEF;
       }
 
       /* Collectible art decodes off the main thread; cards skip offscreen paint */
@@ -1361,8 +1344,7 @@
 
       /* ===================== Sign-in ===================== */
       .kd-signin-card {
-        background: #14171A;
-        border-color: rgba(83, 252, 24, 0.45);
+        background: #17181A;
         margin-bottom: 12px;
         animation: kd-fade-up var(--kd-med) var(--kd-ease) both;
       }
@@ -1370,7 +1352,7 @@
       .kd-signin-choices {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-        gap: 10px;
+        gap: 12px;
       }
 
       .kd-signin-choice {
@@ -1378,20 +1360,16 @@
         flex-direction: column;
         align-items: flex-start;
         gap: 8px;
-        padding: 14px;
+        padding: 16px;
         border-radius: 10px;
-        border: 1px solid #24292E;
-        background: #0B0E0F;
+        border: 1px solid #28292C;
+        background: #101112;
         transition: border-color var(--kd-fast) ease, transform var(--kd-fast) var(--kd-ease);
       }
 
-      .kd-signin-choice:hover {
-        border-color: rgba(83, 252, 24, 0.4);
-        transform: translateY(-1px);
-      }
 
       .kd-signin-choice-title {
-        font-weight: 700;
+        font-weight: 600;
         font-size: 14px;
       }
 
@@ -1405,7 +1383,7 @@
         position: sticky;
         top: 0;
         z-index: 30;
-        background: #0B0E0F;
+        background: #101112;
       }
 
       .kd-topnav-row {
@@ -1413,7 +1391,7 @@
         grid-template-columns: 1fr auto 1fr;
         align-items: center;
         gap: 16px;
-        min-height: 54px;
+        min-height: 56px;
       }
 
       .kd-topnav-brand,
@@ -1430,16 +1408,15 @@
       .kd-topnav-brand {
         display: inline-flex;
         align-items: center;
-        gap: 10px;
+        gap: 12px;
         justify-self: start;
         padding: 4px 0;
       }
 
       .kd-topnav-brand h1 {
         margin: 0;
-        font-size: 19px;
-        font-weight: 900;
-        letter-spacing: -0.03em;
+        font-size: 18px;
+        font-weight: 600;
         color: #53FC18;
       }
 
@@ -1456,9 +1433,9 @@
         min-height: 34px;
         padding: 0 12px;
         border-radius: 8px;
-        font-size: 13px;
-        font-weight: 700;
-        color: #D1D5DB;
+        font-size: 14px;
+        font-weight: 500;
+        color: #D6D7D9;
         white-space: nowrap;
         transition: background-color var(--kd-fast) ease, color var(--kd-fast) ease;
       }
@@ -1469,12 +1446,11 @@
 
       .kd-topnav-link.is-active {
         color: #53FC18;
-        background: rgba(83, 252, 24, 0.1);
       }
 
       .kd-topnav-link .kd-tab-count {
-        background: #1E2328;
-        color: #E5E7EB;
+        background: #242528;
+        color: #D6D7D9;
       }
 
       .kd-topnav-actions {
@@ -1490,12 +1466,12 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        font-size: 11px;
-        color: #9CA3AF;
+        font-size: 12px;
+        color: #A3A5A9;
       }
 
       .kd-topnav-account:hover {
-        color: #F9FAFB;
+        color: #EDEEEF;
       }
 
       .kd-topnav-actions > :not(.kd-topnav-account) {
@@ -1504,13 +1480,13 @@
 
       .kd-topnav .kd-menu-trigger {
         min-height: 28px;
-        padding: 0 10px;
+        padding: 0 12px;
       }
 
       .kd-topnav .kd-menu-panel {
         max-height: calc(100vh - 70px);
         overflow-y: auto;
-        background: #14171A;
+        background: #17181A;
       }
 
       .kd-menu-status {
@@ -1524,7 +1500,7 @@
         align-items: center;
         justify-content: center;
         gap: 4px;
-        padding: 0 0 10px;
+        padding: 0 0 12px;
       }
 
       @media (max-width: 1180px) {
@@ -1547,10 +1523,6 @@
         overflow: hidden;
       }
 
-      .kd-shell:not(.kd-shell-watch) {
-        padding-top: 0;
-      }
-
       .kd-shell-watch > :not(.kd-tab-panel) {
         flex-shrink: 0;
       }
@@ -1567,7 +1539,7 @@
         gap: 12px;
         padding: 6px 12px;
         border-radius: 8px;
-        background: #14171A;
+        background: #17181A;
         font-size: 12px;
       }
 
@@ -1586,7 +1558,7 @@
       .kd-watch-main {
         display: flex;
         flex-direction: column;
-        gap: 10px;
+        gap: 12px;
         min-width: 0;
         min-height: 0;
         overflow-y: auto;
@@ -1630,7 +1602,7 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        color: #9CA3AF;
+        color: #A3A5A9;
         font-size: 13px;
         text-align: center;
         padding: 16px;
@@ -1662,7 +1634,7 @@
       }
 
       .kd-watch-name {
-        font-weight: 800;
+        font-weight: 600;
         font-size: 16px;
       }
 
@@ -1677,7 +1649,7 @@
 
       .kd-watch-viewers {
         font-size: 12px;
-        font-weight: 700;
+        font-weight: 600;
         color: #53FC18;
         white-space: nowrap;
       }
@@ -1703,7 +1675,7 @@
 
       .kd-watch-latency {
         font-size: 12px;
-        color: #9CA3AF;
+        color: #A3A5A9;
         font-variant-numeric: tabular-nums;
         min-width: 92px;
       }
@@ -1737,9 +1709,9 @@
         display: flex;
         justify-content: space-between;
         gap: 8px;
-        padding: 10px 8px 4px;
+        padding: 12px 8px 4px;
         font-size: 12px;
-        font-weight: 700;
+        font-weight: 600;
       }
 
       .kd-rail-channel {
@@ -1748,7 +1720,7 @@
         align-items: center;
         gap: 8px;
         width: 100%;
-        padding: 5px 8px;
+        padding: 4px 8px;
         border: none;
         border-radius: 8px;
         background: none;
@@ -1762,7 +1734,7 @@
       }
 
       .kd-rail-channel.is-active {
-        background: #24292E;
+        background: #28292C;
       }
 
       .kd-rail-channel.is-offline {
@@ -1778,7 +1750,7 @@
         height: 28px;
         border-radius: 50%;
         font-size: 12px;
-        font-weight: 800;
+        font-weight: 600;
         box-shadow: 0 0 0 1.5px #53FC18;
       }
 
@@ -1802,16 +1774,16 @@
 
       .kd-rail-name {
         font-size: 12px;
-        font-weight: 700;
+        font-weight: 600;
       }
 
       .kd-rail-sub {
-        font-size: 11px;
+        font-size: 12px;
       }
 
       .kd-rail-viewers {
-        font-size: 11px;
-        font-weight: 700;
+        font-size: 12px;
+        font-weight: 600;
       }
 
       .kd-rail-viewers::before {
@@ -1819,7 +1791,7 @@
         display: inline-block;
         width: 6px;
         height: 6px;
-        margin-right: 5px;
+        margin-right: 4px;
         border-radius: 50%;
         background: #53FC18;
         vertical-align: 1px;
@@ -1863,7 +1835,7 @@
         height: 100%;
         min-height: 0;
         border-radius: 12px;
-        background: #14171A;
+        background: #17181A;
         overflow: hidden;
       }
 
@@ -1871,13 +1843,13 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 10px 12px;
+        padding: 12px 12px;
         font-size: 13px;
-        border-bottom: 1px solid #24292E;
+        border-bottom: 1px solid #28292C;
       }
 
       .kd-chat-status {
-        font-size: 11px;
+        font-size: 12px;
       }
 
       .kd-chat-body {
@@ -1890,7 +1862,7 @@
         height: 100%;
         overflow-y: auto;
         overflow-wrap: anywhere;
-        padding: 8px 10px;
+        padding: 8px 12px;
         font-size: 13px;
         line-height: 1.5;
       }
@@ -1905,19 +1877,19 @@
 
       .kd-chat-removed-tag,
       .kd-chat-reply {
-        font-size: 11px;
+        font-size: 12px;
       }
 
       .kd-chat-time {
-        font-size: 10px;
-        margin-right: 5px;
+        font-size: 12px;
+        margin-right: 4px;
         font-variant-numeric: tabular-nums;
       }
 
       .kd-chat-badge {
         width: 18px;
         height: 18px;
-        margin-right: 3px;
+        margin-right: 4px;
         object-fit: contain;
         vertical-align: middle;
       }
@@ -1929,9 +1901,9 @@
         width: 16px;
         height: 16px;
         border-radius: 4px;
-        color: #0B0E0F;
+        color: #101112;
         font-size: 9px;
-        font-weight: 900;
+        font-weight: 600;
         line-height: 1;
       }
 
@@ -1964,7 +1936,7 @@
         appearance: none;
         border: none;
         background: none;
-        color: #9CA3AF;
+        color: #A3A5A9;
         font: inherit;
         cursor: pointer;
       }
@@ -1978,13 +1950,13 @@
 
       .kd-chat-tabs button:hover,
       .kd-chat-commands button:hover {
-        color: #F9FAFB;
+        color: #EDEEEF;
       }
 
       .kd-chat-tabs button[aria-selected='true'],
       .kd-chat-tabs button[aria-expanded='true'] {
-        background: #24292E;
-        color: #F9FAFB;
+        background: #28292C;
+        color: #EDEEEF;
       }
 
       .kd-chat-line {
@@ -1999,9 +1971,9 @@
         display: flex;
         gap: 2px;
         padding: 2px;
-        border: 1px solid #30363C;
+        border: 1px solid #36383B;
         border-radius: 8px;
-        background: #1E2328;
+        background: #242528;
         opacity: 0;
         pointer-events: none;
       }
@@ -2023,15 +1995,15 @@
         border: none;
         border-radius: 6px;
         background: none;
-        color: #D1D5DB;
-        font-size: 11px;
+        color: #D6D7D9;
+        font-size: 12px;
         font-variant-numeric: tabular-nums;
         cursor: pointer;
       }
 
       .kd-icon-btn:hover {
-        background: #30363C;
-        color: #F9FAFB;
+        background: #36383B;
+        color: #EDEEEF;
       }
 
       .kd-icon-btn-danger:hover {
@@ -2057,7 +2029,7 @@
         display: grid;
         gap: 8px;
         padding: 12px;
-        border-bottom: 1px solid #24292E;
+        border-bottom: 1px solid #28292C;
         font-size: 13px;
       }
 
@@ -2081,9 +2053,9 @@
         gap: 12px;
         max-height: calc(100% - 16px);
         padding: 12px;
-        border: 1px solid #30363C;
+        border: 1px solid #36383B;
         border-radius: 12px;
-        background: #1A1E22;
+        background: #1D1E21;
         font-size: 13px;
       }
 
@@ -2122,7 +2094,7 @@
       }
 
       .kd-user-card dt {
-        color: #9CA3AF;
+        color: #A3A5A9;
       }
 
       .kd-user-card dd {
@@ -2155,7 +2127,7 @@
         justify-content: space-between;
         gap: 8px;
         padding: 8px 12px;
-        border-top: 1px solid #24292E;
+        border-top: 1px solid #28292C;
         font-size: 12px;
       }
 
@@ -2164,7 +2136,7 @@
         margin: 0;
         padding: 8px;
         overflow-y: auto;
-        border-top: 1px solid #24292E;
+        border-top: 1px solid #28292C;
         list-style: none;
         font-size: 12px;
       }
@@ -2179,15 +2151,15 @@
       }
 
       .kd-chat-commands code {
-        color: #F9FAFB;
+        color: #EDEEEF;
       }
 
       .kd-chat-name {
-        font-weight: 700;
+        font-weight: 600;
       }
 
       .kd-chat-mention {
-        padding: 0 3px;
+        padding: 0 4px;
         border-radius: 4px;
         background: rgba(255, 255, 255, 0.08);
       }
@@ -2196,7 +2168,7 @@
         display: inline-grid;
         justify-items: center;
         align-items: center;
-        margin: -3px 1px;
+        margin: -3px 2px;
         vertical-align: middle;
       }
 
@@ -2215,15 +2187,15 @@
       }
 
       .kd-chat-error {
-        margin: 0 10px 8px;
+        margin: 0 12px 8px;
         font-size: 12px;
       }
 
       .kd-chat-send {
         display: flex;
         gap: 6px;
-        padding: 10px;
-        border-top: 1px solid #24292E;
+        padding: 12px;
+        border-top: 1px solid #28292C;
       }
 
       /* Row of extra browsers to sign a further Kick account in with. */
@@ -2232,7 +2204,7 @@
         align-items: center;
         flex-wrap: wrap;
         gap: 6px;
-        font-size: 11px;
+        font-size: 12px;
       }
 
       .kd-link-btn {
@@ -2240,8 +2212,8 @@
         border: none;
         background: none;
         padding: 0;
-        color: #9CA3AF;
-        font-size: 11px;
+        color: #A3A5A9;
+        font-size: 12px;
         text-decoration: underline;
         text-underline-offset: 2px;
         cursor: pointer;
@@ -2253,7 +2225,7 @@
 
       .kd-btn-sm {
         min-height: 28px;
-        padding: 0 10px;
+        padding: 0 12px;
         font-size: 12px;
         white-space: nowrap;
       }
@@ -2268,12 +2240,12 @@
       .kd-signin-pending {
         display: flex;
         flex-direction: column;
-        gap: 10px;
+        gap: 12px;
       }
 
       .kd-signin-message {
         font-size: 12px;
-        padding: 8px 10px;
+        padding: 8px 12px;
         border-radius: 8px;
         background: rgba(83, 252, 24, 0.08);
         border: 1px solid rgba(83, 252, 24, 0.3);
@@ -2298,12 +2270,12 @@
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        padding: 4px 10px;
+        padding: 4px 12px;
         border-radius: 999px;
-        border: 1px solid #24292E;
-        background: #0B0E0F;
-        color: #6B7280;
-        font-size: 11px;
+        border: 1px solid #28292C;
+        background: #101112;
+        color: #85878B;
+        font-size: 12px;
         font-weight: 600;
         white-space: nowrap;
       }
@@ -2329,7 +2301,7 @@
         height: auto;
         background: none;
         opacity: 1;
-        font-size: 10px;
+        font-size: 12px;
       }
 
       .kd-signin-step-active {
@@ -2355,7 +2327,7 @@
         height: auto;
         background: none;
         opacity: 1;
-        font-size: 10px;
+        font-size: 12px;
       }
 
       @keyframes kd-signin-blink {
@@ -2366,21 +2338,21 @@
       .kd-signin-sep {
         width: 14px;
         height: 1px;
-        background: #2E353D;
+        background: #36383B;
       }
 
       /* One-time extension setup guide */
       .kd-setup-guide {
-        padding: 12px 14px;
+        padding: 12px 16px;
         border-radius: 10px;
-        border: 1px dashed #2E353D;
-        background: #0B0E0F;
+        border: 1px dashed #36383B;
+        background: #101112;
         animation: kd-fade-up var(--kd-med) var(--kd-ease) both;
       }
 
       .kd-setup-note {
         font-size: 12px;
-        padding: 8px 10px;
+        padding: 8px 12px;
         margin-bottom: 8px;
         border-radius: 8px;
         background: rgba(59, 130, 246, 0.12);
@@ -2403,7 +2375,7 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 10px;
+        gap: 12px;
         flex-wrap: wrap;
         font-size: 12px;
         padding-left: 30px;
@@ -2423,8 +2395,8 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        font-size: 11px;
-        font-weight: 800;
+        font-size: 12px;
+        font-weight: 600;
         background: rgba(83, 252, 24, 0.14);
         color: var(--kd-accent);
         border: 1px solid rgba(83, 252, 24, 0.35);
@@ -2436,11 +2408,11 @@
 
       .kd-setup-steps code {
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-        padding: 1px 5px;
+        padding: 2px 4px;
         border-radius: 4px;
-        background: #14171A;
-        border: 1px solid #24292E;
-        color: #F9FAFB;
+        background: #17181A;
+        border: 1px solid #28292C;
+        color: #EDEEEF;
       }
 
       /* Drops queue cards: collapsible, only the farming campaign open by default */
@@ -2452,26 +2424,11 @@
           background-color 180ms ease;
       }
 
+
+
+
       .kd-queue-card.is-active {
-        border-color: rgba(83, 252, 24, 0.5);
-      }
-
-      .kd-queue-card:hover {
-        transform: translateY(-1px);
-        border-color: rgba(83, 252, 24, 0.32);
-        box-shadow:
-          inset 0 1px 0 rgba(255, 255, 255, 0.03),
-          0 0 0 1px rgba(83, 252, 24, 0.1),
-          0 8px 22px rgba(0, 0, 0, 0.35);
-      }
-
-      .kd-queue-card.is-active:hover {
-        border-color: rgba(83, 252, 24, 0.7);
-        box-shadow:
-          inset 0 1px 0 rgba(255, 255, 255, 0.03),
-          0 0 0 1px rgba(83, 252, 24, 0.18),
-          0 0 18px rgba(83, 252, 24, 0.12),
-          0 8px 22px rgba(0, 0, 0, 0.35);
+        background: #1D1E21;
       }
 
       .kd-queue-summary {
@@ -2523,11 +2480,7 @@
       }
 
       .kd-prio-badge {
-        color: #C4B5FD;
-        border-color: rgba(167, 139, 250, 0.4);
-        background: rgba(167, 139, 250, 0.12);
-        font-size: 10px;
-        padding: 2px 7px;
+        color: #D6D7D9;
       }
 
       .kd-game-btn.is-excluded {
@@ -2544,7 +2497,7 @@
       }
 
       .kd-summary-tile {
-        padding: 10px 12px;
+        padding: 12px 12px;
         min-width: 0;
       }
 
@@ -2559,29 +2512,29 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 10px;
+        gap: 12px;
         flex-wrap: wrap;
-        margin-bottom: 10px;
+        margin-bottom: 12px;
       }
 
       .kd-filter-bar {
         display: inline-flex;
         gap: 2px;
-        padding: 3px;
+        padding: 4px;
         border-radius: 10px;
-        border: 1px solid #24292E;
-        background: #0B0E0F;
+        border: 1px solid #28292C;
+        background: #101112;
       }
 
       .kd-filter-btn {
         appearance: none;
         border: 1px solid transparent;
         background: transparent;
-        color: #9CA3AF;
+        color: #A3A5A9;
         border-radius: 7px;
-        padding: 4px 11px;
-        font-size: 11px;
-        font-weight: 700;
+        padding: 4px 12px;
+        font-size: 12px;
+        font-weight: 600;
         cursor: pointer;
         white-space: nowrap;
         transition:
@@ -2591,13 +2544,12 @@
       }
 
       .kd-filter-btn:hover {
-        color: #F9FAFB;
+        color: #EDEEEF;
       }
 
       .kd-filter-btn.is-active {
-        color: #53FC18;
-        background: rgba(83, 252, 24, 0.12);
-        border-color: rgba(83, 252, 24, 0.4);
+        color: #EDEEEF;
+        background: #28292C;
       }
 
       .kd-excluded-games {
@@ -2605,7 +2557,7 @@
         align-items: center;
         flex-wrap: wrap;
         gap: 6px;
-        margin-bottom: 10px;
+        margin-bottom: 12px;
       }
 
       .kd-game-pill {
@@ -2613,13 +2565,13 @@
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        padding: 3px 6px 3px 10px;
+        padding: 4px 6px 4px 12px;
         border-radius: 999px;
         border: 1px solid rgba(249, 115, 22, 0.45);
         background: rgba(249, 115, 22, 0.12);
         color: #FB923C;
-        font-size: 11px;
-        font-weight: 700;
+        font-size: 12px;
+        font-weight: 600;
         cursor: pointer;
         white-space: nowrap;
         transition:
@@ -2658,8 +2610,8 @@
       }
 
       .kd-queue-stats {
-        font-size: 11px;
-        color: #9CA3AF;
+        font-size: 12px;
+        color: #A3A5A9;
       }
 
       .kd-queue-dot {
@@ -2668,36 +2620,19 @@
 
       .kd-queue-progress-text {
         margin-left: auto;
-        color: #F9FAFB;
+        color: #EDEEEF;
       }
 
       .kd-queue-body {
         padding: 12px;
       }
 
-      .kd-queue-card .kd-badge {
-        transition:
-          transform 180ms var(--kd-ease),
-          border-color 180ms ease,
-          background-color 180ms ease,
-          filter 180ms ease;
-      }
 
-      .kd-queue-card .kd-badge:hover {
-        transform: translateY(-1px);
-        filter: brightness(1.18);
-        border-color: rgba(255, 255, 255, 0.22);
-      }
 
       /* Active Session focus view */
       @keyframes kd-session-in {
         from { opacity: 0; transform: scale(0.985); }
         to { opacity: 1; transform: none; }
-      }
-
-      @keyframes kd-session-glow {
-        0%, 100% { text-shadow: 0 0 18px rgba(83, 252, 24, 0.28); }
-        50% { text-shadow: 0 0 34px rgba(83, 252, 24, 0.5); }
       }
 
       /* Burn-in guard: ambient glow anchor, set inline by ActiveSessionOverlay. */
@@ -2723,10 +2658,7 @@
         justify-content: center;
         align-items: flex-start;
         padding: 32px 20px;
-        background:
-          radial-gradient(ellipse 70% 45% at var(--kd-glow-x) var(--kd-glow-y), rgba(83, 252, 24, 0.13), transparent 70%),
-          radial-gradient(ellipse 60% 40% at calc(100% - var(--kd-glow-x)) calc(100% - var(--kd-glow-y)), rgba(83, 252, 24, 0.06), transparent 70%),
-          rgba(8, 10, 11, 0.97);
+        background: #101112;
         backdrop-filter: blur(10px);
         animation: kd-session-in 260ms var(--kd-ease) both;
         transition:
@@ -2740,7 +2672,7 @@
         margin: auto 0;
         display: flex;
         flex-direction: column;
-        gap: 22px;
+        gap: 24px;
         transition: transform 2.4s cubic-bezier(0.22, 1, 0.36, 1);
       }
 
@@ -2756,14 +2688,9 @@
         display: inline-flex;
         align-items: center;
         gap: 8px;
-        padding: 5px 12px;
-        border-radius: 999px;
-        font-size: 11px;
-        font-weight: 800;
-        letter-spacing: 0.14em;
+        font-size: 13px;
+        font-weight: 500;
         color: var(--kd-accent);
-        background: var(--kd-accent-soft);
-        border: 1px solid rgba(83, 252, 24, 0.4);
       }
 
       .kd-session-dot {
@@ -2771,7 +2698,6 @@
         height: 8px;
         border-radius: 50%;
         background: var(--kd-accent);
-        animation: kd-pulse 1.8s ease-in-out infinite;
       }
 
       .kd-session-dot-idle {
@@ -2780,13 +2706,9 @@
       }
 
       .kd-session-chip {
-        padding: 5px 11px;
-        border-radius: 999px;
-        font-size: 12px;
-        font-weight: 600;
-        color: #D1D5DB;
-        background: rgba(255, 255, 255, 0.04);
-        border: 1px solid rgba(255, 255, 255, 0.1);
+        padding: 0 4px;
+        font-size: 13px;
+        color: #D6D7D9;
       }
 
       .kd-session-timer-wrap {
@@ -2799,20 +2721,17 @@
 
       .kd-session-timer {
         font-size: clamp(56px, 11vw, 112px);
-        font-weight: 800;
+        font-weight: 600;
         line-height: 1;
         letter-spacing: -0.02em;
         font-variant-numeric: tabular-nums;
-        color: #F9FAFB;
-        animation: kd-session-glow 3.2s ease-in-out infinite;
+        color: #EDEEEF;
       }
 
       .kd-session-label {
-        font-size: 11px;
-        font-weight: 700;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-        color: #9CA3AF;
+        font-size: 12px;
+        font-weight: 600;
+        color: #A3A5A9;
         margin-bottom: 8px;
       }
 
@@ -2832,49 +2751,43 @@
       .kd-session-drop {
         padding: 16px;
         border-radius: 14px;
-        background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.015));
+        background: #17181A;
         border: 1px solid rgba(255, 255, 255, 0.08);
-        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
-        transition: transform var(--kd-fast) var(--kd-ease), border-color var(--kd-fast) ease;
+                transition: transform var(--kd-fast) var(--kd-ease), border-color var(--kd-fast) ease;
       }
 
-      .kd-session-kpi:hover {
-        transform: translateY(-2px);
-        border-color: rgba(83, 252, 24, 0.35);
-      }
 
       .kd-session-kpi-label {
         font-size: 12px;
-        color: #9CA3AF;
+        color: #A3A5A9;
       }
 
       .kd-session-kpi-value {
         margin-top: 6px;
         font-size: 24px;
-        font-weight: 800;
-        color: var(--kd-accent);
+        font-weight: 600;
+        color: #EDEEEF;
         font-variant-numeric: tabular-nums;
       }
 
       .kd-session-kpi-sub {
-        font-size: 11px;
-        color: #6B7280;
+        font-size: 12px;
+        color: #85878B;
         margin-top: 2px;
       }
 
       .kd-session-delta {
         margin-left: 8px;
-        padding: 1px 7px;
+        padding: 2px 8px;
         border-radius: 999px;
         font-size: 12px;
-        color: #0B0E0F;
+        color: #101112;
         background: var(--kd-accent);
         vertical-align: middle;
       }
 
       .kd-session-bar {
-        background: linear-gradient(90deg, #2FBF0A, var(--kd-accent));
-        box-shadow: 0 0 12px rgba(83, 252, 24, 0.45);
+        background: var(--kd-accent);
       }
 
       .kd-session-drop {
@@ -2883,19 +2796,19 @@
 
       .kd-session-drop-name {
         font-size: 16px;
-        font-weight: 700;
+        font-weight: 600;
       }
 
       .kd-session-drop-progress {
         font-size: 14px;
-        font-weight: 700;
+        font-weight: 600;
         color: var(--kd-accent);
       }
 
       .kd-session-drop-next {
         margin-top: 8px;
         font-size: 12px;
-        color: #D1D5DB;
+        color: #D6D7D9;
       }
 
       .kd-session-gains {
@@ -2905,13 +2818,9 @@
       }
 
       .kd-session-gain {
-        padding: 4px 10px;
-        border-radius: 999px;
-        font-size: 12px;
-        font-weight: 600;
+        font-size: 13px;
+        font-weight: 500;
         color: var(--kd-accent);
-        background: var(--kd-accent-soft);
-        border: 1px solid rgba(83, 252, 24, 0.3);
         animation: kd-pop-in 170ms var(--kd-ease) both;
       }
 
@@ -2919,7 +2828,7 @@
         display: flex;
         flex-wrap: wrap;
         justify-content: center;
-        gap: 10px;
+        gap: 12px;
         padding-top: 4px;
       }
 
@@ -2927,11 +2836,11 @@
         display: inline-flex;
         align-items: center;
         gap: 8px;
-        color: #9CA3AF;
+        color: #A3A5A9;
       }
 
       .kd-btn-burnin-on {
-        color: #D1D5DB;
+        color: #D6D7D9;
         border-color: rgba(83, 252, 24, 0.3);
       }
 
@@ -2939,33 +2848,30 @@
         width: 7px;
         height: 7px;
         border-radius: 50%;
-        background: #4B5563;
+        background: #5B5D61;
         transition: background var(--kd-fast) ease, box-shadow var(--kd-fast) ease;
       }
 
       .kd-btn-burnin-on .kd-burnin-dot {
         background: var(--kd-accent);
-        box-shadow: 0 0 8px rgba(83, 252, 24, 0.6);
       }
 
       .kd-session-twitch {
         display: flex;
         flex-direction: column;
-        gap: 18px;
+        gap: 20px;
         --kd-twitch: #A970FF;
       }
 
       .kd-session-twitch-compact {
-        padding: 18px;
+        padding: 20px;
         border-radius: 16px;
         border: 1px solid rgba(169, 112, 255, 0.3);
-        background: linear-gradient(180deg, rgba(169, 112, 255, 0.08), rgba(169, 112, 255, 0.02));
+        background: #17181A;
       }
 
       .kd-session-badge-twitch {
         color: var(--kd-twitch);
-        background: rgba(169, 112, 255, 0.12);
-        border-color: rgba(169, 112, 255, 0.45);
       }
 
       .kd-session-twitch .kd-session-dot,
@@ -2974,7 +2880,6 @@
       }
 
       .kd-session-twitch .kd-session-bar {
-        box-shadow: 0 0 12px rgba(169, 112, 255, 0.45);
       }
 
       .kd-session-twitch .kd-session-kpi-value,
@@ -2982,9 +2887,6 @@
         color: var(--kd-twitch);
       }
 
-      .kd-session-twitch .kd-session-kpi:hover {
-        border-color: rgba(169, 112, 255, 0.4);
-      }
 
       .kd-session-twitch .kd-session-drop {
         border-color: rgba(169, 112, 255, 0.3);
@@ -2992,8 +2894,6 @@
 
       .kd-session-twitch .kd-session-gain {
         color: var(--kd-twitch);
-        background: rgba(169, 112, 255, 0.12);
-        border-color: rgba(169, 112, 255, 0.3);
       }
 
       .kd-session-timer-sm {
@@ -3001,52 +2901,26 @@
         animation: none;
       }
 
-      .kd-btn-twitch {
-        color: #A970FF;
-        border-color: rgba(169, 112, 255, 0.45);
-      }
 
-      .kd-btn-twitch:not(:disabled):hover {
-        color: #C084FC;
-        border-color: rgba(169, 112, 255, 0.8);
-        background: rgba(145, 70, 255, 0.1);
-      }
-
-      /* Twitch primary action: brand purple fill, white text (4.6:1), darker on hover */
       .kd-btn-twitch-primary {
-        background: #9146FF;
-        border-color: #9146FF;
-        color: #FFFFFF;
+        background: #EDEEEF;
+        border-color: #EDEEEF;
+        color: #101112;
       }
 
       .kd-btn-twitch-primary:not(:disabled):hover {
-        background: #772CE8;
-        border-color: #A970FF;
-        transform: translateY(-1px);
-        box-shadow: 0 0 0 3px rgba(145, 70, 255, 0.22), 0 6px 18px rgba(145, 70, 255, 0.22);
+        background: #FFFFFF;
       }
 
-      .kd-btn-twitch-primary:not(:disabled):active {
-        transform: scale(0.97);
-      }
 
       /* Platform tabs: colors live here (not inline) so hover states apply */
       .kd-tab-sm {
-        padding: 5px 10px;
+        padding: 4px 12px;
         font-size: 12px;
       }
 
       .kd-tab-twitch.kd-tab-active {
-        background: #9146FF;
-        border-color: #9146FF;
-        color: #FFFFFF;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 14px rgba(145, 70, 255, 0.3);
-      }
-
-      .kd-tab-twitch:not(.kd-tab-active):hover {
-        border-color: rgba(169, 112, 255, 0.55);
-        background: rgba(145, 70, 255, 0.08);
-        color: #C084FC;
+        color: #EDEEEF;
       }
 
       /* Twitch-flavoured focus rings */
@@ -3106,7 +2980,7 @@
       }
 
       a.kd-badge-link {
-        color: #E5E7EB;
+        color: #D6D7D9;
         text-decoration: none;
         cursor: pointer;
       }
@@ -3154,35 +3028,12 @@
         white-space: nowrap;
       }
 
-      /* Twitch queue cards glow Twitch purple instead of Kick green */
-      .kd-queue-card-twitch.is-active {
-        border-color: rgba(145, 70, 255, 0.55);
-      }
 
-      .kd-queue-card-twitch:hover {
-        border-color: rgba(169, 112, 255, 0.4);
-        box-shadow:
-          inset 0 1px 0 rgba(255, 255, 255, 0.03),
-          0 0 0 1px rgba(145, 70, 255, 0.14),
-          0 8px 22px rgba(0, 0, 0, 0.35);
-      }
-
-      .kd-queue-card-twitch.is-active:hover {
-        border-color: rgba(169, 112, 255, 0.75);
-        box-shadow:
-          inset 0 1px 0 rgba(255, 255, 255, 0.03),
-          0 0 0 1px rgba(145, 70, 255, 0.22),
-          0 0 18px rgba(145, 70, 255, 0.16),
-          0 8px 22px rgba(0, 0, 0, 0.35);
-      }
 
       .kd-live-focus-btn {
         display: inline-flex;
         align-items: center;
-        gap: 7px;
-        color: var(--kd-accent);
-        border-color: rgba(83, 252, 24, 0.4);
-        background: var(--kd-accent-soft);
+        gap: 8px;
       }
 
       .kd-live-focus-dot {
@@ -3190,7 +3041,6 @@
         height: 7px;
         border-radius: 50%;
         background: var(--kd-accent);
-        animation: kd-pulse 2.2s ease-in-out infinite;
       }
 
       .kd-update-banner {
@@ -3198,15 +3048,12 @@
         flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
-        gap: 10px 14px;
-        padding: 12px 14px;
+        gap: 12px 16px;
+        padding: 12px 16px;
         border-radius: 12px;
         border: 1px solid rgba(83, 252, 24, 0.42);
-        background: linear-gradient(135deg, rgba(83, 252, 24, 0.08), rgba(11, 14, 15, 0.82) 60%);
-        backdrop-filter: blur(8px);
-        box-shadow: 0 0 0 1px rgba(83, 252, 24, 0.06), 0 0 22px rgba(83, 252, 24, 0.14),
-          0 10px 28px rgba(0, 0, 0, 0.35);
-        color: var(--kd-text, #E5E7EB);
+        background: #17181A;
+        color: var(--kd-text, #D6D7D9);
         font-size: 13px;
         animation: kd-fade-up var(--kd-med) var(--kd-ease) both;
       }
@@ -3214,7 +3061,7 @@
       .kd-update-banner-text {
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: 12px;
         min-width: 0;
         flex: 1 1 260px;
       }
@@ -3229,8 +3076,6 @@
         height: 8px;
         border-radius: 50%;
         background: var(--kd-accent);
-        box-shadow: 0 0 10px rgba(83, 252, 24, 0.7);
-        animation: kd-pulse 2.2s ease-in-out infinite;
       }
 
       .kd-update-banner-actions {
@@ -3283,17 +3128,17 @@
         justify-content: center;
         min-width: 18px;
         height: 18px;
-        padding: 0 5px;
+        padding: 0 4px;
         border-radius: 999px;
-        font-size: 10px;
-        font-weight: 800;
+        font-size: 12px;
+        font-weight: 600;
         background: rgba(0, 0, 0, 0.28);
         color: inherit;
       }
 
       .kd-tab:not(.kd-tab-active) .kd-tab-count {
-        background: #1E2328;
-        color: #E5E7EB;
+        background: #242528;
+        color: #D6D7D9;
       }
 
       /* Workspace subfolder bar (inside Kick and Twitch) */
@@ -3303,11 +3148,11 @@
         align-items: center;
         gap: 6px;
         min-height: 30px;
-        padding: 0 14px;
+        padding: 0 16px;
         border: 1px solid transparent;
         border-radius: 7px;
         background: transparent;
-        color: #9CA3AF;
+        color: #A3A5A9;
         font-size: 12px;
         font-weight: 600;
         cursor: pointer;
@@ -3319,14 +3164,13 @@
       }
 
       .kd-folder-tab:not(.is-active):hover {
-        color: #F9FAFB;
+        color: #EDEEEF;
         background: rgba(255, 255, 255, 0.04);
       }
 
       .kd-folder-tab.is-active {
-        color: #53FC18;
-        background: rgba(83, 252, 24, 0.12);
-        border-color: rgba(83, 252, 24, 0.4);
+        color: #EDEEEF;
+        background: #242528;
       }
 
       /* Card header: title left, actions right */
@@ -3335,7 +3179,7 @@
         align-items: flex-start;
         justify-content: space-between;
         gap: 12px;
-        margin-bottom: 14px;
+        margin-bottom: 16px;
       }
 
       .kd-card-head > :first-child {
@@ -3356,7 +3200,7 @@
         gap: 8px;
         flex-wrap: wrap;
         margin-top: auto;
-        padding-top: 14px;
+        padding-top: 16px;
       }
 
       .kd-card-fill {
@@ -3366,27 +3210,24 @@
       }
 
       .kd-eyebrow {
-        font-size: 11px;
+        font-size: 12px;
         font-weight: 600;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        color: #9CA3AF;
+        color: #A3A5A9;
       }
 
       .kd-value-lg {
         font-size: 20px;
-        font-weight: 800;
-        letter-spacing: -0.015em;
+        font-weight: 600;
       }
 
       .kd-meta {
         font-size: 12px;
-        color: #9CA3AF;
+        color: #A3A5A9;
       }
 
       .kd-meta-sm {
-        font-size: 11px;
-        color: #9CA3AF;
+        font-size: 12px;
+        color: #A3A5A9;
       }
 
       .kd-gap-sm {
@@ -3405,51 +3246,42 @@
         min-height: 168px;
       }
 
-      .kd-platform-card.is-active {
-        border-color: rgba(83, 252, 24, 0.35);
-      }
 
-      .kd-platform-card-twitch.is-active {
-        border-color: rgba(145, 70, 255, 0.45);
-      }
 
       .kd-platform-name {
         display: inline-flex;
         align-items: center;
         gap: 8px;
         font-size: 13px;
-        font-weight: 800;
-        letter-spacing: 0.06em;
+        font-weight: 600;
       }
 
       .kd-status-dot {
         width: 9px;
         height: 9px;
         border-radius: 50%;
-        background: #6B7280;
+        background: #85878B;
         display: inline-block;
         flex-shrink: 0;
       }
 
       .kd-status-dot.is-kick {
         background: #53FC18;
-        box-shadow: 0 0 8px rgba(83, 252, 24, 0.6);
       }
 
       .kd-status-dot.is-twitch {
         background: #A970FF;
-        box-shadow: 0 0 8px rgba(169, 112, 255, 0.6);
       }
 
       .kd-kv {
         display: grid;
         grid-template-columns: auto 1fr;
-        gap: 6px 14px;
+        gap: 6px 16px;
         font-size: 12px;
       }
 
       .kd-kv > dt {
-        color: #9CA3AF;
+        color: #A3A5A9;
       }
 
       .kd-kv > dd {
@@ -3465,7 +3297,7 @@
       .kd-drop-block + .kd-drop-block {
         margin-top: 12px;
         padding-top: 12px;
-        border-top: 1px solid #1E2328;
+        border-top: 1px solid #242528;
       }
 
       .kd-drop-block-head {
@@ -3480,7 +3312,7 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 10px;
+        gap: 12px;
         font-size: 12px;
         min-width: 0;
       }
@@ -3518,17 +3350,8 @@
           scroll-behavior: auto !important;
         }
 
-        .kd-bar-fill::after {
-          display: none;
-        }
 
-        .kd-btn-primary:not(:disabled):hover,
-        .kd-btn-twitch-primary:not(:disabled):hover,
-        a.kd-badge-link:active,
-        .kd-collectible-card:hover,
-        .kd-queue-card:hover,
-        .kd-queue-card .kd-badge:hover,
-        .kd-session-kpi:hover {
+        a.kd-badge-link:active {
           transform: none;
         }
 
@@ -3548,7 +3371,7 @@
       .kd-week {
         display: flex;
         flex-direction: column;
-        gap: 3px;
+        gap: 4px;
       }
       .kd-week-row {
         display: grid;
@@ -3557,25 +3380,25 @@
         gap: 8px;
       }
       .kd-week-day {
-        font-size: 11px;
-        color: #9CA3AF;
+        font-size: 12px;
+        color: #A3A5A9;
       }
       .kd-week-hours {
         display: grid;
         grid-template-columns: repeat(8, 1fr);
-        font-size: 10px;
-        color: #6B7280;
+        font-size: 12px;
+        color: #85878B;
       }
       .kd-week-cells {
         display: grid;
         grid-template-columns: repeat(48, 1fr);
-        gap: 1px;
+        gap: 2px;
       }
       .kd-week-cell {
         display: inline-block;
         height: 14px;
         border-radius: 2px;
-        background: #1C2126;
+        background: #242528;
       }
       .kd-week-cell.is-on {
         background: rgba(83, 252, 24, 0.55);
@@ -3584,7 +3407,7 @@
         background: rgba(239, 68, 68, 0.45);
       }
       .kd-week-cell.is-now {
-        outline: 2px solid #F9FAFB;
+        outline: 2px solid #EDEEEF;
         outline-offset: -1px;
       }
       .kd-week-key {
@@ -3607,18 +3430,22 @@
         display: flex;
         align-items: center;
         gap: 12px;
-        padding: 14px 18px;
-        background: #14171A;
-        border: 1px solid #24292E;
+        padding: 16px 20px;
+        background: #17181A;
+        border: 1px solid #28292C;
         border-radius: 12px;
         cursor: pointer;
         user-select: none;
         transition: border-color 140ms ease, background-color 140ms ease;
       }
+      .kd-drill-row + [hidden] + .kd-drill-row {
+        margin-top: -12px;
+      }
+
       .kd-drill-row:hover,
       .kd-drill-row:focus-visible {
-        background: #181C20;
-        border-color: #353D45;
+        background: #1D1E21;
+        border-color: #36383B;
         outline: none;
       }
       .kd-drill-row-text {
@@ -3629,13 +3456,13 @@
         flex: 1 1 auto;
       }
       .kd-drill-row-title {
-        font-weight: 700;
+        font-weight: 600;
         font-size: 14px;
-        color: #F3F4F6;
+        color: #EDEEEF;
       }
       .kd-drill-row-sub {
         font-size: 12px;
-        color: #8B949E;
+        color: #A3A5A9;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -3648,44 +3475,45 @@
         justify-content: flex-end;
         flex: 0 1 auto;
         font-size: 12px;
-        color: #C9D1D9;
+        color: #D6D7D9;
       }
       .kd-drill-chevron {
-        color: #6B7280;
+        color: #85878B;
         font-size: 20px;
         line-height: 1;
         flex-shrink: 0;
       }
       .kd-drill-row:hover .kd-drill-chevron {
-        color: var(--kd-accent, #53FC18);
+        color: #EDEEEF;
       }
       .kd-drill-heading {
-        margin: 8px 2px -6px;
-        font-size: 11px;
-        font-weight: 700;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        color: #6B7280;
+        margin: 16px 0 -8px;
+        font-size: 12px;
+        font-weight: 600;
+        color: #85878B;
       }
       .kd-drill-page {
         display: flex;
         flex-direction: column;
-        gap: 14px;
+        gap: 16px;
       }
       .kd-drill-back {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
         align-self: flex-start;
         background: none;
-        border: 1px solid #2E353D;
+        border: 1px solid #36383B;
         border-radius: 8px;
-        color: #C9D1D9;
-        padding: 5px 12px;
+        color: #D6D7D9;
+        padding: 4px 12px;
         font: inherit;
         font-size: 13px;
         cursor: pointer;
       }
       .kd-drill-back:hover {
-        border-color: var(--kd-accent, #53FC18);
-        color: #F9FAFB;
+        border-color: #46484C;
+        color: #EDEEEF;
       }
       .kd-drill-page-head {
         display: flex;
@@ -3693,12 +3521,12 @@
         gap: 12px;
         flex-wrap: wrap;
         padding-bottom: 12px;
-        border-bottom: 1px solid #24292E;
+        border-bottom: 1px solid #28292C;
       }
       .kd-drill-body {
         display: flex;
         flex-direction: column;
-        gap: 14px;
+        gap: 16px;
       }
 
       /* Auto-Chat pings and phone pairing. */
@@ -3706,14 +3534,14 @@
         display: flex;
         flex-direction: column;
         gap: 6px;
-        padding: 10px 12px;
-        background: #0D1012;
-        border: 1px solid #22272C;
+        padding: 12px 12px;
+        background: #1D1E21;
+        border: 1px solid #28292C;
         border-radius: 10px;
       }
       .kd-ping-text {
         font-size: 13px;
-        color: #E5E7EB;
+        color: #D6D7D9;
         overflow-wrap: anywhere;
       }
       .kd-qr {
@@ -3751,10 +3579,10 @@
         max-height: min(680px, 92vh);
         display: flex;
         flex-direction: column;
-        background: #14171A;
-        border: 1px solid #2E353D;
+        background: #17181A;
+        border: 1px solid #36383B;
         border-radius: 16px;
-        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(83, 252, 24, 0.06);
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
         overflow: hidden;
         animation: kd-palette-in 190ms var(--kd-ease) both;
       }
@@ -3764,23 +3592,21 @@
         align-items: flex-start;
         justify-content: space-between;
         gap: 12px;
-        padding: 16px 18px 14px;
-        border-bottom: 1px solid #24292E;
+        padding: 16px 20px 16px;
+        border-bottom: 1px solid #28292C;
       }
 
       .kd-onboard-kicker {
-        font-size: 10px;
-        font-weight: 700;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
+        font-size: 12px;
+        font-weight: 600;
         color: var(--kd-accent);
       }
 
       .kd-onboard-title {
         margin: 2px 0 4px;
-        font-size: 19px;
-        font-weight: 800;
-        color: #F9FAFB;
+        font-size: 18px;
+        font-weight: 600;
+        color: #EDEEEF;
       }
 
       .kd-onboard-body {
@@ -3792,11 +3618,11 @@
       .kd-onboard-rail {
         flex: 0 0 200px;
         margin: 0;
-        padding: 10px 8px;
+        padding: 12px 8px;
         list-style: none;
         overflow-y: auto;
-        border-right: 1px solid #24292E;
-        background: #0F1214;
+        border-right: 1px solid #28292C;
+        background: #141517;
         display: flex;
         flex-direction: column;
         gap: 2px;
@@ -3807,24 +3633,24 @@
         width: 100%;
         display: flex;
         align-items: center;
-        gap: 9px;
+        gap: 8px;
         text-align: left;
         border: 1px solid transparent;
         background: transparent;
-        color: #9CA3AF;
+        color: #A3A5A9;
         border-radius: 8px;
-        padding: 7px 9px;
-        font-size: 12.5px;
+        padding: 8px 8px;
+        font-size: 12px;
         cursor: pointer;
         transition: background-color 90ms ease, border-color 90ms ease, color 90ms ease;
       }
 
-      .kd-onboard-rail-item:hover { color: #E5E7EB; }
+      .kd-onboard-rail-item:hover { color: #D6D7D9; }
 
       .kd-onboard-rail-item-current {
         background: var(--kd-accent-soft);
         border-color: rgba(83, 252, 24, 0.35);
-        color: #F9FAFB;
+        color: #EDEEEF;
         font-weight: 600;
       }
 
@@ -3836,11 +3662,11 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        font-size: 11px;
-        font-weight: 800;
-        background: #14171A;
-        border: 1px solid #2E353D;
-        color: #9CA3AF;
+        font-size: 12px;
+        font-weight: 600;
+        background: #17181A;
+        border: 1px solid #36383B;
+        color: #A3A5A9;
       }
 
       .kd-onboard-rail-item-done .kd-onboard-rail-mark {
@@ -3859,15 +3685,15 @@
         flex: 1 1 auto;
         min-width: 0;
         overflow-y: auto;
-        padding: 16px 18px;
+        padding: 16px 20px;
         display: flex;
         flex-direction: column;
         gap: 12px;
       }
 
       .kd-onboard-status {
-        border-color: #2E353D;
-        color: #9CA3AF;
+        border-color: #36383B;
+        color: #A3A5A9;
       }
 
       .kd-onboard-status-done {
@@ -3880,7 +3706,7 @@
         margin: 0;
         font-size: 13px;
         line-height: 1.55;
-        color: #D1D5DB;
+        color: #D6D7D9;
       }
 
       .kd-onboard-foot {
@@ -3888,9 +3714,9 @@
         align-items: center;
         justify-content: space-between;
         gap: 12px;
-        padding: 12px 18px;
-        border-top: 1px solid #24292E;
-        background: #0F1214;
+        padding: 12px 20px;
+        border-top: 1px solid #28292C;
+        background: #141517;
       }
 
       @media (max-width: 640px) {
@@ -3900,13 +3726,13 @@
           flex-direction: row;
           overflow-x: auto;
           border-right: none;
-          border-bottom: 1px solid #24292E;
+          border-bottom: 1px solid #28292C;
         }
         .kd-onboard-rail-label { display: none; }
       }
     </style>
   </head>
-  <body style="margin: 0; background-color: #0B0E0F; color: #F9FAFB;">
+  <body style="margin: 0; background-color: #101112; color: #EDEEEF;">
     <div id="root"></div>
     <script type="module" src="/src/renderer/main.tsx"></script>
   </body>

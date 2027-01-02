@@ -37,21 +37,15 @@ function costBadgeStyle(kind: BadgeCostKind) {
   if (kind === 'free') {
     return {
       color: KICK_THEME.accent,
-      borderColor: 'rgba(83, 252, 24, 0.4)',
-      background: 'rgba(83, 252, 24, 0.12)',
     };
   }
   if (kind === 'paid') {
     return {
       color: '#FBBF24',
-      borderColor: 'rgba(245, 158, 11, 0.42)',
-      background: 'rgba(245, 158, 11, 0.14)',
     };
   }
   return {
     color: KICK_THEME.mutedText,
-    borderColor: KICK_THEME.border,
-    background: KICK_THEME.bg,
   };
 }
 
@@ -59,21 +53,15 @@ function platformBadgeStyle(platform: BadgePlatform) {
   if (platform === 'twitch') {
     return {
       color: '#C084FC',
-      borderColor: 'rgba(145, 70, 255, 0.45)',
-      background: 'rgba(145, 70, 255, 0.14)',
     };
   }
   if (platform === 'kick') {
     return {
       color: KICK_THEME.accent,
-      borderColor: 'rgba(83, 252, 24, 0.35)',
-      background: 'rgba(83, 252, 24, 0.10)',
     };
   }
   return {
     color: KICK_THEME.mutedText,
-    borderColor: KICK_THEME.border,
-    background: KICK_THEME.bg,
   };
 }
 
@@ -163,17 +151,17 @@ export function BadgeRadarTab({
     <div className="kd-stack">
       <StreamAllyCard status={streamAlly} enabled={streamAllyEnabled} onDispatch={onDispatch} />
       <section className="kd-card" style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}>
-        <div className="kd-row" style={{ flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+        <div className="kd-row" style={{ flexWrap: 'wrap', gap: '12px', marginBottom: '12px' }}>
           <div>
-            <h2 className="kd-section-title">Obtainable Badge Radar</h2>
+            <h2 className="kd-section-title">Badges you can get</h2>
             <p className="kd-muted kd-subtext">
-              Scans StreamDatabase, BadgeBase.co, BadgeBase.de{hasDiscordConfigured ? ', and Discord' : ''} for newly obtainable free &amp; paid badges.
+              From StreamDatabase, BadgeBase.co and BadgeBase.de{hasDiscordConfigured ? ', and Discord' : ''} for newly obtainable free &amp; paid badges.
             </p>
           </div>
           <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
             {!hasDiscordConfigured && onOpenSettings && (
               <button type="button" className="kd-btn" onClick={onOpenSettings}>
-                Connect Discord Bot
+                Connect Discord bot
               </button>
             )}
             <button
@@ -182,7 +170,7 @@ export function BadgeRadarTab({
               disabled={busy || scanning}
               onClick={() => void handleScan()}
             >
-              {busy || scanning ? 'Scanning…' : 'Scan Badges Now'}
+              {busy || scanning ? 'Scanning…' : 'Scan badges now'}
             </button>
           </div>
         </div>
@@ -191,31 +179,31 @@ export function BadgeRadarTab({
           <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap' }}>
             <button
               type="button"
-              className={costFilter === 'free' ? 'kd-btn kd-btn-primary' : 'kd-btn'}
+              className={costFilter === 'free' ? 'kd-seg kd-seg-active' : 'kd-seg'}
               onClick={() => setCostFilter('free')}
             >
-              Free Only ({counts.free})
+              Free only ({counts.free})
             </button>
             <button
               type="button"
-              className={costFilter === 'paid' ? 'kd-btn kd-btn-primary' : 'kd-btn'}
+              className={costFilter === 'paid' ? 'kd-seg kd-seg-active' : 'kd-seg'}
               onClick={() => setCostFilter('paid')}
             >
               Paid ({counts.paid})
             </button>
             <button
               type="button"
-              className={costFilter === 'all' ? 'kd-btn kd-btn-primary' : 'kd-btn'}
+              className={costFilter === 'all' ? 'kd-seg kd-seg-active' : 'kd-seg'}
               onClick={() => setCostFilter('all')}
             >
               All ({counts.all})
             </button>
             <button
               type="button"
-              className={activeOnly ? 'kd-btn kd-btn-primary' : 'kd-btn'}
+              className={activeOnly ? 'kd-seg kd-seg-active' : 'kd-seg'}
               onClick={() => setActiveOnly((v) => !v)}
             >
-              {activeOnly ? 'Active Only' : 'Include Ended'}
+              {activeOnly ? 'Active only' : 'Include ended'}
             </button>
           </div>
 
@@ -224,17 +212,11 @@ export function BadgeRadarTab({
               <button
                 key={plat}
                 type="button"
-                className={
-                  platformFilter === plat
-                    ? plat === 'twitch'
-                      ? 'kd-btn kd-btn-twitch-primary'
-                      : 'kd-btn kd-btn-primary'
-                    : 'kd-btn'
-                }
+                className={platformFilter === plat ? 'kd-seg kd-seg-active' : 'kd-seg'}
                 aria-pressed={platformFilter === plat}
                 onClick={() => setPlatformFilter(plat)}
               >
-                {plat === 'all' ? 'All Platforms' : plat === 'twitch' ? 'Twitch' : 'Kick'}
+                {plat === 'all' ? 'All platforms' : plat === 'twitch' ? 'Twitch' : 'Kick'}
               </button>
             ))}
             <input
@@ -259,7 +241,7 @@ export function BadgeRadarTab({
               ))
             ) : (
               <span className="kd-muted" style={{ fontSize: '12px' }}>
-                No scan cached yet — click <strong>Scan Badges Now</strong>.
+                No scan cached yet — click <strong>Scan badges now</strong>.
               </span>
             )}
             {counts.newCount > 0 && (
@@ -269,14 +251,14 @@ export function BadgeRadarTab({
             )}
           </div>
           {badgeRadar?.lastScannedAt && (
-            <span className="kd-muted kd-mono" style={{ fontSize: '11px' }}>
+            <span className="kd-muted kd-mono" style={{ fontSize: '12px' }}>
               Last scan: {new Date(badgeRadar.lastScannedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
             </span>
           )}
         </div>
 
         {badgeRadar?.lastError && (
-          <div className="kd-alert" style={{ marginTop: '10px' }}>
+          <div className="kd-alert" style={{ marginTop: '12px' }}>
             {badgeRadar.lastError}
           </div>
         )}
@@ -285,7 +267,7 @@ export function BadgeRadarTab({
       {filtered.length === 0 ? (
         <div className="kd-card kd-empty">
           {badges.length === 0
-            ? 'No badges scanned yet. Click Scan Badges Now to fetch from StreamDatabase, BadgeBase.co, and BadgeBase.de.'
+            ? 'No badges scanned yet. Use “Scan badges now” to fetch from StreamDatabase, BadgeBase.co, and BadgeBase.de.'
             : 'No badges match your current filters.'}
         </div>
       ) : (
@@ -301,7 +283,7 @@ export function BadgeRadarTab({
                     ? 'kd-subcard kd-queue-card kd-queue-card-twitch'
                     : 'kd-subcard kd-queue-card'
                 }
-                style={{ padding: '12px 14px', opacity: badge.isActive ? 1 : 0.72 }}
+                style={{ padding: '12px 16px', opacity: badge.isActive ? 1 : 0.72 }}
               >
                 <div className="kd-row" style={{ gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
                   <div className="kd-row" style={{ gap: '12px', alignItems: 'center', flex: '1 1 320px', minWidth: 0 }}>
@@ -332,7 +314,7 @@ export function BadgeRadarTab({
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          fontWeight: 800,
+                          fontWeight: 600,
                           color: KICK_THEME.mutedText,
                           flexShrink: 0,
                         }}
@@ -344,18 +326,18 @@ export function BadgeRadarTab({
                       <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
                         <strong style={{ overflowWrap: 'anywhere' }}>{badge.title}</strong>
                         <span className="kd-badge kd-mono" style={platformBadgeStyle(badge.platform)}>
-                          {badge.platform.toUpperCase()}
+                          {badge.platform[0].toUpperCase() + badge.platform.slice(1)}
                         </span>
                         <span className="kd-badge kd-mono" style={costBadgeStyle(badge.costKind)}>
                           {badge.costKind === 'free'
-                            ? 'FREE'
+                            ? 'Free'
                             : badge.costKind === 'paid'
-                              ? `PAID${badge.estimatedCost ? ` • ${badge.estimatedCost}` : ''}`
-                              : 'CHECK SOURCE'}
+                              ? `Paid${badge.estimatedCost ? ` • ${badge.estimatedCost}` : ''}`
+                              : 'Check source'}
                         </span>
                         {badge.isNew && (
                           <span className="kd-badge kd-mono" style={costBadgeStyle('free')}>
-                            NEW
+                            New
                           </span>
                         )}
                         {!badge.isActive && <span className="kd-badge kd-mono">Ended</span>}
@@ -365,12 +347,12 @@ export function BadgeRadarTab({
                       </p>
                       <div className="kd-row" style={{ gap: '8px', marginTop: '6px', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
                         {badge.sources.map((src) => (
-                          <span key={src} className="kd-badge kd-mono" style={{ fontSize: '10px', padding: '2px 7px' }}>
+                          <span key={src} className="kd-badge kd-mono" style={{ fontSize: '12px', padding: '2px 8px' }}>
                             {formatSourceLabel(src)}
                           </span>
                         ))}
                         {(startStr || endStr) && (
-                          <span className="kd-muted kd-mono" style={{ fontSize: '11px' }}>
+                          <span className="kd-muted kd-mono" style={{ fontSize: '12px' }}>
                             {startStr ? `${startStr}` : ''}{startStr && endStr ? ' → ' : ''}{endStr ? `Ends ${endStr}` : ''}
                           </span>
                         )}
@@ -386,7 +368,7 @@ export function BadgeRadarTab({
                       style={{ flexShrink: 0 }}
                       title={`Open ${badge.title} on ${formatSourceLabel(badge.sources[0] ?? 'source')}`}
                     >
-                      Open Source ↗
+                      Open source
                     </a>
                   )}
                 </div>

@@ -1,3 +1,4 @@
+import { Icon } from './Icon.js';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 
 export interface PaletteCommand {
@@ -186,7 +187,7 @@ export function CommandPalette({ open, commands, fallbackCommands, onClose }: Co
       >
         <div className="kd-palette-search">
           <span className="kd-palette-search-icon" aria-hidden="true">
-            ⌕
+            <Icon name="search" />
           </span>
           <input
             ref={inputRef}
@@ -201,7 +202,7 @@ export function CommandPalette({ open, commands, fallbackCommands, onClose }: Co
         </div>
         <div className="kd-palette-list" ref={listRef} role="listbox">
           {usingFallback && results.length > 0 && (
-            <div className="kd-muted" style={{ padding: '6px 10px 2px', fontSize: '11px' }}>
+            <div className="kd-muted" style={{ padding: '6px 12px 2px', fontSize: '12px' }}>
               No exact command matched &ldquo;{trimmedQuery}&rdquo; — try one of these:
             </div>
           )}

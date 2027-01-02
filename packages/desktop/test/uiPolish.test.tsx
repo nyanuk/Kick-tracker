@@ -212,44 +212,44 @@ describe('Twitch tab & Twitch Live Focus', () => {
       }),
     ).replace(/<!-- -->/g, '');
 
-    expect(html).toContain('Twitch Account &amp; Player');
+    expect(html).toContain('Twitch account &amp; player');
     expect(html).toContain('Connected');
     expect(html).toContain('@tw_tester');
     expect(html).toContain('Sign in with');
     expect(html).toContain('Sign in with Edge');
     expect(html).toContain('Sign in inside app');
-    expect(html).toContain('Clear Session');
+    expect(html).toContain('clear session');
     expect(html).toContain('<code>auth-token</code>');
-    expect(html).toContain('Start Twitch Player');
-    expect(html).toContain('Preview Twitch Window');
-    expect(html).toContain('Scan Drops Now');
-    expect(html).toContain('Claim Ready Drops');
-    expect(html).toContain('Auto-Farm Twitch Drops');
-    expect(html).toContain('Auto-Claim Completed Drops');
-    expect(html).toContain('Auto-Claim Channel Points Chests');
-    expect(html).toContain('Eco Mode (160p)');
-    expect(html).toContain('Mute Audio');
+    expect(html).toContain('Start Twitch player');
+    expect(html).toContain('Preview Twitch window');
+    expect(html).toContain('Scan drops now');
+    expect(html).toContain('Claim ready drops');
+    expect(html).toContain('Auto-farm Twitch drops');
+    expect(html).toContain('Auto-claim completed drops');
+    expect(html).toContain('Auto-claim channel points chests');
+    expect(html).toContain('Eco mode (160p)');
+    expect(html).toContain('Mute audio');
 
-    expect(html).toContain('Priority Channels');
+    expect(html).toContain('Priority channels');
     expect(html).toContain('>shroud<');
     expect(html).toContain('Live • Rust');
     expect(html).toContain('Remove');
 
-    expect(html).toContain('Twitch Drops Queue');
+    expect(html).toContain('Twitch drops queue');
     expect(html).toContain('kd-subcard kd-disclosure kd-queue-card');
     expect(html).toContain('Rust Twitch Drops');
     expect(html).toContain('Valorant Twitch Drops');
     expect(html).toContain('Priority #1');
-    expect(html).toContain('↑');
-    expect(html).toContain('↓');
+    expect(html).toContain('aria-label="Add to priority list"');
+    expect(html).toMatch(/aria-label="(Move down in priority|Remove from priority list)"/);
     expect(html).toContain('>Pin<');
     expect(html).toContain('>Skip<');
-    expect(html).toContain('Skip Game');
-    expect(html).toContain('Include Game');
+    expect(html).toContain('Skip game');
+    expect(html).toContain('Include game');
     expect(html).toContain('>All<');
     expect(html).toContain('>Active<');
     expect(html).toContain('Skipped (1)');
-    expect(html).toContain('Excluded Games');
+    expect(html).toContain('Excluded games');
     expect(html).toContain('kd-game-pill');
   });
 
@@ -268,7 +268,7 @@ describe('Twitch tab & Twitch Live Focus', () => {
     );
     expect(html).toContain('Not signed in');
     expect(html).not.toContain('@tw_tester');
-    expect(html).toContain('Stop Twitch Player');
+    expect(html).toContain('Stop Twitch player');
   });
 
   it('TwitchTab shows the drops queue summary strip', () => {
@@ -281,11 +281,11 @@ describe('Twitch tab & Twitch Live Focus', () => {
       }),
     ).replace(/<!-- -->/g, '');
     expect(html).toContain('aria-label="Twitch drops summary"');
-    expect(html).toContain('Active Campaigns');
-    expect(html).toContain('Watch Time Needed');
-    expect(html).toContain('Live Channels Found');
+    expect(html).toContain('Active campaigns');
+    expect(html).toContain('Watch time needed');
+    expect(html).toContain('Live channels found');
     expect(html).toContain('of 1 checked');
-    expect(html).toContain('Chests Claimed');
+    expect(html).toContain('Chests claimed');
     expect(html).toContain('>7<');
     expect(html).toContain('+350 pts this session');
     expect(html).not.toContain('Twitch sign-in needed.');
@@ -310,7 +310,7 @@ describe('Twitch tab & Twitch Live Focus', () => {
     );
     expect(html).toContain('class="kd-alert kd-row" role="alert"');
     expect(html).toContain('Twitch sign-in needed.');
-    expect(html).toContain('Sign In Again');
+    expect(html).toContain('Sign in again');
     expect(html).toContain('Player: sign-in needed');
   });
 
@@ -398,7 +398,7 @@ describe('Command palette, toasts & render performance helpers', () => {
     ).replace(/<!-- -->/g, '');
     // No build-time define under vitest -> 'dev' fallback
     expect(html).toContain('Kicker vdev');
-    expect(html).toContain('About &amp; Keyboard Shortcuts');
+    expect(html).toContain('About &amp; keyboard shortcuts');
     expect(html).toContain('Command palette');
     expect(html).toContain('Switch tabs');
   });

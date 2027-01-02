@@ -1,3 +1,4 @@
+import { Icon } from './components/Icon.js';
 import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { formatWatchMinutes } from '@kick-tracker/core';
 import type {
@@ -75,7 +76,7 @@ const TABS: Array<{ id: DashboardTabId; label: string }> = [
   { id: 'collectibles', label: 'Collectibles' },
   { id: 'channels', label: 'Channels' },
   { id: 'settings', label: 'Settings' },
-  { id: 'badges', label: 'Badge Radar' },
+  { id: 'badges', label: 'Badge radar' },
 ];
 
 function resolveInitialTab(initialTab?: DashboardTabId): DashboardTabId {
@@ -103,40 +104,28 @@ function resolveInitialTab(initialTab?: DashboardTabId): DashboardTabId {
 
 function getToneStyle(tone: StatusTone): {
   color: string;
-  borderColor: string;
-  background: string;
 } {
   switch (tone) {
     case 'accent':
       return {
         color: KICK_THEME.accent,
-        borderColor: 'rgba(83, 252, 24, 0.35)',
-        background: 'rgba(83, 252, 24, 0.12)',
       };
     case 'info':
       return {
         color: '#60A5FA',
-        borderColor: 'rgba(59, 130, 246, 0.4)',
-        background: 'rgba(59, 130, 246, 0.14)',
       };
     case 'danger':
       return {
         color: KICK_THEME.colors.danger,
-        borderColor: 'rgba(239, 68, 68, 0.45)',
-        background: 'rgba(239, 68, 68, 0.16)',
       };
     case 'warning':
       return {
         color: KICK_THEME.colors.warning,
-        borderColor: 'rgba(245, 158, 11, 0.4)',
-        background: 'rgba(245, 158, 11, 0.14)',
       };
     case 'muted':
     default:
       return {
         color: KICK_THEME.mutedText,
-        borderColor: KICK_THEME.border,
-        background: KICK_THEME.bg,
       };
   }
 }
@@ -384,7 +373,7 @@ export function DashboardApp({
           className="kd-card kd-muted"
           style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
         >
-          {headerError || 'Loading Kicker Desktop Dashboard...'}
+          {headerError || 'Loading Kicker…'}
         </div>
         {!headerError && (
           <div className="kd-grid-2" aria-hidden="true">
@@ -614,14 +603,14 @@ export function DashboardApp({
     },
     {
       id: 'nav-kick-settings',
-      label: 'Go to Kick Settings',
+      label: 'Go to Kick settings',
       group: 'Navigate',
       keywords: tabKeywords('kick-settings'),
       run: () => handleSelectTab('kick-settings'),
     },
     ...TWITCH_SECTIONS.filter((s) => s.id !== 'overview').map((s) => ({
       id: `nav-twitch-${s.id}`,
-      label: s.id === 'settings' ? 'Go to Twitch Settings' : `Go to Twitch ${s.label}`,
+      label: s.id === 'settings' ? 'Go to Twitch settings' : `Go to Twitch ${s.label}`,
       group: 'Navigate',
       keywords: `twitch ${s.label.toLowerCase()} folder`,
       searchOnly: true,
@@ -629,7 +618,7 @@ export function DashboardApp({
     })),
     {
       id: 'player-toggle',
-      label: keeperEnabled ? 'Stop Background Player' : 'Start Background Player',
+      label: keeperEnabled ? 'Stop background player' : 'Start background player',
       group: 'Player',
       keywords: 'keeper worker play pause kick stream start stop',
       disabled: busyWorkerControl,
@@ -641,7 +630,7 @@ export function DashboardApp({
     },
     {
       id: 'kick-window',
-      label: status.isKickWindowVisible ? 'Hide Kick Window' : 'Show Kick Window',
+      label: status.isKickWindowVisible ? 'Hide Kick window' : 'Show Kick window',
       group: 'Player',
       keywords: 'preview stream kick window',
       disabled: busyWorkerControl,
@@ -649,7 +638,7 @@ export function DashboardApp({
     },
     {
       id: 'twitch-player-toggle',
-      label: twitchEnabled ? 'Stop Twitch Player' : 'Start Twitch Player',
+      label: twitchEnabled ? 'Stop Twitch player' : 'Start Twitch player',
       group: 'Twitch',
       keywords: 'twitch player worker play pause start stop',
       disabled: busyWorkerControl,
@@ -661,7 +650,7 @@ export function DashboardApp({
     },
     {
       id: 'twitch-window',
-      label: status.twitch?.isWindowVisible ? 'Hide Twitch Window' : 'Show Twitch Window',
+      label: status.twitch?.isWindowVisible ? 'Hide Twitch window' : 'Show Twitch window',
       group: 'Twitch',
       keywords: 'preview stream twitch window login mature',
       disabled: busyWorkerControl,
@@ -669,7 +658,7 @@ export function DashboardApp({
     },
     {
       id: 'twitch-scan-drops',
-      label: 'Scan Twitch Drops',
+      label: 'Scan Twitch drops',
       group: 'Twitch',
       keywords: 'twitch refresh campaigns drops',
       disabled: busyWorkerControl,
@@ -677,7 +666,7 @@ export function DashboardApp({
     },
     {
       id: 'twitch-eco-toggle',
-      label: twitchCfg?.ecoMode160p ? 'Disable Twitch 160p Eco Mode' : 'Enable Twitch 160p Eco Mode',
+      label: twitchCfg?.ecoMode160p ? 'Disable Twitch 160p eco mode' : 'Enable Twitch 160p eco mode',
       group: 'Twitch',
       keywords: 'twitch 160p quality eco low bandwidth cpu',
       searchOnly: true,
@@ -685,14 +674,14 @@ export function DashboardApp({
       run: () =>
         void runHeaderAction(
           { type: 'TWITCH_UPDATE_CONFIG', patch: { ecoMode160p: !twitchCfg?.ecoMode160p } },
-          twitchCfg?.ecoMode160p ? 'Twitch 160p Eco Mode off' : 'Twitch 160p Eco Mode on',
+          twitchCfg?.ecoMode160p ? 'Twitch 160p eco mode off' : 'Twitch 160p eco mode on',
         ),
     },
     {
       id: 'twitch-points-toggle',
       label: twitchCfg?.autoClaimChannelPointsEnabled
-        ? 'Disable Twitch Auto-Claim Channel Points'
-        : 'Enable Twitch Auto-Claim Channel Points',
+        ? 'Disable Twitch auto-claim channel points'
+        : 'Enable Twitch auto-claim channel points',
       group: 'Twitch',
       keywords: 'twitch channel points chest bonus claim',
       searchOnly: true,
@@ -704,13 +693,13 @@ export function DashboardApp({
             patch: { autoClaimChannelPointsEnabled: !twitchCfg?.autoClaimChannelPointsEnabled },
           },
           twitchCfg?.autoClaimChannelPointsEnabled
-            ? 'Twitch Channel Points auto-claim off'
-            : 'Twitch Channel Points auto-claim on',
+            ? 'Twitch channel points auto-claim off'
+            : 'Twitch channel points auto-claim on',
         ),
     },
     {
       id: 'auto-drops',
-      label: autoDropsEnabled ? 'Disable Autonomous Drop Farming' : 'Enable Autonomous Drop Farming',
+      label: autoDropsEnabled ? 'Turn off automatic drop farming' : 'Turn on automatic drop farming',
       group: 'Drops',
       keywords: 'auto drops farm kick',
       disabled: busyWorkerControl,
@@ -722,7 +711,7 @@ export function DashboardApp({
     },
     {
       id: 'scan-drops',
-      label: 'Scan Drops Now',
+      label: 'Scan drops now',
       group: 'Drops',
       keywords: 'refresh campaigns kick',
       disabled: busyWorkerControl,
@@ -730,15 +719,15 @@ export function DashboardApp({
     },
     {
       id: 'scan-badges',
-      label: 'Scan Badge Radar Now',
+      label: 'Scan badge radar now',
       group: 'Badges',
       keywords: 'badge radar streamdatabase badgebase scan free paid',
       disabled: busyWorkerControl,
-      run: () => void runHeaderAction({ type: 'SCAN_BADGE_RADAR' }, 'Badge Radar scan complete'),
+      run: () => void runHeaderAction({ type: 'SCAN_BADGE_RADAR' }, 'Badge radar scan complete'),
     },
     {
       id: 'claim-ready',
-      label: 'Claim Ready Rewards Now',
+      label: 'Claim ready rewards now',
       group: 'Rewards',
       keywords: 'open cases claim drops daily watch case',
       disabled: busyWorkerControl,
@@ -746,7 +735,7 @@ export function DashboardApp({
     },
     {
       id: 'download-collectibles',
-      label: 'Download Collectibles Library',
+      label: 'Download collectibles library',
       group: 'Collectibles',
       keywords: 'emotes badges artwork cache download library',
       searchOnly: true,
@@ -759,7 +748,7 @@ export function DashboardApp({
     },
     {
       id: 'sync-account',
-      label: 'Sync Account & Inventory',
+      label: 'Sync account & inventory',
       group: 'Account',
       keywords: 'refresh profile backtrack xp',
       disabled: busyWorkerControl,
@@ -767,14 +756,14 @@ export function DashboardApp({
     },
     {
       id: 'setup-guide',
-      label: 'Open Setup Guide',
+      label: 'Open setup guide',
       group: 'Settings',
       keywords: 'onboarding first run walkthrough tour welcome getting started help setup',
       run: () => setSetupGuideOpen(true),
     },
     {
       id: 'settings-kick',
-      label: 'Settings: Kick Settings',
+      label: 'Settings: Kick settings',
       group: 'Settings',
       keywords: 'kick login cookie streak reset notifications discord',
       searchOnly: true,
@@ -782,7 +771,7 @@ export function DashboardApp({
     },
     {
       id: 'settings-twitch',
-      label: 'Settings: Twitch Settings',
+      label: 'Settings: Twitch settings',
       group: 'Settings',
       keywords: 'twitch login auth-token cookie eco 160p mute',
       searchOnly: true,
@@ -790,7 +779,7 @@ export function DashboardApp({
     },
     {
       id: 'settings-app',
-      label: 'Settings: App & Updates',
+      label: 'Settings: App & updates',
       group: 'Settings',
       keywords: 'update version release github token backup import export',
       searchOnly: true,
@@ -799,8 +788,8 @@ export function DashboardApp({
     {
       id: 'idle-auto-start',
       label: desktopConfig.autoStartOnIdleEnabled
-        ? `Disable PC Idle Auto-Start (${desktopConfig.autoStartOnIdleMinutes}m)`
-        : `Enable PC Idle Auto-Start (${desktopConfig.autoStartOnIdleMinutes}m)`,
+        ? `Disable PC idle auto-start (${desktopConfig.autoStartOnIdleMinutes}m)`
+        : `Enable PC idle auto-start (${desktopConfig.autoStartOnIdleMinutes}m)`,
       group: 'Worker',
       keywords: 'idle afk 30 min background auto start forgot',
       searchOnly: true,
@@ -818,7 +807,7 @@ export function DashboardApp({
     },
     {
       id: 'resource-saver',
-      label: desktopConfig.resourceSaverEnabled ? 'Turn Resource Saver Off' : 'Turn Resource Saver On',
+      label: desktopConfig.resourceSaverEnabled ? 'Turn resource saver off' : 'Turn resource saver on',
       group: 'Worker',
       keywords: 'cpu memory performance eco',
       disabled: busyWorkerControl,
@@ -833,7 +822,7 @@ export function DashboardApp({
     },
     ...(['hidden', 'offscreen_1fps', 'micro_window'] as const).map((mode) => ({
       id: `mode-${mode}`,
-      label: `Worker Mode: ${formatWorkerModeLabel(mode)}`,
+      label: `Worker mode: ${formatWorkerModeLabel(mode)}`,
       group: 'Worker',
       keywords: 'mode background',
       disabled: busyWorkerControl || desktopConfig.workerMode === mode,
@@ -845,7 +834,7 @@ export function DashboardApp({
     })),
     {
       id: 'export-json',
-      label: 'Export Full JSON Backup…',
+      label: 'Export full JSON backup…',
       group: 'Data',
       keywords: 'backup save',
       run: () =>
@@ -857,7 +846,7 @@ export function DashboardApp({
     // Dynamic searchable entries (shown only when typing in Ctrl+K)
     ...appState.keeperConfig.priorityChannels.map((slug) => ({
       id: `kick-ch-${slug}`,
-      label: `Kick Channel: #${slug}`,
+      label: `Kick channel: #${slug}`,
       group: 'Channels',
       hint: 'Kick',
       keywords: `streamer channel kick priority lookup ${slug}`,
@@ -866,7 +855,7 @@ export function DashboardApp({
     })),
     ...(appState.twitch?.config.priorityChannels ?? []).map((slug) => ({
       id: `twitch-ch-${slug}`,
-      label: `Twitch Channel: #${slug}`,
+      label: `Twitch channel: #${slug}`,
       group: 'Channels',
       hint: 'Twitch',
       keywords: `streamer channel twitch priority ${slug}`,
@@ -875,7 +864,7 @@ export function DashboardApp({
     })),
     ...(status.dropsCampaigns ?? []).map((c) => ({
       id: `kick-drop-${c.id}`,
-      label: `Kick Drop: ${c.name}`,
+      label: `Kick drop: ${c.name}`,
       group: 'Drops',
       hint: c.categoryName,
       keywords: `kick drop campaign ${c.categoryName} ${c.eligibleChannelSlugs.join(' ')}`,
@@ -884,7 +873,7 @@ export function DashboardApp({
     })),
     ...(status.twitch?.dropsCampaigns ?? appState.twitch?.dropsCampaigns ?? []).map((c) => ({
       id: `twitch-drop-${c.id}`,
-      label: `Twitch Drop: ${c.name}`,
+      label: `Twitch drop: ${c.name}`,
       group: 'Twitch',
       hint: c.categoryName,
       keywords: `twitch drop campaign ${c.categoryName} ${c.eligibleChannelSlugs.join(' ')}`,
@@ -894,8 +883,8 @@ export function DashboardApp({
     ...(status.badgeRadar?.badges ?? []).map((b) => ({
       id: `badge-${b.id}`,
       label: `Badge: ${b.title}`,
-      group: 'Badge Radar',
-      hint: b.costKind.toUpperCase(),
+      group: 'Badge radar',
+      hint: b.costKind[0].toUpperCase() + b.costKind.slice(1),
       keywords: `badge ${b.platform} ${b.costKind} ${b.howToGet} ${b.sources.join(' ')}`,
       searchOnly: true,
       run: () => jumpToBadgesSearch(b.title),
@@ -918,35 +907,35 @@ export function DashboardApp({
       {
         id: 'fallback-kick-lookup',
         label: `Look up "${q}" on Kick`,
-        group: 'Search Instead',
+        group: 'Search instead',
         hint: 'Channels',
         run: () => jumpToChannelsSearch(q, 'kick', true),
       },
       {
         id: 'fallback-twitch-search',
         label: `Search "${q}" on Twitch`,
-        group: 'Search Instead',
+        group: 'Search instead',
         hint: 'Channels',
         run: () => jumpToChannelsSearch(q, 'twitch'),
       },
       {
         id: 'fallback-collectibles',
-        label: `Search "${q}" in Collectibles (Emotes & Badges)`,
-        group: 'Search Instead',
+        label: `Search "${q}" in collectibles (emotes & badges)`,
+        group: 'Search instead',
         hint: 'Collectibles',
         run: () => jumpToCollectiblesSearch(q, true),
       },
       {
         id: 'fallback-badges',
-        label: `Search "${q}" in Badge Radar`,
-        group: 'Search Instead',
-        hint: 'Badge Radar',
+        label: `Search "${q}" in badge radar`,
+        group: 'Search instead',
+        hint: 'Badge radar',
         run: () => jumpToBadgesSearch(q),
       },
       {
         id: 'fallback-settings',
-        label: 'Browse All Settings',
-        group: 'Search Instead',
+        label: 'Browse all settings',
+        group: 'Search instead',
         hint: 'Settings',
         run: () => jumpToSettingsSection('all'),
       },
@@ -1002,7 +991,7 @@ export function DashboardApp({
             <button
               type="button"
               className="kd-topnav-account kd-mono"
-              title="Open Levels"
+              title="Open levels"
               onClick={() => handleSelectTab('overview')}
             >
               {appState.profileProgress?.username || 'Profile not synced'} • {metrics.levelSummaryText}
@@ -1012,10 +1001,10 @@ export function DashboardApp({
               className={
                 appState.keeperConfig.enabled
                   ? 'kd-btn kd-btn-sm kd-btn-danger'
-                  : 'kd-btn kd-btn-sm kd-btn-primary'
+                  : 'kd-btn kd-btn-sm kd-btn-accent'
               }
               title={
-                appState.keeperConfig.enabled ? 'Stop Background Player' : 'Start Background Player'
+                appState.keeperConfig.enabled ? 'Stop background player' : 'Start background player'
               }
               disabled={busyWorkerControl}
               onClick={() =>
@@ -1033,12 +1022,12 @@ export function DashboardApp({
               aria-label="Search"
               onClick={() => setPaletteOpen(true)}
             >
-              <span aria-hidden="true">⌕</span> <kbd className="kd-kbd">Ctrl K</kbd>
+              <Icon name="search" /> <kbd className="kd-kbd">Ctrl K</kbd>
             </button>
 
             <details ref={menuRef} className="kd-menu-popover">
-              <summary className="kd-menu-trigger" aria-label="Controls Menu">
-                Menu ▾
+              <summary className="kd-menu-trigger" aria-label="Controls menu">
+                Menu <Icon name="down" size={14} />
               </summary>
               <div className="kd-menu-panel">
                 <div className="kd-menu-status">
@@ -1050,14 +1039,14 @@ export function DashboardApp({
                       (c) => c.id === status.activeDropCampaignId,
                     );
                     const label = activeCamp
-                      ? `Auto Drops: ${activeCamp.categoryName} (${formatWatchMinutes(activeCamp.progressMinutes)} / ${formatWatchMinutes(activeCamp.maxRequiredMinutes)})`
-                      : 'Auto Drops: Active / Scanning';
+                      ? `Auto drops: ${activeCamp.categoryName} (${formatWatchMinutes(activeCamp.progressMinutes)} / ${formatWatchMinutes(activeCamp.maxRequiredMinutes)})`
+                      : 'Auto drops: Active / scanning';
                     return (
                       <button
                         type="button"
                         className="kd-badge kd-mono kd-pill-live"
                         style={{ cursor: 'pointer' }}
-                        title="Open Kick Drops"
+                        title="Open Kick drops"
                         onClick={() => handleSelectTab('drops')}
                       >
                         {label}
@@ -1080,7 +1069,7 @@ export function DashboardApp({
                       if (res.ok) {
                         pushToast(
                           'success',
-                          'Second account added. Sign in to it from Kick Settings.',
+                          'Second account added. Sign in to it from Kick settings.',
                         );
                         void dispatch({ type: 'SET_ACTIVE_KICK_ACCOUNT', accountId });
                       }
@@ -1090,7 +1079,7 @@ export function DashboardApp({
                     void dispatch({ type: 'RENAME_KICK_ACCOUNT', accountId, label });
                   }}
                 />
-                <div className="kd-muted kd-label">Worker Telemetry</div>
+                <div className="kd-muted kd-label">Player details</div>
                 <div className="kd-row" style={{ flexWrap: 'wrap', gap: '6px', justifyContent: 'flex-start' }}>
                   <span className="kd-badge kd-mono">{formatWorkerModeLabel(desktopConfig.workerMode)}</span>
                   <span
@@ -1099,32 +1088,30 @@ export function DashboardApp({
                       desktopConfig.resourceSaverEnabled
                         ? {
                             color: KICK_THEME.accent,
-                            borderColor: 'rgba(83, 252, 24, 0.35)',
-                            background: 'rgba(83, 252, 24, 0.08)',
                           }
                         : undefined
                     }
                   >
-                    Resource Saver: {desktopConfig.resourceSaverEnabled ? 'ON' : 'OFF'}
+                    Resource saver: {desktopConfig.resourceSaverEnabled ? 'On' : 'Off'}
                   </span>
                   <span className="kd-badge kd-mono">
                     {status.isKickWindowVisible
                       ? status.isPreviewUnmuted
-                        ? 'Audio: Preview Unmuted'
-                        : 'Audio: Preview Muted'
-                      : 'Audio: Muted (Background)'}
+                        ? 'Audio: Preview unmuted'
+                        : 'Audio: Preview muted'
+                      : 'Audio: Muted (background)'}
                   </span>
                   <span className="kd-badge kd-mono kd-muted" title="Background Kick worker memory">
-                    Worker RAM: {memoryBadgeText}
+                    Memory: {memoryBadgeText}
                   </span>
                   <span
                     className="kd-badge kd-mono"
                     title="Auto-start background farming after PC inactivity"
                   >
-                    Idle Auto-Start:{' '}
+                    Idle auto-start:{' '}
                     {desktopConfig.autoStartOnIdleEnabled
                       ? `${desktopConfig.autoStartOnIdleMinutes}m`
-                      : 'OFF'}
+                      : 'Off'}
                   </span>
                 </div>
 
@@ -1132,7 +1119,7 @@ export function DashboardApp({
                   className="kd-muted kd-label"
                   style={{ borderTop: `1px solid ${KICK_THEME.border}`, paddingTop: '8px' }}
                 >
-                  Quick Actions
+                  Quick actions
                 </div>
                 <div className="kd-stack" style={{ gap: '6px' }}>
                   <button
@@ -1144,7 +1131,7 @@ export function DashboardApp({
                       void runHeaderAction({ type: 'TOGGLE_KICK_WINDOW' });
                     }}
                   >
-                    {status.isKickWindowVisible ? 'Hide Kick Window' : 'Show Kick Window'}
+                    {status.isKickWindowVisible ? 'Hide Kick window' : 'Show Kick window'}
                   </button>
                   {status.isKickWindowVisible && (
                     <button
@@ -1159,7 +1146,7 @@ export function DashboardApp({
                         });
                       }}
                     >
-                      {status.isPreviewUnmuted ? 'Mute Preview' : 'Unmute Preview'}
+                      {status.isPreviewUnmuted ? 'Mute preview' : 'Unmute preview'}
                     </button>
                   )}
                   <button
@@ -1171,7 +1158,7 @@ export function DashboardApp({
                       void runHeaderAction({ type: 'SYNC_ACCOUNT_NOW' }, 'Account & inventory synced');
                     }}
                   >
-                    Sync Account &amp; Inventory
+                    Sync account &amp; inventory
                   </button>
                   <button
                     type="button"
@@ -1182,7 +1169,7 @@ export function DashboardApp({
                       void runHeaderAction({ type: 'SCAN_DROPS_NOW' }, 'Drops scan complete');
                     }}
                   >
-                    Scan Drops Now
+                    Scan drops now
                   </button>
                   <button
                     type="button"
@@ -1193,7 +1180,7 @@ export function DashboardApp({
                       void runHeaderAction({ type: 'CLAIM_READY_NOW' }, 'Claim attempt finished');
                     }}
                   >
-                    Claim Ready Now
+                    Claim ready now
                   </button>
                   <button
                     type="button"
@@ -1203,7 +1190,7 @@ export function DashboardApp({
                       handleSelectTab('settings');
                     }}
                   >
-                    Open Settings
+                    Open settings
                   </button>
                 </div>
                 <div className="kd-menu-version kd-muted kd-mono">
@@ -1255,7 +1242,7 @@ export function DashboardApp({
               disabled={installingUpdate}
               onClick={() => void handleInstallUpdate()}
             >
-              {installingUpdate ? 'Downloading…' : 'Download & Install'}
+              {installingUpdate ? 'Downloading…' : 'Download & install'}
             </button>
             <button type="button" className="kd-btn" onClick={dismissUpdateBanner}>
               Later
@@ -1273,9 +1260,9 @@ export function DashboardApp({
             color: '#FDE68A',
           }}
         >
-          <div className="kd-row" style={{ flexWrap: 'wrap', gap: '10px' }}>
+          <div className="kd-row" style={{ flexWrap: 'wrap', gap: '12px' }}>
             <div>
-              <strong>XP Stagnation Warning:</strong> Hidden playback produced 0 XP movement for{' '}
+              <strong>XP is not going up:</strong> Hidden playback produced 0 XP movement for{' '}
               {desktopConfig.xpStagnationThresholdMinutes} minutes or longer. Switch worker mode or
               preview the Kick window to confirm XP is accruing.
             </div>
@@ -1286,7 +1273,7 @@ export function DashboardApp({
                 disabled={busyWorkerControl}
                 onClick={() => void switchWorkerMode('offscreen_1fps')}
               >
-                Switch to Offscreen 1-FPS
+                Switch to offscreen 1-FPS
               </button>
               <button
                 type="button"
@@ -1294,7 +1281,7 @@ export function DashboardApp({
                 disabled={busyWorkerControl}
                 onClick={() => void switchWorkerMode('micro_window')}
               >
-                Switch to Micro-Window
+                Switch to micro-window
               </button>
               <button
                 type="button"
@@ -1304,7 +1291,7 @@ export function DashboardApp({
                   void runHeaderAction({ type: 'TOGGLE_KICK_WINDOW', visible: true })
                 }
               >
-                Show Kick Window
+                Show Kick window
               </button>
             </div>
           </div>
@@ -1313,12 +1300,10 @@ export function DashboardApp({
 
       {appState.keeperRuntime.playbackState === 'auth_blocked' && (
         <div className="kd-alert">
-          <div className="kd-row" style={{ flexWrap: 'wrap', gap: '10px' }}>
+          <div className="kd-row" style={{ flexWrap: 'wrap', gap: '12px' }}>
             <div>
-              <strong>Action Needed — Auth Blocked:</strong> Kick login or Cloudflare verification
-              challenge detected. Automatic reloads, channel switching, and auto-claim are halted
-              until you click <strong>Sign in Inside App</strong>,{' '}
-              <strong>Sign in via Browser</strong>, or <strong>Show Kick Window</strong> and
+              <strong>Sign-in needed:</strong> Kick wants you to sign in or pass a Cloudflare check. Farming and claiming are paused until you click <strong>Sign in inside app</strong>,{' '}
+              <strong>Sign in via browser</strong>, or <strong>Show Kick window</strong> and
               complete verification.
               {status.inAppLoginPending && (
                 <div style={{ marginTop: '4px', color: KICK_THEME.accent, fontSize: '12px' }}>
@@ -1339,7 +1324,7 @@ export function DashboardApp({
                 disabled={busyWorkerControl}
                 onClick={() => void runHeaderAction({ type: 'OPEN_IN_APP_LOGIN' })}
               >
-                Sign in Inside App
+                Sign in inside app
               </button>
               <button
                 type="button"
@@ -1347,7 +1332,7 @@ export function DashboardApp({
                 disabled={busyWorkerControl}
                 onClick={() => void runHeaderAction({ type: 'START_BROWSER_LOGIN' })}
               >
-                Sign in via Browser
+                Sign in via browser
               </button>
               <button
                 type="button"
@@ -1357,7 +1342,7 @@ export function DashboardApp({
                   void runHeaderAction({ type: 'TOGGLE_KICK_WINDOW', visible: true })
                 }
               >
-                Show Kick Window
+                Show Kick window
               </button>
               <button
                 type="button"
@@ -1365,7 +1350,7 @@ export function DashboardApp({
                 disabled={busyWorkerControl}
                 onClick={() => void runHeaderAction({ type: 'CLEAR_AUTH_BLOCKED' })}
               >
-                Resume / Clear Auth Block
+                Resume
               </button>
             </div>
           </div>
@@ -1390,8 +1375,8 @@ export function DashboardApp({
         ) : (
           <section className="kd-card kd-signin-card">
             <div style={{ marginBottom: '12px' }}>
-              <div style={{ fontSize: '15px', fontWeight: 700, color: KICK_THEME.accent }}>
-                Connect Your Kick Account
+              <div style={{ fontSize: '16px', fontWeight: 600, color: KICK_THEME.accent }}>
+                Connect your Kick account
               </div>
               <div className="kd-muted" style={{ fontSize: '12px', marginTop: '4px' }}>
                 Pick how you sign in to Kick. Your session is saved securely and renewed
@@ -1412,7 +1397,7 @@ export function DashboardApp({
                     disabled={busyWorkerControl}
                     onClick={() => void runHeaderAction({ type: 'OPEN_IN_APP_LOGIN' })}
                   >
-                    Focus Login Window
+                    Focus login window
                   </button>
                   <button
                     type="button"
@@ -1458,8 +1443,8 @@ export function DashboardApp({
                     }
                   >
                     {status.browserAuth.phase === 'waiting'
-                      ? `Open ${signInBrowserButtonLabel(status.browserAuth)} Again`
-                      : 'Try Again'}
+                      ? `Open ${signInBrowserButtonLabel(status.browserAuth)} again`
+                      : 'Try again'}
                   </button>
                   <button
                     type="button"
@@ -1475,7 +1460,7 @@ export function DashboardApp({
                       className="kd-btn"
                       onClick={() => setShowSignInSetup((v) => !v)}
                     >
-                      Extension Setup Help
+                      Extension setup help
                     </button>
                   )}
                   <button
@@ -1484,7 +1469,7 @@ export function DashboardApp({
                     disabled={busyWorkerControl}
                     onClick={() => void runHeaderAction({ type: 'OPEN_IN_APP_LOGIN' })}
                   >
-                    Use Email &amp; Password Instead
+                    Use email &amp; password instead
                   </button>
                 </div>
                 {(status.browserAuth.needsExtensionSetup || showSignInSetup) && (
@@ -1515,7 +1500,7 @@ export function DashboardApp({
                       disabled={busyWorkerControl}
                       onClick={() => void runHeaderAction({ type: 'OPEN_IN_APP_LOGIN' })}
                     >
-                      Sign in Inside App
+                      Sign in inside app
                     </button>
                   </div>
                   <div className="kd-signin-choice">
@@ -1564,7 +1549,7 @@ export function DashboardApp({
                       className="kd-link-btn"
                       onClick={() => setShowSignInSetup((v) => !v)}
                     >
-                      {showSignInSetup ? 'Hide Extension Setup Guide' : 'First time? Extension Setup Guide'}
+                      {showSignInSetup ? 'Hide extension setup guide' : 'First time? Extension setup guide'}
                     </button>
                   </div>
                 </div>

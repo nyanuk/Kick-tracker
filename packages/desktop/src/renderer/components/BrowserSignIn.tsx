@@ -180,7 +180,7 @@ export function ExtensionSetupGuide({
               disabled={busy}
               onClick={() => void copy('extensions_url')}
             >
-              {copied === 'extensions_url' ? 'Copied ✓' : 'Copy address'}
+              {copied === 'extensions_url' ? 'Copied' : 'Copy address'}
             </button>
           )}
         </li>
@@ -203,7 +203,7 @@ export function ExtensionSetupGuide({
                 disabled={busy}
                 onClick={() => void copy('extension_folder')}
               >
-                {copied === 'extension_folder' ? 'Copied ✓' : 'Copy folder path'}
+                {copied === 'extension_folder' ? 'Copied' : 'Copy folder path'}
               </button>
             )}
             <button
@@ -218,7 +218,7 @@ export function ExtensionSetupGuide({
                 });
               }}
             >
-              Open Extension Folder
+              Open extension folder
             </button>
           </div>
         </li>
@@ -236,7 +236,7 @@ export function ExtensionSetupGuide({
                 });
               }}
             >
-              {targetBrowser ? `Sign in with ${NAMED_BROWSER_NAMES[targetBrowser]}` : 'Try Again'}
+              {targetBrowser ? `Sign in with ${NAMED_BROWSER_NAMES[targetBrowser]}` : 'Try again'}
             </button>
           )}
         </li>

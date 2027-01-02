@@ -4,6 +4,12 @@ All notable changes to Kicker (formerly Kick Tracker) are documented here.
 
 ## [Unreleased]
 
+### Changed
+- **New look.** Calmer dark greys, with Kick green kept for what is live, selected or farming. One main button per page, plain labels instead of pills, and one set of line icons.
+- **Watch time as a play bar.** Levels, cases and drops all show progress the same way, like the bar under a stream.
+- **Plainer wording** across every page, for example "Drops plan" and "How often each rarity drops".
+- Pages use more of the window, the menu no longer shifts between pages, and glows and looping animations are gone.
+
 ### Added
 - **Live chat.** The Watch page is now connected to Kick's live chat, so messages arrive as they are sent instead of every few seconds. If the connection drops it falls back to reading history until it is back.
 - **Name colours and badges** as set on Kick: level, subscriber (with the channel's own artwork), moderator, VIP, gifter and event badges. Colours too dark to read are lightened.

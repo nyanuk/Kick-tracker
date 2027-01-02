@@ -1,3 +1,4 @@
+import { Icon } from './Icon.js';
 import { useMemo, useState, type ReactNode } from 'react';
 import type { DashboardTabId } from '../DashboardApp.js';
 import type {
@@ -90,7 +91,7 @@ export function SetupGuide({
     <label className="kd-toggle-row">
       <div>
         <div style={{ fontWeight: 600 }}>{label}</div>
-        <div className="kd-muted" style={{ fontSize: '11px' }}>
+        <div className="kd-muted" style={{ fontSize: '12px' }}>
           {description}
         </div>
       </div>
@@ -107,7 +108,7 @@ export function SetupGuide({
     switch (step.id) {
       case 'welcome':
         return (
-          <div className="kd-stack" style={{ gap: '10px' }}>
+          <div className="kd-stack" style={{ gap: '12px' }}>
             <ul className="kd-steps">
               <li>A hidden Kick player banks watch time while you do something else.</li>
               <li>Daily and 3-hour reward cases are opened for you once they are ready.</li>
@@ -133,7 +134,7 @@ export function SetupGuide({
 
       case 'account':
         return (
-          <div className="kd-stack" style={{ gap: '10px' }}>
+          <div className="kd-stack" style={{ gap: '12px' }}>
             {status.browserAuth?.phase !== 'idle' && (
               <BrowserSignInProgress auth={status.browserAuth} />
             )}
@@ -148,10 +149,10 @@ export function SetupGuide({
                   disabled={busy}
                   onClick={() => void run({ type: 'SYNC_ACCOUNT_NOW' })}
                 >
-                  Sync Account Now
+                  Sync account now
                 </button>
                 <button type="button" className="kd-btn" onClick={() => goToTab('kick-settings')}>
-                  Open Kick Settings
+                  Open Kick settings
                 </button>
               </div>
             ) : (
@@ -162,7 +163,7 @@ export function SetupGuide({
                   disabled={busy}
                   onClick={() => void run({ type: 'OPEN_IN_APP_LOGIN' })}
                 >
-                  Sign in with Email &amp; Password
+                  Sign in with email &amp; password
                 </button>
                 <button
                   type="button"
@@ -179,7 +180,7 @@ export function SetupGuide({
 
       case 'extension':
         return (
-          <div className="kd-stack" style={{ gap: '10px' }}>
+          <div className="kd-stack" style={{ gap: '12px' }}>
             <ExtensionSetupGuide
               auth={status.browserAuth}
               busy={busy}
@@ -196,7 +197,7 @@ export function SetupGuide({
 
       case 'channels':
         return (
-          <div className="kd-stack" style={{ gap: '10px' }}>
+          <div className="kd-stack" style={{ gap: '12px' }}>
             {keeper.priorityChannels.length > 0 && (
               <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap' }}>
                 {keeper.priorityChannels.map((slug, i) => (
@@ -212,10 +213,10 @@ export function SetupGuide({
                 className={step.done ? 'kd-btn' : 'kd-btn kd-btn-primary'}
                 onClick={() => goToTab('channels')}
               >
-                {step.done ? 'Edit Channels' : 'Pick Channels'}
+                {step.done ? 'Edit channels' : 'Pick channels'}
               </button>
               <button type="button" className="kd-btn" onClick={() => goToTab('watch')}>
-                Open the Player
+                Open the player
               </button>
             </div>
           </div>
@@ -223,9 +224,9 @@ export function SetupGuide({
 
       case 'drops':
         return (
-          <div className="kd-stack" style={{ gap: '10px' }}>
+          <div className="kd-stack" style={{ gap: '12px' }}>
             {toggleRow(
-              'Autonomous Drop Farming',
+              'Automatic drop farming',
               'Scan Kick drop campaigns and park the background player on an eligible channel.',
               keeper.autoDropsEnabled,
               (next) =>
@@ -238,10 +239,10 @@ export function SetupGuide({
                 disabled={busy}
                 onClick={() => void run({ type: 'SCAN_DROPS_NOW' })}
               >
-                Scan Drops Now
+                Scan drops now
               </button>
               <button type="button" className="kd-btn" onClick={() => goToTab('drops')}>
-                Open Drops
+                Open drops
               </button>
             </div>
           </div>
@@ -249,30 +250,30 @@ export function SetupGuide({
 
       case 'rewards':
         return (
-          <div className="kd-stack" style={{ gap: '10px' }}>
+          <div className="kd-stack" style={{ gap: '12px' }}>
             {toggleRow(
-              'Auto-Claim Daily & 3-Hour Cases',
+              'Auto-claim daily & 3-hour cases',
               'Open the daily reward and the 3-hour watch case as soon as they are ready.',
               keeper.autoClaimEnabled,
               (next) =>
                 void run({ type: 'KEEPER_UPDATE_CONFIG', patch: { autoClaimEnabled: next } }),
             )}
             {toggleRow(
-              'Auto-Claim Finished Drops',
+              'Auto-claim finished drops',
               'Claim a drop reward the moment its watch requirement is met.',
               keeper.autoClaimDropsEnabled,
               (next) =>
                 void run({ type: 'KEEPER_UPDATE_CONFIG', patch: { autoClaimDropsEnabled: next } }),
             )}
             <button type="button" className="kd-btn" onClick={() => goToTab('rewards')}>
-              Open Rewards
+              Open rewards
             </button>
           </div>
         );
 
       case 'auto-chat':
         return (
-          <div className="kd-stack" style={{ gap: '10px' }}>
+          <div className="kd-stack" style={{ gap: '12px' }}>
             <div className="kd-muted" style={{ fontSize: '12px' }}>
               Auto-Chat needs at least one message of your own before it can be switched on.
             </div>
@@ -281,16 +282,16 @@ export function SetupGuide({
               className={step.done ? 'kd-btn' : 'kd-btn kd-btn-primary'}
               onClick={() => goToTab('auto-chat')}
             >
-              {step.done ? 'Edit Auto-Chat' : 'Set Up Auto-Chat'}
+              {step.done ? 'Edit Auto-Chat' : 'Set up Auto-Chat'}
             </button>
           </div>
         );
 
       case 'background':
         return (
-          <div className="kd-stack" style={{ gap: '10px' }}>
+          <div className="kd-stack" style={{ gap: '12px' }}>
             {toggleRow(
-              'Auto-Start Farming When the PC Is Idle',
+              'Auto-start farming when the PC is idle',
               `Start signed-in background players after ${desktopConfig.autoStartOnIdleMinutes} minutes of inactivity.`,
               desktopConfig.autoStartOnIdleEnabled,
               (next) =>
@@ -300,7 +301,7 @@ export function SetupGuide({
                 }),
             )}
             {toggleRow(
-              'Start Minimized to the System Tray',
+              'Start minimized to the system tray',
               'Launch without opening the dashboard window.',
               desktopConfig.startMinimizedToTray,
               (next) =>
@@ -311,7 +312,7 @@ export function SetupGuide({
 
       case 'done':
         return (
-          <div className="kd-stack" style={{ gap: '10px' }}>
+          <div className="kd-stack" style={{ gap: '12px' }}>
             <ul className="kd-steps">
               {steps
                 .filter((s) => s.requirement !== 'none')
@@ -334,7 +335,7 @@ export function SetupGuide({
                 disabled={busy}
                 onClick={() => void run({ type: 'KEEPER_START' })}
               >
-                Start Background Player
+                Start background player
               </button>
             )}
           </div>
@@ -383,7 +384,7 @@ export function SetupGuide({
                     onClick={() => setIndex(i)}
                   >
                     <span className="kd-onboard-rail-mark" aria-hidden="true">
-                      {s.done && s.requirement !== 'none' ? '✓' : i + 1}
+                      {s.done && s.requirement !== 'none' ? <Icon name="check" size={12} /> : i + 1}
                     </span>
                     <span className="kd-onboard-rail-label">{s.title}</span>
                   </button>
@@ -401,7 +402,7 @@ export function SetupGuide({
                         : 'kd-badge kd-onboard-status'
                     }
                   >
-                    {step.done ? `✓ ${step.statusLabel}` : step.statusLabel}
+                    {step.statusLabel}
                   </span>
                 )}
                 {requirementLabel && <span className="kd-badge kd-mono">{requirementLabel}</span>}
@@ -412,7 +413,7 @@ export function SetupGuide({
               {renderBody()}
 
               {error && (
-                <div className="kd-alert" style={{ marginTop: '10px', marginBottom: 0 }}>
+                <div className="kd-alert" style={{ marginTop: '12px', marginBottom: 0 }}>
                   {error}
                 </div>
               )}
@@ -420,7 +421,7 @@ export function SetupGuide({
           </div>
 
           <div className="kd-onboard-foot">
-            <span className="kd-muted kd-mono" style={{ fontSize: '11px' }}>
+            <span className="kd-muted kd-mono" style={{ fontSize: '12px' }}>
               Step {clamped + 1} of {steps.length}
             </span>
             <div className="kd-row" style={{ gap: '8px' }}>
@@ -442,7 +443,7 @@ export function SetupGuide({
                   className="kd-btn kd-btn-primary"
                   onClick={() => setIndex(clamped + 1)}
                 >
-                  {step.done && step.requirement !== 'none' ? 'Already done — Next' : 'Next'}
+                  {step.done && step.requirement !== 'none' ? 'Already done, next' : 'Next'}
                 </button>
               )}
             </div>

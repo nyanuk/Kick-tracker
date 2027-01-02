@@ -1,3 +1,4 @@
+import { Icon } from '../components/Icon.js';
 import { useState } from 'react';
 import {
   dropCategoryKey,
@@ -37,17 +38,17 @@ const CALC_CELL_STYLE = {
   background: KICK_THEME.bg,
   border: `1px solid ${KICK_THEME.border}`,
   borderRadius: '8px',
-  padding: '8px 10px',
+  padding: '8px 12px',
   minWidth: 0,
 } as const;
 const CALC_VALUE_STYLE = {
   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
   fontVariantNumeric: 'tabular-nums',
   fontSize: '13px',
-  fontWeight: 700,
+  fontWeight: 600,
   marginTop: '2px',
 } as const;
-const CALC_SUB_STYLE = { fontSize: '11px', color: KICK_THEME.mutedText, marginTop: '2px' } as const;
+const CALC_SUB_STYLE = { fontSize: '12px', color: KICK_THEME.mutedText, marginTop: '2px' } as const;
 
 function stepBadgeStyle(active: boolean) {
   return {
@@ -56,10 +57,10 @@ function stepBadgeStyle(active: boolean) {
     justifyContent: 'center',
     minWidth: '26px',
     height: '26px',
-    padding: '0 7px',
+    padding: '0 8px',
     borderRadius: '8px',
     fontSize: '12px',
-    fontWeight: 800,
+    fontWeight: 600,
     flexShrink: 0,
     background: active ? KICK_THEME.accent : KICK_THEME.bg,
     border: `1px solid ${active ? KICK_THEME.accent : KICK_THEME.border}`,
@@ -77,7 +78,7 @@ export interface DropQueueStateLabel {
 }
 
 /**
- * Map a scheduled drop entry to its queue label (`#1 Farming Now`, `#2 Up Next`, ...).
+ * Map a scheduled drop entry to its queue label (`#1 Farming now`, `#2 Up next`, ...).
  */
 export function describeDropQueueState(
   entry: DropCampaignScheduleEntry,
@@ -85,25 +86,25 @@ export function describeDropQueueState(
 ): DropQueueStateLabel {
   switch (entry.state) {
     case 'farming':
-      return { label: `#${position} Farming Now`, pillClass: 'kd-pill-live' };
+      return { label: `#${position} Farming now`, pillClass: 'kd-pill-live' };
     case 'queued':
       return {
-        label: position === 2 ? `#${position} Up Next` : `#${position} Queued`,
+        label: position === 2 ? `#${position} Up next` : `#${position} Queued`,
         pillClass: 'kd-pill-muted',
       };
     case 'waiting_live':
-      return { label: 'Waiting for Live', pillClass: 'kd-pill-tight' };
+      return { label: 'Waiting for live', pillClass: 'kd-pill-tight' };
     case 'partial':
-      return { label: 'Partial Only', pillClass: 'kd-pill-tight' };
+      return { label: 'Partial only', pillClass: 'kd-pill-tight' };
     case 'impossible':
-      return { label: "Won't Fit", pillClass: 'kd-pill-danger' };
+      return { label: "Won't fit", pillClass: 'kd-pill-danger' };
     case 'excluded':
       return { label: 'Skipped', pillClass: 'kd-pill-muted' };
     case 'upcoming':
       return { label: 'Upcoming', pillClass: 'kd-pill-upcoming' };
     case 'completed':
     default:
-      return { label: 'Completed', pillClass: 'kd-pill-live' };
+      return { label: 'Completed', pillClass: 'kd-pill-good' };
   }
 }
 
@@ -124,7 +125,7 @@ function slackPillClass(slack: number | null): string {
   if (slack === null) return 'kd-pill-muted';
   if (slack < 0) return 'kd-pill-urgent';
   if (slack <= TIGHT_BUFFER_MINUTES) return 'kd-pill-tight';
-  return 'kd-pill-live';
+  return 'kd-pill-good';
 }
 
 function formatCategoryLabel(category: ItemCategory | undefined): string {
@@ -152,11 +153,11 @@ function describeLiveAvailability(entry: DropCampaignScheduleEntry): {
     const top = entry.recommendedChannelSlug ?? entry.liveEligibleChannels[0]?.slug ?? '?';
     return {
       label: `${entry.liveEligibleChannels.length} live (top: #${top})`,
-      pillClass: 'kd-pill-live',
+      pillClass: 'kd-pill-good',
     };
   }
   if (entry.hasLiveEligibleChannel === false) {
-    return { label: 'No Live Channel', pillClass: 'kd-pill-danger' };
+    return { label: 'No live channel', pillClass: 'kd-pill-danger' };
   }
   return { label: 'Live status unknown', pillClass: 'kd-pill-muted' };
 }
@@ -177,11 +178,11 @@ function RewardTierPills({
         let detail: string;
         let pillClass: string;
         if (reward.claimed) {
-          detail = 'Claimed ✓';
-          pillClass = 'kd-pill-live';
+          detail = 'Claimed';
+          pillClass = 'kd-pill-good';
         } else if (calc.remainingMinutes === 0 || reward.readyToClaim) {
-          detail = 'Ready to Claim';
-          pillClass = 'kd-pill-live';
+          detail = 'Ready to claim';
+          pillClass = 'kd-pill-good';
         } else if (!calc.achievableBeforeEnd) {
           detail = `${formatMinutesCompact(calc.remainingMinutes)} left • Won't make it`;
           pillClass = 'kd-pill-danger';
@@ -198,7 +199,7 @@ function RewardTierPills({
           <span
             key={reward.id}
             className={`kd-badge kd-mono ${pillClass}`}
-            style={{ fontSize: '10px' }}
+            style={{ fontSize: '12px' }}
             title={`${reward.name}: ${Math.round(calc.percentComplete)}% complete`}
           >
             {`[${category}] ${reward.name} (${formatWatchMinutes(reward.requiredMinutes)}) — ${detail}`}
@@ -281,12 +282,12 @@ export function DropsTab({
     ((tightestBuffer !== null && tightestBuffer <= TIGHT_BUFFER_MINUTES) ||
       scheduledEntries.some((e) => e.isShortWindow));
   const feasibility = totals.activeCount === 0
-    ? { label: 'No Active Drops', pillClass: 'kd-pill-muted' }
+    ? { label: 'No active drops', pillClass: 'kd-pill-muted' }
     : hasConflict
-      ? { label: 'Deadline Conflict', pillClass: 'kd-pill-urgent' }
+      ? { label: 'Deadline conflict', pillClass: 'kd-pill-urgent' }
       : hasTight
-        ? { label: 'Tight Window', pillClass: 'kd-pill-tight' }
-        : { label: 'All Drops Fit', pillClass: 'kd-pill-live' };
+        ? { label: 'Tight window', pillClass: 'kd-pill-tight' }
+        : { label: 'All drops fit', pillClass: 'kd-pill-good' };
 
   const nextUpcoming = plan.nextUpcoming;
 
@@ -456,7 +457,7 @@ export function DropsTab({
             aria-label={inPriority ? 'Move up in priority' : 'Add to priority list'}
             onClick={() => movePriorityUp(id)}
           >
-            ↑
+            <Icon name="up" />
           </button>
           <button
             type="button"
@@ -466,12 +467,12 @@ export function DropsTab({
             aria-label={isLastPriority ? 'Remove from priority list' : 'Move down in priority'}
             onClick={() => movePriorityDown(id)}
           >
-            ↓
+            <Icon name="down" />
           </button>
         </div>
         <button
           type="button"
-          className={isPinned ? 'kd-btn kd-btn-sm kd-btn-primary' : 'kd-btn kd-btn-sm'}
+          className={isPinned ? 'kd-btn kd-btn-sm is-on' : 'kd-btn kd-btn-sm'}
           disabled={busy || isExcluded || isGameExcluded || entry.campaign.status === 'upcoming'}
           onClick={() => togglePin(id)}
         >
@@ -496,7 +497,7 @@ export function DropsTab({
           }
           onClick={() => toggleSkipGame(entry)}
         >
-          {isGameExcluded ? 'Include Game' : 'Skip Game'}
+          {isGameExcluded ? 'Include game' : 'Skip game'}
         </button>
       </div>
     );
@@ -511,16 +512,15 @@ export function DropsTab({
         className="kd-card"
         style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
       >
-        <div className="kd-row" style={{ flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+        <div className="kd-row" style={{ flexWrap: 'wrap', gap: '12px', marginBottom: '12px' }}>
           <div>
-            <h2 className="kd-section-title">Optimal Event Drops Scheduler</h2>
+            <h2 className="kd-section-title">Drops plan</h2>
             <p className="kd-muted kd-subtext">
-              Earliest-deadline-first schedule across every active &amp; upcoming Kick Drop, with
-              live-channel checks and per-reward watch-time ETAs.
+              Every Kick drop, planned so the one ending first gets watched first
             </p>
           </div>
           <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
-            <span className="kd-muted kd-mono" style={{ fontSize: '11px' }}>
+            <span className="kd-muted kd-mono" style={{ fontSize: '12px' }}>
               {status?.dropsLastScannedAt
                 ? `Last scanned ${formatDateTimeCompact(status.dropsLastScannedAt)}`
                 : 'Not scanned yet'}
@@ -532,7 +532,7 @@ export function DropsTab({
                 disabled={busy}
                 onClick={() => void handleClaimReady()}
               >
-                {`Claim Ready Drops (${readyRewardsCount})`}
+                {`Claim ready drops (${readyRewardsCount})`}
               </button>
             )}
             <button
@@ -541,7 +541,7 @@ export function DropsTab({
               disabled={busy || !onScanDrops}
               onClick={() => void handleScan()}
             >
-              Scan Drops Now
+              Scan drops now
             </button>
           </div>
         </div>
@@ -549,8 +549,8 @@ export function DropsTab({
         <div className="kd-grid-2">
           <label className="kd-toggle-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Autonomous Drop Farming</div>
-              <div className="kd-muted" style={{ fontSize: '11px' }}>
+              <div style={{ fontWeight: 600 }}>Automatic drop farming</div>
+              <div className="kd-muted" style={{ fontSize: '12px' }}>
                 Follow the optimized queue below and switch channels automatically
               </div>
             </div>
@@ -563,8 +563,8 @@ export function DropsTab({
           </label>
           <label className="kd-toggle-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Auto-Claim Completed Drops</div>
-              <div className="kd-muted" style={{ fontSize: '11px' }}>
+              <div style={{ fontWeight: 600 }}>Auto-claim completed drops</div>
+              <div className="kd-muted" style={{ fontSize: '12px' }}>
                 Claim drop rewards as soon as their watch time is reached
               </div>
             </div>
@@ -579,16 +579,16 @@ export function DropsTab({
       </section>
 
       <CollapsibleSection
-        title="Stream Hopping & Matching Rules"
-        subtitle="How the worker picks and leaves channels while farming drops."
+        title="Stream switching rules"
+        subtitle="How the worker picks and leaves channels while farming drops"
         defaultOpen={false}
         summaryRight={
           <>
-            <span className={`kd-badge kd-mono ${config.hopOnCategoryMismatch ? 'kd-pill-live' : 'kd-pill-muted'}`}>
-              Category Hop {config.hopOnCategoryMismatch ? 'ON' : 'OFF'}
+            <span className={`kd-badge kd-mono ${config.hopOnCategoryMismatch ? 'kd-pill-good' : 'kd-pill-muted'}`}>
+              Category switching: {config.hopOnCategoryMismatch ? 'on' : 'off'}
             </span>
-            <span className={`kd-badge kd-mono ${config.prefer247InCategory ? 'kd-pill-live' : 'kd-pill-muted'}`}>
-              24/7 {config.prefer247InCategory ? 'ON' : 'OFF'}
+            <span className={`kd-badge kd-mono ${config.prefer247InCategory ? 'kd-pill-good' : 'kd-pill-muted'}`}>
+              24/7 first: {config.prefer247InCategory ? 'on' : 'off'}
             </span>
           </>
         }
@@ -596,8 +596,8 @@ export function DropsTab({
         <div className="kd-grid-3">
           <label className="kd-toggle-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Hop on Category Switch</div>
-              <div className="kd-muted" style={{ fontSize: '11px' }}>
+              <div style={{ fontWeight: 600 }}>Switch when the category changes</div>
+              <div className="kd-muted" style={{ fontSize: '12px' }}>
                 Switch streams immediately if channel leaves the drop category
               </div>
             </div>
@@ -610,8 +610,8 @@ export function DropsTab({
           </label>
           <label className="kd-toggle-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Hop on Stream Refresh / Stall</div>
-              <div className="kd-muted" style={{ fontSize: '11px' }}>
+              <div style={{ fontWeight: 600 }}>Switch when a stream stalls</div>
+              <div className="kd-muted" style={{ fontSize: '12px' }}>
                 Auto-reload restarts and hop if a stream stays stalled
               </div>
             </div>
@@ -624,8 +624,8 @@ export function DropsTab({
           </label>
           <label className="kd-toggle-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Prefer 24/7 Streams</div>
-              <div className="kd-muted" style={{ fontSize: '11px' }}>
+              <div style={{ fontWeight: 600 }}>Prefer 24/7 streams</div>
+              <div className="kd-muted" style={{ fontSize: '12px' }}>
                 Rank always-on / marathon streams first among eligible channels
               </div>
             </div>
@@ -641,7 +641,7 @@ export function DropsTab({
 
       <div className="kd-grid-4">
         <section className="kd-card" style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}>
-          <div className="kd-muted kd-label">Current Target</div>
+          <div className="kd-muted kd-label">Current target</div>
           {targetEntry ? (
             <>
               <div className="kd-kpi-sm" style={{ color: KICK_THEME.accent }}>
@@ -650,7 +650,7 @@ export function DropsTab({
               <div className="kd-row" style={{ justifyContent: 'flex-start', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
                 <span className={`kd-badge kd-mono ${describeLiveAvailability(targetEntry).pillClass}`}>
                   {targetEntry.state === 'waiting_live'
-                    ? 'Waiting for Live'
+                    ? 'Waiting for live'
                     : describeLiveAvailability(targetEntry).label}
                 </span>
               </div>
@@ -667,7 +667,7 @@ export function DropsTab({
         </section>
 
         <section className="kd-card" style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}>
-          <div className="kd-muted kd-label">Active Watch Time Needed</div>
+          <div className="kd-muted kd-label">Watch time needed</div>
           <div className="kd-kpi-sm kd-mono">{formatWatchMinutes(totals.totalWatchMinutesNeeded)}</div>
           <div className="kd-mono" style={CALC_SUB_STYLE}>
             {`${totals.activeBadgesRemaining} badges • ${totals.activeEmotesRemaining} emotes${
@@ -675,12 +675,12 @@ export function DropsTab({
             } remaining`}
           </div>
           <div className="kd-mono" style={CALC_SUB_STYLE}>
-            Est. All Done {formatDateTimeCompact(totals.estimatedAllDoneIso)}
+            All done by {formatDateTimeCompact(totals.estimatedAllDoneIso)}
           </div>
         </section>
 
         <section className="kd-card" style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}>
-          <div className="kd-muted kd-label">Schedule Feasibility</div>
+          <div className="kd-muted kd-label">Fits before the deadline</div>
           <div style={{ marginTop: '6px' }}>
             <span className={`kd-badge kd-mono ${feasibility.pillClass}`}>{feasibility.label}</span>
           </div>
@@ -693,12 +693,12 @@ export function DropsTab({
         </section>
 
         <section className="kd-card" style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}>
-          <div className="kd-muted kd-label">Upcoming Drops</div>
+          <div className="kd-muted kd-label">Upcoming drops</div>
           <div className="kd-kpi-sm kd-mono">{totals.upcomingCount}</div>
           {nextUpcoming ? (
             <>
               <div className="kd-mono" style={CALC_SUB_STYLE}>
-                {`Next: ${nextUpcoming.campaign.name} • Starts in ${formatMinutesCompact(nextUpcoming.startsInMinutes)}`}
+                {`Next: ${nextUpcoming.campaign.name} • starts in ${formatMinutesCompact(nextUpcoming.startsInMinutes)}`}
               </div>
               <div className="kd-mono" style={CALC_SUB_STYLE}>
                 Window {formatMinutesCompact(nextUpcoming.windowTotalMinutes)} •{' '}
@@ -714,10 +714,9 @@ export function DropsTab({
       <section className="kd-card" style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}>
         <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap' }}>
           <div>
-            <h2 className="kd-section-title">Optimized Active Drops Queue</h2>
+            <h2 className="kd-section-title">Drops queue</h2>
             <p className="kd-muted kd-subtext">
-              Ordered by deadline (EDF) with Moore-Hodgson overflow handling — short flash drops
-              go first, drops that can&apos;t finish are pushed back.
+              Ending soonest first. Drops that can&apos;t finish in time go to the back
             </p>
           </div>
           <span className="kd-badge kd-mono">{queueEntries.length} in queue</span>
@@ -746,7 +745,7 @@ export function DropsTab({
               ))}
             </div>
             {priorityIds.length > 0 && (
-              <span className="kd-muted kd-mono" style={{ fontSize: '11px' }}>
+              <span className="kd-muted kd-mono" style={{ fontSize: '12px' }}>
                 {`${priorityIds.length} prioritized`}
               </span>
             )}
@@ -755,7 +754,7 @@ export function DropsTab({
 
         {excludedCategories.length > 0 && (
           <div className="kd-excluded-games">
-            <span className="kd-muted kd-label">Excluded Games</span>
+            <span className="kd-muted kd-label">Excluded games</span>
             {excludedCategories.map((category) => {
               const label = describeExcludedCategory(category);
               return (
@@ -780,7 +779,7 @@ export function DropsTab({
 
         {queueEntries.length === 0 ? (
           <div className="kd-empty">
-            No active Drop campaigns right now. Click <strong>Scan Drops Now</strong> (sign in to
+            No active drop campaigns right now. Click <strong>Scan drops now</strong> (sign in to
             include your personal progress).
           </div>
         ) : visibleQueueEntries.length === 0 ? (
@@ -827,14 +826,14 @@ export function DropsTab({
                         {renderActions(entry)}
                       </div>
                       <span className="kd-disclosure-chevron" aria-hidden="true">
-                        ▾
+                        <Icon name="down" />
                       </span>
                     </div>
 
                     <div className="kd-queue-meta">
                       <span className="kd-badge">{camp.categoryName}</span>
                       {entry.isShortWindow && (
-                        <span className="kd-badge kd-mono kd-pill-urgent">Flash Window</span>
+                        <span className="kd-badge kd-mono kd-pill-urgent">Flash window</span>
                       )}
                       <span className={`kd-badge kd-mono ${live.pillClass}`}>{live.label}</span>
                     </div>
@@ -863,7 +862,7 @@ export function DropsTab({
                   <div className="kd-disclosure-body kd-queue-body">
                     <div className="kd-calc-grid" style={{ marginBottom: '8px' }}>
                       <CalcCell
-                        label="Watch Needed"
+                        label="Watch needed"
                         value={formatWatchMinutes(entry.neededWatchMinutes)}
                         sub={
                           entry.state === 'partial'
@@ -872,7 +871,7 @@ export function DropsTab({
                         }
                       />
                       <CalcCell
-                        label="Window Left"
+                        label="Window left"
                         value={
                           entry.windowRemainingMinutes !== null
                             ? `Ends in ${formatMinutesCompact(entry.windowRemainingMinutes)}`
@@ -885,15 +884,15 @@ export function DropsTab({
                         }
                       />
                       <div style={CALC_CELL_STYLE}>
-                        <div className="kd-muted kd-label">Slack / Buffer</div>
-                        <div style={{ marginTop: '3px' }}>
+                        <div className="kd-muted kd-label">Time to spare</div>
+                        <div style={{ marginTop: '4px' }}>
                           <span className={`kd-badge kd-mono ${slackPillClass(buffer)}`}>
                             {formatSlackLabel(buffer)}
                           </span>
                         </div>
                       </div>
                       <CalcCell
-                        label="Planned Window"
+                        label="Planned window"
                         value={
                           entry.scheduledStartIso
                             ? `${formatDateTimeCompact(entry.scheduledStartIso)} → ${formatDateTimeCompact(entry.scheduledFinishIso)}`
@@ -915,17 +914,17 @@ export function DropsTab({
       <section className="kd-card" style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}>
         <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap' }}>
           <div>
-            <h2 className="kd-section-title">{`Upcoming Drops Watchlist (${upcomingEntries.length})`}</h2>
+            <h2 className="kd-section-title">{`Upcoming drops (${upcomingEntries.length})`}</h2>
             <p className="kd-muted kd-subtext">
               Announced drops with countdowns, window length, and a live-channel pre-check so the
-              worker can switch the moment they start.
+              worker can switch the moment they start
             </p>
           </div>
           <span className="kd-badge kd-mono kd-pill-upcoming">{upcomingEntries.length} upcoming</span>
         </div>
 
         {upcomingEntries.length === 0 ? (
-          <div className="kd-empty">No upcoming drops announced yet.</div>
+          <div className="kd-empty">No upcoming drops announced yet</div>
         ) : (
           <div className="kd-grid-2">
             {upcomingEntries.map((entry) => {
@@ -946,7 +945,7 @@ export function DropsTab({
                       <span className="kd-badge kd-mono kd-pill-upcoming">
                         {`Starts in ${formatMinutesCompact(entry.startsInMinutes)}`}
                       </span>
-                      {isFlash && <span className="kd-badge kd-mono kd-pill-urgent">Flash Event</span>}
+                      {isFlash && <span className="kd-badge kd-mono kd-pill-urgent">Flash event</span>}
                       {entry.state === 'excluded' && (
                         <span className="kd-badge kd-mono kd-pill-muted">Skipped</span>
                       )}
@@ -961,10 +960,10 @@ export function DropsTab({
                       value={formatMinutesCompact(entry.windowTotalMinutes)}
                       sub={camp.endsAt ? `Ends ${formatDateTimeCompact(camp.endsAt)}` : 'No end date'}
                     />
-                    <CalcCell label="Watch Needed" value={formatWatchMinutes(entry.neededWatchMinutes)} />
+                    <CalcCell label="Watch needed" value={formatWatchMinutes(entry.neededWatchMinutes)} />
                     <div style={CALC_CELL_STYLE}>
-                      <div className="kd-muted kd-label">Expected Buffer</div>
-                      <div style={{ marginTop: '3px' }}>
+                      <div className="kd-muted kd-label">Time to spare</div>
+                      <div style={{ marginTop: '4px' }}>
                         <span className={`kd-badge kd-mono ${slackPillClass(entry.slackMinutes)}`}>
                           {formatSlackLabel(entry.slackMinutes)}
                         </span>
@@ -973,7 +972,7 @@ export function DropsTab({
                   </div>
 
                   <div className="kd-row" style={{ justifyContent: 'flex-start', gap: '6px', marginBottom: '8px', flexWrap: 'wrap' }}>
-                    <span className="kd-muted" style={{ fontSize: '11px' }}>Live pre-check:</span>
+                    <span className="kd-muted" style={{ fontSize: '12px' }}>Live pre-check:</span>
                     <span className={`kd-badge kd-mono ${live.pillClass}`}>
                       {entry.hasLiveEligibleChannel === false ? 'No eligible channel live yet' : live.label}
                     </span>
@@ -988,12 +987,12 @@ export function DropsTab({
       </section>
 
       <CollapsibleSection
-        title={`Completed Drops (${completedEntries.length})`}
-        subtitle="Campaigns where every tier is earned or claimed."
+        title={`Completed drops (${completedEntries.length})`}
+        subtitle="Campaigns where every tier is earned or claimed"
         defaultOpen={false}
       >
         {completedEntries.length === 0 ? (
-          <div className="kd-empty">No completed drops yet.</div>
+          <div className="kd-empty">No completed drops yet</div>
         ) : (
           <div className="kd-stack" style={{ gap: '8px' }}>
             {completedEntries.map((entry) => (
@@ -1002,9 +1001,9 @@ export function DropsTab({
                   <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
                     <strong>{entry.campaign.name}</strong>
                     <span className="kd-badge">{entry.campaign.categoryName}</span>
-                    <span className="kd-badge kd-mono kd-pill-live">Completed</span>
+                    <span className="kd-badge kd-mono kd-pill-good">Completed</span>
                   </div>
-                  <span className="kd-mono kd-muted" style={{ fontSize: '11px' }}>
+                  <span className="kd-mono kd-muted" style={{ fontSize: '12px' }}>
                     {formatWatchMinutes(entry.campaign.maxRequiredMinutes)} watched
                   </span>
                 </div>

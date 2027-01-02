@@ -50,7 +50,7 @@ export interface SettingsTabProps {
   initialSection?: SettingsSectionFilter;
   /**
    * Locks the tab to one group and hides the category switcher. Used by the Kick
-   * workspace's "Kick Settings" subfolder (`forcedSection="kick"`).
+   * workspace's "Kick settings" subfolder (`forcedSection="kick"`).
    */
   forcedSection?: Exclude<SettingsSectionFilter, 'all'>;
   externalSection?: { section: SettingsSectionFilter; nonce: number } | null;
@@ -87,23 +87,23 @@ const NOTIFICATION_TOGGLES: Array<{
 }> = [
   {
     key: 'dailyReady',
-    label: 'Daily Reward Ready',
+    label: 'Daily reward ready',
     description: 'Notify once per cycle via Windows notifications when your daily reward opens.',
   },
   {
     key: 'watchCaseReady',
-    label: '3-Hour Case Ready',
+    label: '3-hour case ready',
     description: 'Notify when watch-case progress hits 180/180 minutes.',
   },
   {
     key: 'priorityLive',
-    label: 'Priority #1 Live',
-    description: 'Notify when Keeper snaps back to your #1 priority channel.',
+    label: 'First priority channel live',
+    description: 'Notify when your first priority channel goes live.',
   },
   {
     key: 'actionNeeded',
-    label: 'Action Needed',
-    description: 'Notify on auth/Cloudflare walls, reload caps, or auto-claim aborts.',
+    label: 'Action needed',
+    description: 'Notify when sign-in, reloading or claiming needs you.',
   },
 ];
 
@@ -543,14 +543,14 @@ export function SettingsTab({
       {showHeadings && <DrillHeading>Kick</DrillHeading>}
       {showKick && (
       <CollapsibleSection
-        title="Kick Account & Authentication"
-        subtitle="Sign in, sign out, or fix a broken sign-in."
+        title="Kick account"
+        subtitle="Sign in, sign out, or fix a broken sign-in"
         defaultOpen={true}
         summaryRight={
           <div className="kd-row" style={{ gap: '8px' }}>
             {status && (
-              <span className="kd-muted" style={{ fontSize: '11px' }}>
-                Preview Window: {status.isKickWindowVisible ? 'Open' : 'Hidden'}
+              <span className="kd-muted" style={{ fontSize: '12px' }}>
+                Preview window: {status.isKickWindowVisible ? 'Open' : 'Hidden'}
               </span>
             )}
             {state.profileProgress?.username ? (
@@ -558,8 +558,6 @@ export function SettingsTab({
                 className="kd-badge"
                 style={{
                   color: KICK_THEME.accent,
-                  borderColor: 'rgba(83, 252, 24, 0.4)',
-                  background: 'rgba(83, 252, 24, 0.1)',
                 }}
               >
                 Logged in as @{state.profileProgress.username}
@@ -569,46 +567,40 @@ export function SettingsTab({
                 className="kd-badge"
                 style={{
                   color: '#EF4444',
-                  borderColor: 'rgba(239, 68, 68, 0.4)',
-                  background: 'rgba(239, 68, 68, 0.12)',
                 }}
               >
-                Auth Needed / Blocked
+                Sign-in needed
               </span>
             ) : status?.hasSavedSessionCookie ? (
               <span
                 className="kd-badge"
                 style={{
                   color: KICK_THEME.accent,
-                  borderColor: 'rgba(83, 252, 24, 0.4)',
-                  background: 'rgba(83, 252, 24, 0.1)',
                 }}
               >
-                Session Saved
+                Session saved
               </span>
             ) : (
               <span
                 className="kd-badge"
                 style={{
-                  color: '#9CA3AF',
-                  borderColor: '#24292E',
-                  background: '#0B0E0F',
+                  color: '#A3A5A9',
                 }}
               >
-                Not Logged In
+                Not logged in
               </span>
             )}
           </div>
         }
       >
 
-        <div className="kd-subcard kd-stack" style={{ gap: '10px' }}>
-          <div className="kd-row" style={{ flexWrap: 'wrap', gap: '10px' }}>
+        <div className="kd-subcard kd-stack" style={{ gap: '12px' }}>
+          <div className="kd-row" style={{ flexWrap: 'wrap', gap: '12px' }}>
             <div style={{ flex: '1 1 300px' }}>
-              <div style={{ fontSize: '13px', fontWeight: 700, marginBottom: '4px' }}>
-                Sign in with Browser (Recommended)
+              <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: '4px' }}>
+                Sign in with browser (recommended)
               </div>
-              <div className="kd-muted" style={{ fontSize: '11px', lineHeight: '1.45' }}>
+              <div className="kd-muted" style={{ fontSize: '12px', lineHeight: '1.45' }}>
                 Uses {status?.browserAuth?.browser && status.browserAuth.browser.id !== 'unknown'
                   ? status.browserAuth.browser.supportsExtension
                     ? status.browserAuth.browser.name
@@ -623,10 +615,10 @@ export function SettingsTab({
                   flexWrap: 'wrap',
                   justifyContent: 'flex-start',
                   marginTop: '8px',
-                  fontSize: '11px',
+                  fontSize: '12px',
                 }}
               >
-                <span className="kd-badge">1. Click Sign in with Browser</span>
+                <span className="kd-badge">1. Click “Sign in with browser”</span>
                 <span className="kd-muted">→</span>
                 <span className="kd-badge">2. Log in on Kick.com</span>
                 <span className="kd-muted">→</span>
@@ -652,7 +644,7 @@ export function SettingsTab({
                       .finally(() => setBusy(false));
                   }}
                 >
-                  Sign in Inside App (Email / Password)
+                  Sign in inside app (email / password)
                 </button>
               )}
               <button
@@ -682,7 +674,7 @@ export function SettingsTab({
                 disabled={busy}
                 onClick={() => void handleOpenKickWindow()}
               >
-                Open Kick Window
+                Open Kick window
               </button>
               <button
                 type="button"
@@ -690,7 +682,7 @@ export function SettingsTab({
                 disabled={busy}
                 onClick={() => void handleClearKickSession()}
               >
-                Log Out
+                Log out
               </button>
             </div>
           </div>
@@ -701,7 +693,7 @@ export function SettingsTab({
               style={{
                 flexWrap: 'wrap',
                 gap: '8px',
-                padding: '8px 10px',
+                padding: '8px 12px',
                 borderRadius: '8px',
                 background: 'rgba(245, 158, 11, 0.1)',
                 border: '1px solid rgba(245, 158, 11, 0.35)',
@@ -729,7 +721,7 @@ export function SettingsTab({
           {status?.browserAuth?.phase === 'connected' && (
             <div
               className="kd-alert kd-alert-success"
-              style={{ marginBottom: 0, padding: '8px 10px', fontSize: '12px' }}
+              style={{ marginBottom: 0, padding: '8px 12px', fontSize: '12px' }}
             >
               {status.browserAuth.message ??
                 'Signed in via browser extension and saved Kick session securely.'}
@@ -738,7 +730,7 @@ export function SettingsTab({
 
           {(status?.browserAuth?.phase === 'expired' || status?.browserAuth?.phase === 'error') &&
             status.browserAuth.message && (
-              <div className="kd-alert" style={{ marginBottom: 0, padding: '8px 10px' }}>
+              <div className="kd-alert" style={{ marginBottom: 0, padding: '8px 12px' }}>
                 {status.browserAuth.message}
               </div>
             )}
@@ -758,10 +750,10 @@ export function SettingsTab({
                 cursor: 'pointer',
                 fontSize: '12px',
                 fontWeight: 600,
-                color: '#E5E7EB',
+                color: '#D6D7D9',
               }}
             >
-              First-Time Browser Extension Setup (
+              First-time browser extension setup (
               {status?.browserAuth?.browser && status.browserAuth.browser.id !== 'unknown'
                 ? status.browserAuth.browser.supportsExtension
                   ? status.browserAuth.browser.name
@@ -800,7 +792,7 @@ export function SettingsTab({
                 fontSize: '12px',
               }}
             >
-              <strong>Remembered Session Active:</strong>{' '}
+              <strong>Remembered session active:</strong>{' '}
               {(status.savedCookieNames ?? []).slice(0, 4).join(', ')}
               {(status.savedCookieNames ?? []).length > 4
                 ? ` +${status.savedCookieNames.length - 4} more`
@@ -819,7 +811,7 @@ export function SettingsTab({
               }}
             >
               Only guest cookies are saved ({(status?.savedCookieNames ?? []).slice(0, 3).join(', ')}) — click{' '}
-              <strong>Sign in with Browser</strong> (or import your <code>session_token</code> below) to stay logged in.
+              <strong>Sign in with browser</strong> (or import your <code>session_token</code> below) to stay logged in.
             </div>
           ) : null}
 
@@ -829,10 +821,10 @@ export function SettingsTab({
                 cursor: 'pointer',
                 fontSize: '12px',
                 fontWeight: 600,
-                color: '#9CA3AF',
+                color: '#A3A5A9',
               }}
             >
-              Advanced: Manual Cookie Import (Fallback)
+              Import a cookie by hand
             </summary>
             <div style={{ marginTop: '8px' }}>
               <p className="kd-muted kd-subtext" style={{ marginBottom: '8px' }}>
@@ -845,7 +837,7 @@ export function SettingsTab({
                 <textarea
                   className="kd-input kd-mono"
                   rows={2}
-                  placeholder="Paste session_token value (e.g. 123456%7C...) or full Cookie header from your browser"
+                  placeholder="Paste session_token value (e.g. 123456%7C...) or full cookie header from your browser"
                   value={cookieDraft}
                   onChange={(e) => setCookieDraft(e.target.value)}
                 />
@@ -856,7 +848,7 @@ export function SettingsTab({
                     disabled={busy || !cookieDraft.trim()}
                     onClick={() => void handleImportCookie()}
                   >
-                    Import Cookie
+                    Import cookie
                   </button>
                 </div>
               </div>
@@ -868,38 +860,34 @@ export function SettingsTab({
 
       {showKick && (
         <CollapsibleSection
-          title="Auto-Claim & Daily Streak"
+          title="Auto-claim & daily streak"
           subtitle="Claim cases and drops by itself. Off by default."
           defaultOpen={Boolean(forcedSection)}
           summaryRight={
             <span
               className={
                 state.keeperConfig.autoClaimEnabled
-                  ? 'kd-badge kd-pill-live kd-mono'
+                  ? 'kd-badge kd-pill-good kd-mono'
                   : 'kd-badge kd-pill-muted kd-mono'
               }
             >
-              Auto-Claim: {state.keeperConfig.autoClaimEnabled ? 'ON' : 'OFF'}
+              Auto-claim: {state.keeperConfig.autoClaimEnabled ? 'On' : 'Off'}
             </span>
           }
         >
-          <div className="kd-stack" style={{ gap: '10px' }}>
+          <div className="kd-stack" style={{ gap: '12px' }}>
             <div className="kd-alert kd-alert-warn">
-              <strong>Risk &amp; Safety Notice (Disabled by default):</strong> Automated clicking
-              carries UI-change and account-policy risks. Auto-Claim NEVER attempts to bypass login
-              walls, Cloudflare challenges, or CAPTCHAs — if any verification challenge appears,
-              Keeper immediately aborts, disables Auto-Claim, halts reloads/switching, and notifies
-              Action Needed.
+              <strong>Off by default:</strong> Automatic clicking can break when Kick changes its site, and carries some account risk. Auto-claim never attempts to bypass login walls, Cloudflare challenges, or CAPTCHAs — if any verification challenge appears, Kicker stops, turns auto-claim off and tells you.
             </div>
 
             <label className="kd-toggle-row">
               <div>
                 <div style={{ fontWeight: 600 }}>
-                  Enable Opt-In Auto-Claim ({state.keeperConfig.autoClaimEnabled ? 'ON' : 'OFF'})
+                  Enable opt-in auto-claim ({state.keeperConfig.autoClaimEnabled ? 'On' : 'Off'})
                 </div>
                 <div className="kd-meta-sm">
-                  Automatically claims/opens Daily &amp; Watch cases via Kick&apos;s API (with safe
-                  DOM button fallback) when available.
+                  Automatically claims/opens daily &amp; watch cases via Kick&apos;s API (with safe
+                  DOM button fallback) when available
                 </div>
               </div>
               <input
@@ -912,11 +900,11 @@ export function SettingsTab({
             <label className="kd-toggle-row">
               <div>
                 <div style={{ fontWeight: 600 }}>
-                  Auto-Claim Completed Drops (
-                  {state.keeperConfig.autoClaimDropsEnabled ? 'ON' : 'OFF'})
+                  Auto-claim completed drops (
+                  {state.keeperConfig.autoClaimDropsEnabled ? 'On' : 'Off'})
                 </div>
                 <div className="kd-meta-sm">
-                  Automatically claims finished Kick Drops rewards as soon as they reach 100%.
+                  Automatically claims finished Kick drops rewards as soon as they reach 100%
                 </div>
               </div>
               <input
@@ -932,8 +920,8 @@ export function SettingsTab({
                   Auto-Claim Cutoff Hour (0–23 Local, e.g. 23 = 11:00 PM)
                 </span>
                 <p className="kd-muted kd-subtext" style={{ margin: '0 0 6px' }}>
-                  When set to 23 (11:00 PM), Auto-Claim stays dormant during the day so you can claim
-                  cases manually, and automatically claims ready cases (Sunset &amp; Daily) if
+                  When set to 23 (11:00 PM), auto-claim stays dormant during the day so you can claim
+                  cases manually, and automatically claims ready cases (sunset &amp; daily) if
                   unclaimed by 11:00 PM. Leave empty to claim anytime.
                 </p>
                 <div className="kd-row" style={{ justifyContent: 'flex-start', flexWrap: 'wrap' }}>
@@ -953,7 +941,7 @@ export function SettingsTab({
                     className="kd-btn kd-btn-sm"
                     onClick={() => void handleCutoffHourChange(cutoffHourDraft === '23' ? '' : '23')}
                   >
-                    {cutoffHourDraft === '23' ? 'Clear (Claim Anytime)' : 'Default: 11 PM (23:00)'}
+                    {cutoffHourDraft === '23' ? 'Clear (claim anytime)' : 'Default: 11 PM (23:00)'}
                   </button>
                 </div>
               </label>
@@ -961,7 +949,7 @@ export function SettingsTab({
 
             <div className="kd-grid-2" style={{ gap: '12px' }}>
               <label className="kd-field">
-                <span>Streak Warning (Hours Before Reset)</span>
+                <span>Streak warning (hours before reset)</span>
                 <input
                   type="number"
                   min={0}
@@ -974,7 +962,7 @@ export function SettingsTab({
               </label>
 
               <label className="kd-field">
-                <span>Fallback Streak Reset Hour (0–23 UTC)</span>
+                <span>Fallback streak reset hour (0–23 UTC)</span>
                 <input
                   type="number"
                   min={0}
@@ -992,19 +980,19 @@ export function SettingsTab({
 
       {showKick && (
         <CollapsibleSection
-          title="Badge Radar & Discord Alerts"
-          subtitle="Optional: also watch a Discord channel for badge news."
+          title="Badge radar & Discord alerts"
+          subtitle="Optional: also watch a Discord channel for badge news"
           defaultOpen={false}
           summaryRight={
             <span className="kd-badge kd-mono">
-              {desktopConfig.discordBotToken && desktopConfig.discordChannelId ? 'Discord Connected' : 'Web Only'}
+              {desktopConfig.discordBotToken && desktopConfig.discordChannelId ? 'Discord connected' : 'Web only'}
             </span>
           }
         >
-          <div className="kd-stack" style={{ gap: '10px' }}>
+          <div className="kd-stack" style={{ gap: '12px' }}>
             <div className="kd-grid-2" style={{ gap: '12px' }}>
               <label className="kd-field">
-                <span>Discord Bot Token</span>
+                <span>Discord bot token</span>
                 <input
                   type="password"
                   className="kd-input kd-mono"
@@ -1012,14 +1000,14 @@ export function SettingsTab({
                   placeholder={
                     desktopConfig.discordBotToken
                       ? 'Bot token saved — enter a new one to replace it'
-                      : 'Paste Discord Bot Token (read-only channel history)'
+                      : 'Paste Discord bot token (read-only channel history)'
                   }
                   value={discordTokenDraft}
                   onChange={(e) => setDiscordTokenDraft(e.target.value)}
                 />
               </label>
               <label className="kd-field">
-                <span>Discord Channel ID</span>
+                <span>Discord channel ID</span>
                 <input
                   type="text"
                   className="kd-input kd-mono"
@@ -1050,7 +1038,7 @@ export function SettingsTab({
                     .finally(() => setBusy(false));
                 }}
               >
-                Save Discord Source
+                Save Discord source
               </button>
               {(desktopConfig.discordBotToken || desktopConfig.discordChannelId) && (
                 <button
@@ -1070,7 +1058,7 @@ export function SettingsTab({
                       .finally(() => setBusy(false));
                   }}
                 >
-                  Clear Discord Source
+                  Clear Discord source
                 </button>
               )}
             </div>
@@ -1080,8 +1068,8 @@ export function SettingsTab({
 
       {showKick && (
         <CollapsibleSection
-          title="Backup & Export"
-          subtitle="Save or load all your data, or export a CSV."
+          title="Backup & export"
+          subtitle="Save or load all your data, or export a CSV"
           defaultOpen={false}
           summaryRight={<span className="kd-badge kd-mono">JSON • CSV</span>}
         >
@@ -1093,7 +1081,7 @@ export function SettingsTab({
                 disabled={busy}
                 onClick={() => void handleExportJson()}
               >
-                Export Full JSON
+                Export full JSON
               </button>
               <button
                 type="button"
@@ -1101,7 +1089,7 @@ export function SettingsTab({
                 disabled={busy}
                 onClick={() => void handleExportCsv('rewards')}
               >
-                Export Rewards CSV
+                Export rewards CSV
               </button>
               <button
                 type="button"
@@ -1109,13 +1097,13 @@ export function SettingsTab({
                 disabled={busy}
                 onClick={() => void handleExportCsv('channels')}
               >
-                Export Channels CSV
+                Export channels CSV
               </button>
             </div>
 
             <div className="kd-subcard">
-              <div className="kd-row" style={{ marginBottom: '10px', flexWrap: 'wrap' }}>
-                <strong>Import Extension / Desktop JSON Backup</strong>
+              <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap' }}>
+                <strong>Import extension / desktop JSON backup</strong>
                 <div className="kd-row" style={{ gap: '6px' }}>
                   <button
                     type="button"
@@ -1157,15 +1145,15 @@ export function SettingsTab({
       {showHeadings && <DrillHeading>Twitch</DrillHeading>}
       {showTwitch && (
         <CollapsibleSection
-          title="Twitch Account & Automation Settings"
-          subtitle="Twitch sign-in, drops, channel points and eco mode."
+          title="Twitch"
+          subtitle="Twitch sign-in, drops, channel points and eco mode"
           defaultOpen={true}
           summaryRight={
             <span
               className="kd-badge kd-mono"
               style={
                 twitchStatus?.hasSavedSessionCookie
-                  ? { color: '#C084FC', borderColor: 'rgba(145, 70, 255, 0.45)', background: 'rgba(145, 70, 255, 0.14)' }
+                  ? { color: '#C084FC' }
                   : undefined
               }
             >
@@ -1177,7 +1165,7 @@ export function SettingsTab({
             </span>
           }
         >
-          <div className="kd-stack" style={{ gap: '10px' }}>
+          <div className="kd-stack" style={{ gap: '12px' }}>
             {onDispatch && (
               <TwitchBrowserSignIn
                 auth={status?.twitchBrowserAuth}
@@ -1194,7 +1182,7 @@ export function SettingsTab({
                   disabled={busy}
                   onClick={() => void onDispatch({ type: 'TWITCH_TOGGLE_WINDOW' })}
                 >
-                  {twitchStatus?.isWindowVisible ? 'Hide Twitch Window' : 'Open Twitch Window'}
+                  {twitchStatus?.isWindowVisible ? 'Hide Twitch window' : 'Open Twitch window'}
                 </button>
                 <button
                   type="button"
@@ -1202,7 +1190,7 @@ export function SettingsTab({
                   disabled={busy}
                   onClick={() => void onDispatch({ type: 'TWITCH_CLEAR_SESSION' })}
                 >
-                  Log Out Twitch
+                  Log out Twitch
                 </button>
               </div>
             )}
@@ -1213,27 +1201,27 @@ export function SettingsTab({
                   [
                     {
                       key: 'autoDropsEnabled',
-                      label: 'Auto-Farm Twitch Drops',
-                      desc: 'Follow the Twitch Drops queue and switch channels automatically.',
+                      label: 'Auto-farm Twitch drops',
+                      desc: 'Follow the Twitch drops queue and switch channels automatically.',
                     },
                     {
                       key: 'autoClaimDropsEnabled',
-                      label: 'Auto-Claim Completed Twitch Drops',
+                      label: 'Auto-claim completed Twitch drops',
                       desc: 'Automatically claim completed Twitch drop rewards.',
                     },
                     {
                       key: 'autoClaimChannelPointsEnabled',
-                      label: 'Auto-Claim Channel Points Chests',
-                      desc: 'Automatically click the Channel Points bonus chest when it appears.',
+                      label: 'Auto-claim channel points chests',
+                      desc: 'Automatically click the channel points bonus chest when it appears.',
                     },
                     {
                       key: 'ecoMode160p',
-                      label: 'Twitch Eco Mode (160p)',
+                      label: 'Twitch eco mode (160p)',
                       desc: 'Force lowest 160p stream quality to minimize CPU and bandwidth.',
                     },
                     {
                       key: 'tabMute',
-                      label: 'Mute Twitch Audio',
+                      label: 'Mute Twitch audio',
                       desc: 'Keep the background Twitch player muted.',
                     },
                   ] as const
@@ -1241,7 +1229,7 @@ export function SettingsTab({
                   <label key={item.key} className="kd-toggle-row">
                     <div>
                       <div style={{ fontWeight: 600 }}>{item.label}</div>
-                      <div className="kd-muted" style={{ fontSize: '11px' }}>
+                      <div className="kd-muted" style={{ fontSize: '12px' }}>
                         {item.desc}
                       </div>
                     </div>
@@ -1284,7 +1272,7 @@ export function SettingsTab({
                       .finally(() => setBusy(false));
                   }}
                 >
-                  Import Twitch Cookie
+                  Import Twitch cookie
                 </button>
               </div>
             )}
@@ -1296,8 +1284,8 @@ export function SettingsTab({
       <>
       {showHeadings && <DrillHeading>App</DrillHeading>}
       <CollapsibleSection
-        title="Watch, Mod & Stream"
-        subtitle="What you do on Kick, and your mod buttons."
+        title="Watch, mod & stream"
+        subtitle="What you do on Kick, and your mod buttons"
         defaultOpen={false}
         summaryRight={
           <span className="kd-badge kd-mono">
@@ -1315,8 +1303,8 @@ export function SettingsTab({
       </CollapsibleSection>
 
       <CollapsibleSection
-        title="Windows Notifications & Desktop Startup"
-        subtitle="Windows alerts, start with Windows, tray."
+        title="Windows notifications & desktop startup"
+        subtitle="Windows alerts, start with Windows, tray"
         defaultOpen={false}
         summaryRight={
           <span className="kd-badge kd-mono">
@@ -1330,7 +1318,7 @@ export function SettingsTab({
               <label key={item.key} className="kd-toggle-row">
                 <div>
                   <div style={{ fontWeight: 600 }}>{item.label}</div>
-                  <div className="kd-muted" style={{ fontSize: '11px' }}>
+                  <div className="kd-muted" style={{ fontSize: '12px' }}>
                     {item.description}
                   </div>
                 </div>
@@ -1344,9 +1332,9 @@ export function SettingsTab({
 
             <label className="kd-toggle-row">
               <div>
-                <div style={{ fontWeight: 600 }}>Start Minimized to System Tray</div>
-                <div className="kd-muted" style={{ fontSize: '11px' }}>
-                  Keep the Dashboard window closed on launch and run silently in the system tray.
+                <div style={{ fontWeight: 600 }}>Start minimized to system tray</div>
+                <div className="kd-muted" style={{ fontSize: '12px' }}>
+                  Keep the dashboard window closed on launch and run silently in the system tray.
                 </div>
               </div>
               <input
@@ -1358,8 +1346,8 @@ export function SettingsTab({
 
             <label className="kd-toggle-row">
               <div>
-                <div style={{ fontWeight: 600 }}>Auto-Start Background Farming When PC Is Idle</div>
-                <div className="kd-muted" style={{ fontSize: '11px' }}>
+                <div style={{ fontWeight: 600 }}>Auto-start background farming when PC is idle</div>
+                <div className="kd-muted" style={{ fontSize: '12px' }}>
                   Automatically starts signed-in Kick and Twitch background players after{' '}
                   {desktopConfig.autoStartOnIdleMinutes} minutes of PC inactivity in case you forgot
                   to turn farming on.
@@ -1375,7 +1363,7 @@ export function SettingsTab({
 
           <div className="kd-grid-2" style={{ gap: '12px' }}>
             <label className="kd-field">
-              <span>PC Idle Auto-Start (min)</span>
+              <span>PC idle auto-start (min)</span>
               <input
                 type="number"
                 min={MIN_AUTO_START_IDLE_MINUTES}
@@ -1389,7 +1377,7 @@ export function SettingsTab({
             </label>
 
             <label className="kd-field">
-              <span>XP Stagnation Warning Threshold (min)</span>
+              <span>Warn when XP stops for (min)</span>
               <input
                 type="number"
                 min={MIN_XP_STAGNATION_THRESHOLD_MINUTES}
@@ -1404,8 +1392,8 @@ export function SettingsTab({
         </CollapsibleSection>
 
       <CollapsibleSection
-        title="Debug Payload Inspector"
-        subtitle="Recent Kick responses, for troubleshooting."
+        title="Debug captures"
+        subtitle="Recent Kick responses, for troubleshooting"
         defaultOpen={false}
         summaryRight={
           <span className="kd-badge kd-mono">
@@ -1413,7 +1401,7 @@ export function SettingsTab({
           </span>
         }
       >
-        <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
+        <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap', gap: '12px' }}>
           <div className="kd-muted" style={{ fontSize: '12px' }}>
             Toggle sanitized API &amp; DOM payload capture:
           </div>
@@ -1423,7 +1411,7 @@ export function SettingsTab({
               checked={state.uiPrefs.debugCaptureEnabled}
               onChange={(e) => void handleDebugCaptureToggle(e.target.checked)}
             />
-            <span>Enable Sanitized Debug Captures</span>
+            <span>Save debug captures</span>
           </label>
         </div>
 
@@ -1433,7 +1421,7 @@ export function SettingsTab({
             inspect payloads.
           </div>
         ) : (
-          <div className="kd-stack" style={{ gap: '10px' }}>
+          <div className="kd-stack" style={{ gap: '12px' }}>
             {debugCapturesNewestFirst.map((capture, idx) => (
               <div
                 key={`${capture.capturedAt}-${capture.endpointOrSelector}-${idx}`}
@@ -1451,11 +1439,11 @@ export function SettingsTab({
                             : 'rgba(59, 130, 246, 0.4)',
                       }}
                     >
-                      {capture.channel.toUpperCase()}
+                      {capture.channel}
                     </span>
                     <strong className="kd-mono">{capture.endpointOrSelector}</strong>
                   </div>
-                  <span className="kd-muted kd-mono" style={{ fontSize: '11px' }}>
+                  <span className="kd-muted kd-mono" style={{ fontSize: '12px' }}>
                     {formatDateTimeCompact(capture.capturedAt)}
                   </span>
                 </div>
@@ -1469,14 +1457,14 @@ export function SettingsTab({
       </CollapsibleSection>
 
       <CollapsibleSection
-        title="About & Keyboard Shortcuts"
-        subtitle="Version, updates and shortcuts."
+        title="About & keyboard shortcuts"
+        subtitle="Version, updates and shortcuts"
         defaultOpen={false}
         summaryRight={<span className="kd-badge kd-mono">v{APP_VERSION}</span>}
       >
         <div className="kd-grid-2">
           <div className="kd-subcard">
-            <div className="kd-muted kd-label">Kicker Desktop</div>
+            <div className="kd-muted kd-label">Kicker desktop</div>
             <div className="kd-mono kd-kpi-sm">v{APP_VERSION}</div>
             <div className="kd-muted" style={{ fontSize: '12px', marginTop: '6px' }}>
               Background watch-time keeper, drop planner and rewards tracker for Kick.
@@ -1485,17 +1473,17 @@ export function SettingsTab({
               <button
                 type="button"
                 className="kd-btn kd-btn-sm"
-                style={{ marginTop: '10px' }}
+                style={{ marginTop: '12px' }}
                 title="Walk through sign-in, channels, drops and Auto-Chat again"
                 onClick={onOpenSetupGuide}
               >
-                Open Setup Guide
+                Open setup guide
               </button>
             )}
           </div>
           <div className="kd-subcard">
             <div className="kd-muted kd-label" style={{ marginBottom: '8px' }}>
-              Keyboard Shortcuts
+              Keyboard shortcuts
             </div>
             <div className="kd-stack" style={{ gap: '6px', fontSize: '12px' }}>
               <div className="kd-row">
@@ -1529,7 +1517,7 @@ export function SettingsTab({
                 disabled={updateBusy !== null}
                 onClick={() => void handleCheckForUpdates()}
               >
-                {updateBusy === 'checking' ? 'Checking…' : 'Check for Updates'}
+                {updateBusy === 'checking' ? 'Checking…' : 'Check for updates'}
               </button>
               <button
                 type="button"
@@ -1537,7 +1525,7 @@ export function SettingsTab({
                 title="Opens the GitHub releases page in your default browser"
                 onClick={() => void handleOpenReleases()}
               >
-                Open Releases ↗
+                Open releases
               </button>
             </div>
           </div>
@@ -1572,10 +1560,10 @@ export function SettingsTab({
                     if (updateResult.downloadUrl) void handleInstallUpdate(updateResult.downloadUrl);
                   }}
                 >
-                  {updateBusy === 'installing' ? 'Downloading…' : 'Download & Install Update'}
+                  {updateBusy === 'installing' ? 'Downloading…' : 'Download & install update'}
                 </button>
               ) : (
-                <span className="kd-muted">Installer not attached — use Open Releases.</span>
+                <span className="kd-muted">Installer not attached — use “Open releases”.</span>
               )}
             </div>
           ) : updateResult?.ok ? (
@@ -1585,7 +1573,7 @@ export function SettingsTab({
           ) : null}
 
           <label className="kd-field">
-            <span>GitHub Token (Private Repo)</span>
+            <span>GitHub token (private repo)</span>
             <div className="kd-row" style={{ gap: '8px', flexWrap: 'nowrap' }}>
               <input
                 type="password"

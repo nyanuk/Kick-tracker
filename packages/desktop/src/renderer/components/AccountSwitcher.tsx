@@ -112,7 +112,7 @@ export function AccountSwitcher({
           onClick={() => onEnable(firstDisabled.id)}
           style={{ cursor: busy ? 'progress' : 'pointer', color: KICK_THEME.mutedText }}
         >
-          + Add account
+          Add account
         </button>
       )}
     </div>

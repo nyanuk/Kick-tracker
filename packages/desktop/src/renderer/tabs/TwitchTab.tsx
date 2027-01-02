@@ -1,3 +1,4 @@
+import { Icon } from '../components/Icon.js';
 import { useMemo, useState } from 'react';
 import {
   createDefaultTwitchState,
@@ -28,7 +29,7 @@ export const TWITCH_SECTIONS: Array<{ id: TwitchSection; label: string }> = [
   { id: 'overview', label: 'Overview' },
   { id: 'drops', label: 'Drops' },
   { id: 'channels', label: 'Channels' },
-  { id: 'settings', label: 'Twitch Settings' },
+  { id: 'settings', label: 'Twitch settings' },
 ];
 
 export interface TwitchTabProps {
@@ -66,10 +67,10 @@ function stepBadgeStyle(active: boolean) {
     justifyContent: 'center',
     minWidth: '26px',
     height: '26px',
-    padding: '0 7px',
+    padding: '0 8px',
     borderRadius: '8px',
     fontSize: '12px',
-    fontWeight: 800,
+    fontWeight: 600,
     flexShrink: 0,
     background: active ? TWITCH_BRAND : KICK_THEME.bg,
     border: `1px solid ${active ? TWITCH_BRAND : KICK_THEME.border}`,
@@ -81,7 +82,7 @@ function slackPillClass(slack: number | null): string {
   if (slack === null) return 'kd-pill-muted';
   if (slack < 0) return 'kd-pill-urgent';
   if (slack <= TIGHT_BUFFER_MINUTES) return 'kd-pill-tight';
-  return 'kd-pill-live';
+  return 'kd-pill-good';
 }
 
 function describeLiveAvailability(entry: DropCampaignScheduleEntry): {
@@ -92,11 +93,11 @@ function describeLiveAvailability(entry: DropCampaignScheduleEntry): {
     const top = entry.recommendedChannelSlug ?? entry.liveEligibleChannels[0]?.slug ?? '?';
     return {
       label: `${entry.liveEligibleChannels.length} live (top: #${top})`,
-      pillClass: 'kd-pill-live',
+      pillClass: 'kd-pill-good',
     };
   }
   if (entry.hasLiveEligibleChannel === false) {
-    return { label: 'No Live Channel', pillClass: 'kd-pill-danger' };
+    return { label: 'No live channel', pillClass: 'kd-pill-danger' };
   }
   return { label: 'Live status unknown', pillClass: 'kd-pill-muted' };
 }
@@ -412,7 +413,7 @@ export function TwitchTab({
             aria-label={inPriority ? 'Move up in priority' : 'Add to priority list'}
             onClick={() => movePriorityUp(id)}
           >
-            ↑
+            <Icon name="up" />
           </button>
           <button
             type="button"
@@ -422,12 +423,12 @@ export function TwitchTab({
             aria-label={isLastPriority ? 'Remove from priority list' : 'Move down in priority'}
             onClick={() => movePriorityDown(id)}
           >
-            ↓
+            <Icon name="down" />
           </button>
         </div>
         <button
           type="button"
-          className={isPinned ? 'kd-btn kd-btn-sm kd-btn-twitch-primary' : 'kd-btn kd-btn-sm'}
+          className={isPinned ? 'kd-btn kd-btn-sm is-on' : 'kd-btn kd-btn-sm'}
           disabled={busy || isExcluded || isGameExcluded || entry.campaign.status === 'upcoming'}
           onClick={() => togglePin(id)}
         >
@@ -448,7 +449,7 @@ export function TwitchTab({
           title={isGameExcluded ? `Include every ${gameLabel} drop again` : `Skip every ${gameLabel} drop`}
           onClick={() => toggleSkipGame(entry)}
         >
-          {isGameExcluded ? 'Include Game' : 'Skip Game'}
+          {isGameExcluded ? 'Include game' : 'Skip game'}
         </button>
       </div>
     );
@@ -463,7 +464,7 @@ export function TwitchTab({
       disabled={busy}
       onClick={() => void run({ type: 'TWITCH_CLAIM_READY_NOW' }, 'Twitch claim attempt finished.')}
     >
-      {readyRewardsCount > 0 ? `Claim Ready Drops (${readyRewardsCount})` : 'Claim Ready Drops'}
+      {readyRewardsCount > 0 ? `Claim ready drops (${readyRewardsCount})` : 'Claim ready drops'}
     </button>
   );
 
@@ -482,8 +483,7 @@ export function TwitchTab({
       {authBlocked && (
         <div className="kd-alert kd-row" role="alert" style={{ flexWrap: 'wrap' }}>
           <span>
-            <strong>Twitch sign-in needed.</strong> The session expired or was signed out, so drops
-            and Channel Points are paused. Sign in again and farming resumes automatically.
+            <strong>Twitch sign-in needed.</strong> The session expired or was signed out, so drops and channel points are paused. Sign in again and farming resumes automatically.
           </span>
           <button
             type="button"
@@ -491,7 +491,7 @@ export function TwitchTab({
             disabled={busy}
             onClick={() => void run({ type: 'TWITCH_OPEN_LOGIN' })}
           >
-            Sign In Again
+            Sign in again
           </button>
         </div>
       )}
@@ -510,14 +510,14 @@ export function TwitchTab({
         >
           <div className="kd-card-head" style={{ marginBottom: 0 }}>
             <div>
-              <h2 className="kd-section-title">Twitch Account &amp; Player</h2>
+              <h2 className="kd-section-title">Twitch account &amp; player</h2>
               <p className="kd-muted kd-subtext">
-                Sign in once, then let the hidden Twitch player farm drops and Channel Points chests.
+                Sign in once, then let the hidden Twitch player farm drops and channel points chests
               </p>
             </div>
             <div className="kd-card-actions">
               <span
-                className={`kd-badge kd-mono ${signedIn ? 'kd-pill-live' : 'kd-pill-muted'}`}
+                className={`kd-badge kd-mono ${signedIn ? 'kd-pill-good' : 'kd-pill-muted'}`}
                 title="Twitch session"
               >
                 {signedIn ? 'Connected' : 'Not signed in'}
@@ -548,7 +548,7 @@ export function TwitchTab({
                 '—'
               )}
             </dd>
-            <dt>Channel Points chests</dt>
+            <dt>Channel points chests</dt>
             <dd className="kd-mono">
               {sessionPoints > 0
                 ? `${chestsClaimed} claimed • +${sessionPoints.toLocaleString()} pts session`
@@ -578,16 +578,16 @@ export function TwitchTab({
                 disabled={busy}
                 onClick={() => void run({ type: 'TWITCH_OPEN_LOGIN' })}
               >
-                Sign In to Twitch
+                Sign in to Twitch
               </button>
             )}
             <button
               type="button"
-              className={config.enabled ? 'kd-btn kd-btn-danger' : 'kd-btn kd-btn-twitch-primary'}
+              className={config.enabled ? 'kd-btn kd-btn-danger' : signedIn ? 'kd-btn kd-btn-twitch-primary' : 'kd-btn'}
               disabled={busy}
               onClick={() => void run({ type: config.enabled ? 'TWITCH_STOP' : 'TWITCH_START' })}
             >
-              {config.enabled ? 'Stop Twitch Player' : 'Start Twitch Player'}
+              {config.enabled ? 'Stop Twitch player' : 'Start Twitch player'}
             </button>
             <button
               type="button"
@@ -595,7 +595,7 @@ export function TwitchTab({
               disabled={busy}
               onClick={() => void run({ type: 'TWITCH_TOGGLE_WINDOW' })}
             >
-              {runtimeStatus?.isWindowVisible ? 'Hide Twitch Window' : 'Preview Twitch Window'}
+              {runtimeStatus?.isWindowVisible ? 'Hide Twitch window' : 'Preview Twitch window'}
             </button>
             <button
               type="button"
@@ -603,7 +603,7 @@ export function TwitchTab({
               disabled={busy}
               onClick={() => void run({ type: 'TWITCH_SCAN_DROPS_NOW' }, 'Twitch drops scan complete.')}
             >
-              Scan Drops Now
+              Scan drops now
             </button>
           </div>
         </section>
@@ -615,20 +615,20 @@ export function TwitchTab({
           <section className="kd-card kd-card-fill" aria-label="Twitch drops ready and claimed">
             <div className="kd-card-head">
               <div>
-                <h2 className="kd-section-title">What Dropped</h2>
-                <p className="kd-muted kd-subtext">Ready to claim and already claimed rewards.</p>
+                <h2 className="kd-section-title">What dropped</h2>
+                <p className="kd-muted kd-subtext">Ready to claim and already claimed rewards</p>
               </div>
-              <span className={`kd-badge kd-mono ${readyRewardsCount > 0 ? 'kd-pill-live' : 'kd-pill-muted'}`}>
+              <span className={`kd-badge kd-mono ${readyRewardsCount > 0 ? 'kd-pill-good' : 'kd-pill-muted'}`}>
                 {`${readyRewardsCount} ready`}
               </span>
             </div>
 
             <div className="kd-drop-block">
               <div className="kd-drop-block-head">
-                <span className="kd-eyebrow">Ready to Claim</span>
+                <span className="kd-eyebrow">Ready to claim</span>
               </div>
               {readyRewards.length === 0 ? (
-                <div className="kd-meta">Nothing waiting — finished drops show up here.</div>
+                <div className="kd-meta">Nothing waiting — finished drops show up here</div>
               ) : (
                 readyRewards.slice(0, 4).map((r) => (
                   <div key={r.id} className="kd-drop-line">
@@ -641,13 +641,13 @@ export function TwitchTab({
 
             <div className="kd-drop-block">
               <div className="kd-drop-block-head">
-                <span className="kd-eyebrow">Recently Dropped</span>
+                <span className="kd-eyebrow">Recently dropped</span>
                 <span className="kd-meta-sm kd-mono">
                   {`${twitch.runtime.dropsClaimedCount ?? claimedRewards.length} total`}
                 </span>
               </div>
               {claimedRewards.length === 0 ? (
-                <div className="kd-meta">No claimed Twitch drops tracked yet.</div>
+                <div className="kd-meta">No claimed Twitch drops tracked yet</div>
               ) : (
                 claimedRewards.slice(0, 4).map((r) => (
                   <div key={r.id} className="kd-drop-line">
@@ -664,15 +664,15 @@ export function TwitchTab({
           <section className="kd-card kd-card-fill" aria-label="Twitch drops dropping now and soon">
             <div className="kd-card-head">
               <div>
-                <h2 className="kd-section-title">Twitch Drops Queue</h2>
-                <p className="kd-muted kd-subtext">Dropping now and dropping soon.</p>
+                <h2 className="kd-section-title">Twitch drops queue</h2>
+                <p className="kd-muted kd-subtext">Dropping now and dropping soon</p>
               </div>
               <span className="kd-badge kd-mono">{`${queueEntries.length} in queue`}</span>
             </div>
 
             <div className="kd-drop-block">
               <div className="kd-drop-block-head">
-                <span className="kd-eyebrow">Dropping Now</span>
+                <span className="kd-eyebrow">Dropping now</span>
                 {droppingNow && (
                   <span className="kd-meta-sm kd-mono">
                     {`${formatWatchMinutes(droppingNow.campaign.progressMinutes)} / ${formatWatchMinutes(droppingNow.campaign.maxRequiredMinutes)}`}
@@ -696,16 +696,16 @@ export function TwitchTab({
                   </div>
                 </>
               ) : (
-                <div className="kd-meta">No Twitch drop is being farmed right now.</div>
+                <div className="kd-meta">No Twitch drop is being farmed right now</div>
               )}
             </div>
 
             <div className="kd-drop-block">
               <div className="kd-drop-block-head">
-                <span className="kd-eyebrow">Dropping Soon</span>
+                <span className="kd-eyebrow">Dropping soon</span>
               </div>
               {upcomingSoon.length === 0 && queuedNext.length === 0 ? (
-                <div className="kd-meta">No upcoming Twitch campaigns announced.</div>
+                <div className="kd-meta">No upcoming Twitch campaigns announced</div>
               ) : (
                 <>
                   {upcomingSoon.map((e) => (
@@ -735,7 +735,7 @@ export function TwitchTab({
             {onNavigateSection && (
               <div className="kd-card-foot">
                 <button type="button" className="kd-btn kd-btn-twitch" onClick={() => goTo('drops')}>
-                  Open Full Queue →
+                  Open full queue
                 </button>
               </div>
             )}
@@ -748,13 +748,13 @@ export function TwitchTab({
         <section className="kd-card" aria-label="Twitch sign-in">
           <div className="kd-card-head">
             <div>
-              <h2 className="kd-section-title">Twitch Sign-In</h2>
+              <h2 className="kd-section-title">Twitch sign-in</h2>
               <p className="kd-muted kd-subtext">
-                Your Twitch session is saved on this PC and restored automatically.
+                Your Twitch session is saved on this PC and restored automatically
               </p>
             </div>
             <span
-              className={`kd-badge kd-mono ${signedIn ? 'kd-pill-live' : 'kd-pill-muted'}`}
+              className={`kd-badge kd-mono ${signedIn ? 'kd-pill-good' : 'kd-pill-muted'}`}
               title="Twitch session"
             >
               {signedIn ? (username ? `@${username}` : 'Connected') : 'Not signed in'}
@@ -767,23 +767,23 @@ export function TwitchTab({
             signedIn={signedIn}
             onDispatch={onDispatch}
           />
-          <div className="kd-row" style={{ flexWrap: 'wrap', justifyContent: 'flex-start', marginTop: '10px' }}>
+          <div className="kd-row" style={{ flexWrap: 'wrap', justifyContent: 'flex-start', marginTop: '12px' }}>
             <button
               type="button"
               className="kd-btn kd-btn-danger"
               disabled={busy || !signedIn}
               onClick={() => void run({ type: 'TWITCH_CLEAR_SESSION' }, 'Twitch session cleared.')}
             >
-              Log Out (Clear Session)
+              Log out (clear session)
             </button>
           </div>
 
-          <details className="kd-disclosure" style={{ marginTop: '14px' }}>
+          <details className="kd-disclosure" style={{ marginTop: '16px' }}>
             <summary className="kd-meta" style={{ cursor: 'pointer', fontWeight: 600 }}>
               Paste <code>auth-token</code> cookie
             </summary>
-            <div style={{ marginTop: '10px' }}>
-              <p className="kd-muted kd-subtext" style={{ marginBottom: '10px' }}>
+            <div style={{ marginTop: '12px' }}>
+              <p className="kd-muted kd-subtext" style={{ marginBottom: '12px' }}>
                 Open twitch.tv in your browser while signed in → <code>F12</code> →{' '}
                 <strong>Application</strong> → <strong>Cookies</strong> → <code>https://www.twitch.tv</code>{' '}
                 → copy the <code>auth-token</code> value.
@@ -808,7 +808,7 @@ export function TwitchTab({
                   disabled={busy || !cookieDraft.trim()}
                   onClick={() => void handleImportCookie()}
                 >
-                  Import Cookie
+                  Import cookie
                 </button>
               </div>
             </div>
@@ -820,48 +820,48 @@ export function TwitchTab({
         <section className="kd-card" aria-label="Twitch automation">
           <div className="kd-card-head">
             <div>
-              <h2 className="kd-section-title">Twitch Automation</h2>
-              <p className="kd-muted kd-subtext">Drops farming, auto-claim, and player quality.</p>
+              <h2 className="kd-section-title">Twitch automation</h2>
+              <p className="kd-muted kd-subtext">Drops farming, auto-claim, and player quality</p>
             </div>
           </div>
-          <div className="kd-grid-2" style={{ gap: '10px' }}>
+          <div className="kd-grid-2" style={{ gap: '12px' }}>
             <ToggleRow
-              title="Auto-Farm Twitch Drops"
+              title="Auto-farm Twitch drops"
               description="Follow the drops queue and switch channels automatically"
               checked={config.autoDropsEnabled}
               disabled={busy}
               onChange={(v) => persist({ autoDropsEnabled: v })}
             />
             <ToggleRow
-              title="Auto-Claim Completed Drops"
+              title="Auto-claim completed drops"
               description="Claim Twitch drop rewards once their watch time is reached"
               checked={config.autoClaimDropsEnabled}
               disabled={busy}
               onChange={(v) => persist({ autoClaimDropsEnabled: v })}
             />
             <ToggleRow
-              title="Auto-Claim Channel Points Chests"
+              title="Auto-claim channel points chests"
               description="Click the bonus chest as soon as it appears"
               checked={config.autoClaimChannelPointsEnabled}
               disabled={busy}
               onChange={(v) => persist({ autoClaimChannelPointsEnabled: v })}
             />
             <ToggleRow
-              title="Daily Badge Watch"
+              title="Daily badge watch"
               description="Watch 30 min a day in Just Chatting or a Pokémon category, for the free Pokémon badges and their evolutions. Never buys anything."
               checked={config.badgeWatchEnabled}
               disabled={busy}
               onChange={(v) => persist({ badgeWatchEnabled: v })}
             />
             <ToggleRow
-              title="Eco Mode (160p)"
+              title="Eco mode (160p)"
               description="Lowest stream quality to save CPU and bandwidth"
               checked={config.ecoMode160p}
               disabled={busy}
               onChange={(v) => persist({ ecoMode160p: v })}
             />
             <ToggleRow
-              title="Mute Audio"
+              title="Mute audio"
               description="Keep the Twitch player silent"
               checked={config.tabMute}
               disabled={busy}
@@ -876,9 +876,9 @@ export function TwitchTab({
         <section className="kd-card" aria-label="Twitch priority channels">
           <div className="kd-card-head">
             <div>
-              <h2 className="kd-section-title">Priority Channels</h2>
+              <h2 className="kd-section-title">Priority channels</h2>
               <p className="kd-muted kd-subtext">
-                Watched first (in this order) whenever they are live and no drop needs another channel.
+                Watched first (in this order) whenever they are live and no drop needs another channel
               </p>
             </div>
             <span className="kd-badge kd-mono">{`${priorityChannels.length} channels`}</span>
@@ -903,12 +903,12 @@ export function TwitchTab({
               disabled={busy || !channelDraft.trim()}
               onClick={addChannel}
             >
-              Add Channel
+              Add channel
             </button>
           </div>
 
           {priorityChannels.length === 0 ? (
-            <div className="kd-empty">No Twitch priority channels yet.</div>
+            <div className="kd-empty">No Twitch priority channels yet</div>
           ) : (
             <div className="kd-stack" style={{ gap: '8px' }}>
               {priorityChannels.map((slug, idx) => {
@@ -963,9 +963,9 @@ export function TwitchTab({
         <section className="kd-card" aria-label="Twitch drops queue">
           <div className="kd-card-head">
             <div>
-              <h2 className="kd-section-title">Twitch Drops Queue</h2>
+              <h2 className="kd-section-title">Twitch drops queue</h2>
               <p className="kd-muted kd-subtext">
-                Earliest-deadline-first order across active &amp; upcoming Twitch drop campaigns.
+                Ending soonest first
               </p>
             </div>
             <div className="kd-card-actions">
@@ -980,26 +980,26 @@ export function TwitchTab({
 
           <div className="kd-summary-strip" role="group" aria-label="Twitch drops summary">
             <SummaryTile
-              label="Active Campaigns"
+              label="Active campaigns"
               value={String(plan.totals.activeCount)}
               sub={`${plan.totals.upcomingCount} upcoming`}
             />
             <SummaryTile
-              label="Watch Time Needed"
+              label="Watch time needed"
               value={formatWatchMinutes(plan.totals.totalWatchMinutesNeeded)}
               sub={
                 readyRewardsCount > 0 ? `${readyRewardsCount} ready to claim` : 'across active campaigns'
               }
             />
             <SummaryTile
-              label="Live Channels Found"
+              label="Live channels found"
               value={String(liveChannelCount)}
               sub={knownChannelCount > 0 ? `of ${knownChannelCount} checked` : 'none checked yet'}
             />
             <SummaryTile
-              label="Chests Claimed"
+              label="Chests claimed"
               value={String(chestsClaimed)}
-              sub={sessionPoints > 0 ? `+${sessionPoints.toLocaleString()} pts this session` : 'Channel Points bonus'}
+              sub={sessionPoints > 0 ? `+${sessionPoints.toLocaleString()} pts this session` : 'Channel points bonus'}
             />
           </div>
 
@@ -1011,7 +1011,7 @@ export function TwitchTab({
                 disabled={busy}
                 onClick={() => void run({ type: 'TWITCH_SCAN_DROPS_NOW' }, 'Twitch drops scan complete.')}
               >
-                Scan Drops Now
+                Scan drops now
               </button>
               {claimReadyButton}
             </div>
@@ -1047,7 +1047,7 @@ export function TwitchTab({
 
           {excludedCategories.length > 0 && (
             <div className="kd-excluded-games">
-              <span className="kd-muted kd-label">Excluded Games</span>
+              <span className="kd-muted kd-label">Excluded games</span>
               {excludedCategories.map((category) => {
                 const label = describeExcludedCategory(category);
                 return (
@@ -1074,13 +1074,13 @@ export function TwitchTab({
             <div className="kd-empty">
               {signedIn && !authBlocked ? (
                 <>
-                  No active Twitch drop campaigns right now. Click <strong>Scan Drops Now</strong> to
+                  No active Twitch drop campaigns right now. Click <strong>Scan drops now</strong> to
                   check your inventory and the campaigns directory.
                 </>
               ) : (
                 <>
                   No Twitch drop campaigns yet. <strong>Sign in to Twitch</strong>, then click{' '}
-                  <strong>Scan Drops Now</strong>.
+                  <strong>Scan drops now</strong>.
                 </>
               )}
             </div>
@@ -1124,14 +1124,14 @@ export function TwitchTab({
                           {renderActions(entry)}
                         </div>
                         <span className="kd-disclosure-chevron" aria-hidden="true">
-                          ▾
+                          <Icon name="down" />
                         </span>
                       </div>
 
                       <div className="kd-queue-meta">
                         <span className="kd-badge">{camp.categoryName}</span>
                         {entry.isShortWindow && (
-                          <span className="kd-badge kd-mono kd-pill-urgent">Flash Window</span>
+                          <span className="kd-badge kd-mono kd-pill-urgent">Flash window</span>
                         )}
                         {entry.state === 'upcoming' && entry.startsInMinutes !== null && (
                           <span className="kd-badge kd-mono kd-pill-upcoming">
@@ -1167,15 +1167,15 @@ export function TwitchTab({
                         {entry.rewardCalculations.map((calc) => {
                           const { reward } = calc;
                           const detail = reward.claimed
-                            ? 'Claimed ✓'
+                            ? 'Claimed'
                             : calc.remainingMinutes === 0 || reward.readyToClaim
-                              ? 'Ready to Claim'
+                              ? 'Ready to claim'
                               : !calc.achievableBeforeEnd
                                 ? `${formatMinutesCompact(calc.remainingMinutes)} left • Won't make it`
                                 : `${formatMinutesCompact(calc.remainingMinutes)} left • ETA ${formatDateTimeCompact(calc.etaFinishIso)}`;
                           const pillClass =
                             reward.claimed || calc.remainingMinutes === 0 || reward.readyToClaim
-                              ? 'kd-pill-live'
+                              ? 'kd-pill-good'
                               : !calc.achievableBeforeEnd
                                 ? 'kd-pill-danger'
                                 : 'kd-pill-muted';

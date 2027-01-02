@@ -1,3 +1,4 @@
+import { Icon } from './Icon.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type ToastTone = 'success' | 'error' | 'info';
@@ -76,7 +77,7 @@ export function ToastStack({
           className={`kd-toast kd-toast-${toast.tone}${toast.leaving ? ' kd-toast-leaving' : ''}`}
         >
           <span className="kd-toast-icon" aria-hidden="true">
-            {toast.tone === 'success' ? '✓' : toast.tone === 'error' ? '!' : 'i'}
+            <Icon name={toast.tone === 'success' ? 'check' : 'alert'} />
           </span>
           <span className="kd-toast-message">{toast.message}</span>
           <button
@@ -85,7 +86,7 @@ export function ToastStack({
             aria-label="Dismiss notification"
             onClick={() => onDismiss(toast.id)}
           >
-            ×
+            <Icon name="close" />
           </button>
         </div>
       ))}

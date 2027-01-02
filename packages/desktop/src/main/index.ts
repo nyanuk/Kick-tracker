@@ -581,7 +581,7 @@ if (!gotSingleInstanceLock) {
         minWidth: 900,
         minHeight: 620,
         title: 'Kicker',
-        backgroundColor: '#0B0E0F',
+        backgroundColor: '#101112',
         icon: appIconPath,
         autoHideMenuBar: true,
         // Paint off-screen first, then reveal once React's first frame is ready:

@@ -137,7 +137,7 @@ export function deriveSetupSteps(snapshot: DesktopStateSnapshot): SetupStep[] {
         desktopConfig.roles.length > 0
           ? desktopConfig.roles.map((role) => role[0].toUpperCase() + role.slice(1)).join(', ')
           : 'Not picked yet',
-      detail: 'You can change this later in Settings, under Watch, Mod & Stream.',
+      detail: 'You can change this later in Settings, under Watch, mod & stream.',
     },
     {
       id: 'account',
@@ -176,8 +176,7 @@ export function deriveSetupSteps(snapshot: DesktopStateSnapshot): SetupStep[] {
         : 'No channels yet',
       detail: hasWatchTarget
         ? [
-            priorityCount > 0
-              ? `Priority: ${keeper.priorityChannels.map((slug) => `#${slug}`).join(', ')}.`
+            priorityCount > 0 ? `Priority: ${keeper.priorityChannels.map((slug) => `#${slug}`).join(', ')}.`
               : null,
             hasFallbackCategory ? `Fallback category: ${keeper.fallbackCategory}.` : null,
             fallbackCount > 0
@@ -190,14 +189,14 @@ export function deriveSetupSteps(snapshot: DesktopStateSnapshot): SetupStep[] {
     },
     {
       id: 'drops',
-      title: 'Auto-Drops',
+      title: 'Auto-drops',
       blurb: 'Let the app chase drop campaigns on its own.',
       requirement: 'recommended',
       done: keeper.autoDropsEnabled,
       statusLabel: keeper.autoDropsEnabled ? 'On' : 'Off',
       detail: keeper.autoDropsEnabled
         ? 'The planner picks the campaign that is closest to finishing and parks the background player on an eligible channel.'
-        : 'With Auto-Drops on, the app scans Kick drop campaigns, orders them by deadline, and moves the background player to an eligible channel by itself.',
+        : 'With Auto-drops on, the app scans Kick drop campaigns, orders them by deadline, and moves the background player to an eligible channel by itself.',
     },
     {
       id: 'rewards',
@@ -220,11 +219,7 @@ export function deriveSetupSteps(snapshot: DesktopStateSnapshot): SetupStep[] {
       done: autoChatReady,
       statusLabel: autoChatReady
         ? plural(autoChatMessages, 'message', 'messages')
-        : autoChatMessages > 0
-          ? 'Messages saved, off'
-          : 'Not set up',
-      detail: autoChatReady
-        ? `Auto-Chat is on with ${plural(autoChatMessages, 'message', 'messages')} in rotation.`
+        : autoChatMessages > 0 ? 'Messages saved, off' : 'Not set up', detail: autoChatReady ? `Auto-Chat is on with ${plural(autoChatMessages, 'message', 'messages')} in rotation.`
         : 'Optional. Auto-Chat posts your own lines at a spread-out interval, optionally only while a stream is live. Leave it off if you would rather chat yourself.',
     },
     {

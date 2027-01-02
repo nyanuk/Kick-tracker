@@ -86,7 +86,7 @@ export function TwitchBrowserSignIn({ auth, busy, signedIn, onDispatch }: Twitch
           </button>
         )}
         <button type="button" className="kd-link-btn" onClick={() => setShowGuide((v) => !v)}>
-          {showGuide ? 'Hide Extension Setup Guide' : 'First time? Extension Setup Guide'}
+          {showGuide ? 'Hide extension setup guide' : 'First time? Extension setup guide'}
         </button>
       </div>
       {active && (

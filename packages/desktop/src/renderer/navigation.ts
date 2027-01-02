@@ -38,9 +38,9 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     label: 'Drops',
     shortcut: 'Alt+3',
     pages: [
-      { tab: 'drops', label: 'Kick Drops' },
-      { tab: 'twitch', twitchSection: 'drops', label: 'Twitch Drops' },
-      { tab: 'badges', label: 'Badge Radar' },
+      { tab: 'drops', label: 'Kick drops' },
+      { tab: 'twitch', twitchSection: 'drops', label: 'Twitch drops' },
+      { tab: 'badges', label: 'Badge radar' },
     ],
   },
   {
@@ -59,7 +59,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     shortcut: 'Alt+7',
     pages: [
       { tab: 'channels', label: 'Channels' },
-      { tab: 'twitch', twitchSection: 'channels', label: 'Twitch Channels' },
+      { tab: 'twitch', twitchSection: 'channels', label: 'Twitch channels' },
       { tab: 'auto-chat', label: 'Auto-Chat' },
     ],
   },

@@ -1,3 +1,4 @@
+import { Icon } from '../components/Icon.js';
 import { useEffect, useState } from 'react';
 import {
   AUTO_CHAT_DAY_NAMES,
@@ -135,7 +136,7 @@ function WindowList({ title, hint, emptyText, windows, presets, onChange }: Wind
     onChange(windows.map((w, i) => (i === index ? { ...w, ...patch } : w)));
 
   return (
-    <div className="kd-subcard kd-stack" style={{ gap: '10px' }}>
+    <div className="kd-subcard kd-stack" style={{ gap: '12px' }}>
       <div>
         <strong style={{ fontSize: '13px' }}>{title}</strong>
         <div className="kd-meta-sm">{hint}</div>
@@ -156,7 +157,7 @@ function WindowList({ title, hint, emptyText, windows, presets, onChange }: Wind
                   type="button"
                   aria-pressed={on}
                   className={on ? 'kd-seg kd-seg-active' : 'kd-seg'}
-                  style={{ padding: '5px 8px' }}
+                  style={{ padding: '4px 8px' }}
                   onClick={() =>
                     replace(index, { days: on ? w.days.filter((d) => d !== day) : [...w.days, day] })
                   }
@@ -213,7 +214,7 @@ function RecentMessages({
   const drill = useDrillIn();
   const recent = [...log].reverse().slice(0, RECENT_COUNT);
   return (
-    <section className="kd-card kd-stack" style={{ gap: '10px' }} aria-label="Recent messages">
+    <section className="kd-card kd-stack" style={{ gap: '12px' }} aria-label="Recent messages">
       <div className="kd-row">
         <h3 className="kd-section-title" style={{ margin: 0, fontSize: '14px' }}>
           Recent messages
@@ -234,7 +235,7 @@ function RecentMessages({
             <li
               key={`${entry.at}-${entry.text}`}
               className="kd-subcard"
-              style={{ display: 'flex', gap: '10px', alignItems: 'baseline', padding: '8px 10px' }}
+              style={{ display: 'flex', gap: '12px', alignItems: 'baseline', padding: '8px 12px' }}
             >
               <span
                 className="kd-meta-sm kd-mono"
@@ -303,12 +304,12 @@ function MessageRow({
           if (e.key === 'Enter') e.currentTarget.blur();
         }}
       />
-      {isNext && <span className="kd-badge kd-pill-live">next</span>}
+      {isNext && <span className="kd-badge kd-pill-good">next</span>}
       <button type="button" className="kd-btn kd-btn-sm" aria-label="Move up" disabled={index === 0} onClick={() => onMove(-1)}>
-        ↑
+        <Icon name="up" />
       </button>
       <button type="button" className="kd-btn kd-btn-sm" aria-label="Move down" disabled={index === total - 1} onClick={() => onMove(1)}>
-        ↓
+        <Icon name="down" />
       </button>
       <button type="button" className="kd-btn kd-btn-sm" aria-label="Remove message" onClick={onRemove}>
         ✕
@@ -412,7 +413,7 @@ function WeekPreview({ schedule, nowMs }: { schedule: AutoChatSchedule; nowMs: n
           </div>
         </div>
       ))}
-      <div className="kd-meta-sm" style={{ display: 'flex', gap: '14px', flexWrap: 'wrap' }}>
+      <div className="kd-meta-sm" style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
         <span><span className="kd-week-cell is-on kd-week-key" /> sends</span>
         <span><span className="kd-week-cell is-blocked kd-week-key" /> never</span>
         <span><span className="kd-week-cell kd-week-key" /> off</span>
@@ -482,18 +483,18 @@ export function AutoChatTab({
   const unanswered = runtime.mentions.filter((m) => !m.answeredAt).length;
 
   const stateLabel = !config.enabled
-    ? 'OFF'
+    ? 'Off'
     : paused
-      ? `PAUSED until ${formatAutoChatMoment(pausedUntilMs, nowMs)}`
-      : 'ON';
+      ? `Paused until ${formatAutoChatMoment(pausedUntilMs, nowMs)}`
+      : 'On';
 
   return (
     <DrillInGroup>
     <div className="kd-stack">
-      <section className="kd-card kd-stack" style={{ gap: '14px' }}>
+      <section className="kd-card kd-stack" style={{ gap: '16px' }}>
         <div className="kd-row" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
           <div style={{ minWidth: 0, flex: '1 1 320px' }}>
-            <div className="kd-row" style={{ justifyContent: 'flex-start', gap: '10px' }}>
+            <div className="kd-row" style={{ justifyContent: 'flex-start', gap: '12px' }}>
               <h2 className="kd-section-title" style={{ margin: 0 }}>Auto-Chat</h2>
               <span
                 className={
@@ -575,10 +576,10 @@ export function AutoChatTab({
 
       <DrillSection
         title="Pings"
-        subtitle="Who mentioned you or replied to you, and answer them."
+        subtitle="Who mentioned you or replied to you, and answer them"
         summaryRight={
           unanswered > 0 ? (
-            <span className="kd-badge kd-pill-live">{unanswered} new</span>
+            <span className="kd-badge kd-pill-good">{unanswered} new</span>
           ) : runtime.mentions.length > 0 ? (
             `${runtime.mentions.length} answered`
           ) : (
@@ -591,7 +592,7 @@ export function AutoChatTab({
 
       <DrillSection
         title="Messages"
-        subtitle="What to post, and in which order."
+        subtitle="What to post, and in which order"
         summaryRight={`${config.messages.length} message${config.messages.length === 1 ? '' : 's'} · ${config.order === 'shuffle' ? 'random' : 'top to bottom'}`}
       >
           <MessageList
@@ -626,7 +627,7 @@ export function AutoChatTab({
 
       <DrillSection
         title="Where and how often"
-        subtitle="Channels, time between messages, daily limit."
+        subtitle="Channels, time between messages, daily limit"
         summaryRight={`every ${config.intervalMinutes} min · max ${config.maxPerSession}/day`}
       >
           <label className="kd-field">
@@ -694,7 +695,7 @@ export function AutoChatTab({
 
       <DrillSection
         title="Send times"
-        subtitle="When it may post, and when never."
+        subtitle="When it may post, and when never"
         summaryRight={timesSummary}
       >
         <p className="kd-muted kd-subtext" style={{ margin: 0 }}>
@@ -723,7 +724,7 @@ export function AutoChatTab({
             onChange={(blackouts) => updateSchedule({ blackouts })}
           />
         </div>
-        <div className="kd-subcard kd-row" style={{ justifyContent: 'flex-start', flexWrap: 'wrap', gap: '10px' }}>
+        <div className="kd-subcard kd-row" style={{ justifyContent: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
           <strong style={{ fontSize: '13px' }}>Event dates</strong>
           <label className="kd-row" style={{ gap: '6px' }}>
             <span className="kd-meta-sm">From</span>
@@ -764,12 +765,12 @@ export function AutoChatTab({
 
       <DrillSection
         title="Copy chat"
-        subtitle="Post what many people in chat are repeating."
+        subtitle="Post what many people in chat are repeating"
         summaryRight={config.copycat.enabled ? 'On' : 'Off'}
       >
           <label className="kd-toggle-row">
             <div>
-              <div style={{ fontWeight: 700 }}>Copy what chat is repeating</div>
+              <div style={{ fontWeight: 600 }}>Copy what chat is repeating</div>
               <div className="kd-meta-sm">
                 When several people post the same short message or emote, post it too. Links,
                 mentions and commands are never copied.
@@ -840,7 +841,7 @@ export function AutoChatTab({
 
       <DrillSection
         title="Sent messages"
-        subtitle="Everything it has posted."
+        subtitle="Everything it has posted"
         summaryRight={`${todaySent} today`}
       >
           <div className="kd-row" style={{ justifyContent: 'flex-end' }}>
@@ -859,7 +860,7 @@ export function AutoChatTab({
           ) : (
             <div style={{ maxHeight: '320px', overflowY: 'auto' }}>
               {[...runtime.log].reverse().map((entry) => (
-                <div key={`${entry.at}-${entry.text}`} style={{ fontSize: '12px', padding: '3px 0' }}>
+                <div key={`${entry.at}-${entry.text}`} style={{ fontSize: '12px', padding: '4px 0' }}>
                   <span className="kd-muted kd-mono">{formatDateTimeCompact(entry.at)}</span>{' '}
                   {entry.channelSlug}: {entry.text}
                   {entry.source === 'copycat' && <span className="kd-muted"> (copied)</span>}
@@ -872,7 +873,7 @@ export function AutoChatTab({
 
       <DrillSection
         title="Phone"
-        subtitle="Get pings on your phone and reply from there."
+        subtitle="Get pings on your phone and reply from there"
         summaryRight={phoneSummary(phoneLink, phoneStatus)}
       >
         <PhonePanel config={phoneLink} status={phoneStatus} onDispatch={onDispatch} />

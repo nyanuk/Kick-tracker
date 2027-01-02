@@ -1,3 +1,4 @@
+import { Icon } from '../components/Icon.js';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   DEFAULT_CATEGORY_247_KEYWORDS,
@@ -66,23 +67,23 @@ const CATEGORY_PRESETS: readonly string[] = [
 const FALLBACK_MODE_OPTIONS: Array<{ value: FallbackMode; label: string; description: string }> = [
   {
     value: 'followed',
-    label: 'Followed Live Channels',
+    label: 'Followed live channels',
     description: 'Watch highest-viewer followed Kick channel when priorities are offline.',
   },
   {
     value: 'category',
-    label: 'Category Fallback',
+    label: 'Category fallback',
     description: 'Switch to top live channel in your chosen Kick category.',
   },
   {
     value: 'backup_list',
-    label: 'Backup Channel List',
+    label: 'Backup channels',
     description: 'Use an ordered backup list of channel slugs.',
   },
   {
     value: 'none',
-    label: 'None (Pause)',
-    description: 'Stay idle until a Priority channel goes live.',
+    label: 'None (pause)',
+    description: 'Stay idle until a priority channel goes live.',
   },
 ];
 
@@ -117,16 +118,12 @@ export function moveChannelInList(
 
 function getHealthEventBadgeStyle(event: HealthLogEntry['event']): {
   color: string;
-  borderColor: string;
-  background: string;
 } {
   switch (event) {
     case 'auth_blocked':
     case 'auto_claim_aborted':
       return {
         color: KICK_THEME.colors.danger,
-        borderColor: 'rgba(239, 68, 68, 0.4)',
-        background: 'rgba(239, 68, 68, 0.14)',
       };
     case 'soft_play_recovery':
     case 'tab_reload_recovery':
@@ -134,8 +131,6 @@ function getHealthEventBadgeStyle(event: HealthLogEntry['event']): {
     case 'stream_refreshed':
       return {
         color: KICK_THEME.colors.warning,
-        borderColor: 'rgba(245, 158, 11, 0.4)',
-        background: 'rgba(245, 158, 11, 0.14)',
       };
     case 'switched_priority':
     case 'switched_drop_campaign':
@@ -143,22 +138,16 @@ function getHealthEventBadgeStyle(event: HealthLogEntry['event']): {
     case 'auto_claim_attempted':
       return {
         color: KICK_THEME.accent,
-        borderColor: 'rgba(83, 252, 24, 0.35)',
-        background: 'rgba(83, 252, 24, 0.12)',
       };
     case 'switched_fallback':
     case 'category_mismatch_hop':
       return {
         color: '#60A5FA',
-        borderColor: 'rgba(59, 130, 246, 0.4)',
-        background: 'rgba(59, 130, 246, 0.14)',
       };
     case 'stopped':
     default:
       return {
         color: KICK_THEME.mutedText,
-        borderColor: KICK_THEME.border,
-        background: KICK_THEME.bg,
       };
   }
 }
@@ -457,17 +446,17 @@ export function ChannelsTab({
       {channelError && <div className="kd-alert">{channelError}</div>}
 
       <section className="kd-card" style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}>
-        <div className="kd-row" style={{ flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+        <div className="kd-row" style={{ flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
           <div>
-            <h2 className="kd-section-title">Unified Profile &amp; Channel Search</h2>
+            <h2 className="kd-section-title">Find a channel</h2>
             <p className="kd-muted kd-subtext">
-              Search, inspect live status, or add channels to Priority for either Kick or Twitch in one place.
+              See if a Kick or Twitch channel is live, and add it to your priority list
             </p>
           </div>
           <div className="kd-row" style={{ gap: '6px' }} role="group" aria-label="Search platform">
             <button
               type="button"
-              className={unifiedPlatform === 'kick' ? 'kd-btn kd-btn-primary' : 'kd-btn'}
+              className={unifiedPlatform === 'kick' ? 'kd-seg kd-seg-active' : 'kd-seg'}
               aria-pressed={unifiedPlatform === 'kick'}
               onClick={() => setUnifiedPlatform('kick')}
             >
@@ -475,7 +464,7 @@ export function ChannelsTab({
             </button>
             <button
               type="button"
-              className={unifiedPlatform === 'twitch' ? 'kd-btn kd-btn-twitch-primary' : 'kd-btn kd-btn-twitch'}
+              className={unifiedPlatform === 'twitch' ? 'kd-seg kd-seg-active' : 'kd-seg'}
               aria-pressed={unifiedPlatform === 'twitch'}
               onClick={() => setUnifiedPlatform('twitch')}
             >
@@ -525,7 +514,7 @@ export function ChannelsTab({
                   });
                 }}
               >
-                + Kick Priority
+                Add to Kick priority
               </button>
             </>
           ) : (
@@ -543,14 +532,14 @@ export function ChannelsTab({
                   }).finally(() => setBusy(false));
                 }}
               >
-                + Twitch Priority
+                Add to Twitch priority
               </button>
             )
           )}
         </div>
 
         {cleanUnified && (
-          <div className="kd-subcard" style={{ marginTop: '10px' }}>
+          <div className="kd-subcard" style={{ marginTop: '12px' }}>
             {unifiedPlatform === 'kick' ? (
               <div className="kd-row" style={{ flexWrap: 'wrap', gap: '8px' }}>
                 <span className="kd-mono">
@@ -559,7 +548,7 @@ export function ChannelsTab({
                     ? unifiedKickInfo.isLive
                       ? `LIVE (${unifiedKickInfo.category || 'Live'})`
                       : 'Offline'
-                    : 'Click Search Kick to fetch live info'}
+                    : 'Search to see live info'}
                 </span>
                 <a
                   href={kickChannelUrl(cleanUnified)}
@@ -568,7 +557,7 @@ export function ChannelsTab({
                   className="kd-btn kd-btn-sm"
                   title={`Open ${cleanUnified} on Kick`}
                 >
-                  Open Profile ↗
+                  Open profile
                 </a>
               </div>
             ) : (
@@ -580,8 +569,8 @@ export function ChannelsTab({
                       ? `LIVE (${unifiedTwitchInfo.category || 'Live'})`
                       : 'Offline'
                     : twitchPriority.includes(cleanUnified)
-                      ? 'In Twitch Priority list'
-                      : 'Ready to add to Twitch Priority'}
+                      ? 'In Twitch priority list'
+                      : 'Ready to add to Twitch priority'}
                 </span>
                 <a
                   href={twitchChannelUrl(cleanUnified)}
@@ -590,7 +579,7 @@ export function ChannelsTab({
                   className="kd-btn kd-btn-sm kd-btn-twitch"
                   title={`Open ${cleanUnified} on Twitch`}
                 >
-                  Open Profile ↗
+                  Open profile
                 </a>
               </div>
             )}
@@ -599,8 +588,8 @@ export function ChannelsTab({
       </section>
 
       <CollapsibleSection
-        title="Quick Kick Channel Lookup"
-        subtitle="Look up any Kick streamer live inside the app to check online status, category, viewers, and add them directly to Priority."
+        title="Look up a Kick channel"
+        subtitle="Check status, category and viewers, then add the channel to your priority list"
         defaultOpen={Boolean(lastChannelLookup)}
         summaryRight={
           lastChannelLookup ? (
@@ -628,7 +617,7 @@ export function ChannelsTab({
             className="kd-btn kd-btn-primary"
             disabled={busy || !onLookupChannel}
           >
-            Lookup Channel
+            Look up
           </button>
         </form>
 
@@ -658,19 +647,17 @@ export function ChannelsTab({
                         lastChannelLookup.isLive
                           ? {
                               color: KICK_THEME.accent,
-                              borderColor: 'rgba(83, 252, 24, 0.35)',
-                              background: 'rgba(83, 252, 24, 0.12)',
                             }
                           : undefined
                       }
                     >
-                      {lastChannelLookup.isLive ? 'LIVE' : 'Offline'}
+                      {lastChannelLookup.isLive ? 'Live' : 'Offline'}
                     </span>
                     {lastChannelLookup.category && (
                       <span className="kd-badge kd-mono">{lastChannelLookup.category}</span>
                     )}
                     {typeof lastChannelLookup.viewerCount === 'number' && (
-                      <span className="kd-muted kd-mono" style={{ fontSize: '11px' }}>
+                      <span className="kd-muted kd-mono" style={{ fontSize: '12px' }}>
                         {lastChannelLookup.viewerCount.toLocaleString()} viewers
                       </span>
                     )}
@@ -694,7 +681,7 @@ export function ChannelsTab({
                     })
                   }
                 >
-                  {alreadyPriority ? 'In Priority' : '+ Add to Priority'}
+                  {alreadyPriority ? 'In priority' : 'Add to priority'}
                 </button>
               </div>
             </div>
@@ -703,19 +690,19 @@ export function ChannelsTab({
       </CollapsibleSection>
 
       <CollapsibleSection
-        title="Autonomous Drop Farming & Stream Hopping"
-        subtitle="Automatically scans active Kick Drops & your progress, targets the best category (and 24/7 streams), and hops channels if a streamer changes category or stalls."
+        title="Automatic drop farming"
+        subtitle="Automatically scans active Kick drops & your progress, targets the best category (and 24/7 streams), and hops channels if a streamer changes category or stalls"
         defaultOpen={false}
         summaryRight={
           <>
             <span
               className={
                 state.keeperConfig.autoDropsEnabled
-                  ? 'kd-badge kd-pill-live kd-mono'
+                  ? 'kd-badge kd-pill-good kd-mono'
                   : 'kd-badge kd-pill-muted kd-mono'
               }
             >
-              Auto Drops: {state.keeperConfig.autoDropsEnabled ? 'ON' : 'OFF'}
+              Auto drops: {state.keeperConfig.autoDropsEnabled ? 'On' : 'Off'}
             </span>
             {activeDropCampaignId && (
               <span className="kd-badge kd-mono">
@@ -732,19 +719,19 @@ export function ChannelsTab({
                   onNavigateTab('drops');
                 }}
               >
-                Open Drops Tab &rarr;
+                Open drops
               </button>
             )}
           </>
         }
       >
-        <div className="kd-row" style={{ flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+        <div className="kd-row" style={{ flexWrap: 'wrap', gap: '12px', marginBottom: '12px' }}>
           <div className="kd-muted" style={{ fontSize: '12px' }}>
             Scan &amp; configure drop targeting:
           </div>
           <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
             {dropsLastScannedAt && (
-              <span className="kd-muted kd-mono" style={{ fontSize: '11px' }}>
+              <span className="kd-muted kd-mono" style={{ fontSize: '12px' }}>
                 Scanned {formatDateTimeCompact(dropsLastScannedAt)}
               </span>
             )}
@@ -754,7 +741,7 @@ export function ChannelsTab({
               disabled={busy || !onScanDrops}
               onClick={() => void handleScanDrops()}
             >
-              Scan Drops Now
+              Scan drops now
             </button>
           </div>
         </div>
@@ -762,8 +749,8 @@ export function ChannelsTab({
         <div className="kd-grid-3" style={{ marginBottom: '12px' }}>
           <label className="kd-toggle-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Autonomous Drop Farming</div>
-              <div className="kd-muted" style={{ fontSize: '11px' }}>
+              <div style={{ fontWeight: 600 }}>Automatic drop farming</div>
+              <div className="kd-muted" style={{ fontSize: '12px' }}>
                 Pick incomplete drops and farm their category automatically
               </div>
             </div>
@@ -779,8 +766,8 @@ export function ChannelsTab({
 
           <label className="kd-toggle-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Hop on Category Switch</div>
-              <div className="kd-muted" style={{ fontSize: '11px' }}>
+              <div style={{ fontWeight: 600 }}>Switch when the category changes</div>
+              <div className="kd-muted" style={{ fontSize: '12px' }}>
                 Switch streams immediately if channel leaves target category
               </div>
             </div>
@@ -796,8 +783,8 @@ export function ChannelsTab({
 
           <label className="kd-toggle-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Hop on Stream Refresh / Stall</div>
-              <div className="kd-muted" style={{ fontSize: '11px' }}>
+              <div style={{ fontWeight: 600 }}>Switch when a stream stalls</div>
+              <div className="kd-muted" style={{ fontSize: '12px' }}>
                 Auto-reload restarts and hop if a stream stays stalled
               </div>
             </div>
@@ -814,7 +801,7 @@ export function ChannelsTab({
 
         {dropsCampaigns.length === 0 ? (
           <div className="kd-empty">
-            No active Drop campaigns scanned yet. Click <strong>Scan Drops Now</strong> (ensure you
+            No active drop campaigns scanned yet. Click <strong>Scan drops now</strong> (ensure you
             are signed in to fetch your personal progress).
           </div>
         ) : (
@@ -860,11 +847,9 @@ export function ChannelsTab({
                           className="kd-badge"
                           style={{
                             color: KICK_THEME.accent,
-                            borderColor: 'rgba(83, 252, 24, 0.4)',
-                            background: 'rgba(83, 252, 24, 0.1)',
                           }}
                         >
-                          Active Target
+                          Active target
                         </span>
                       )}
                       {camp.status === 'completed' && (
@@ -873,7 +858,7 @@ export function ChannelsTab({
                         </span>
                       )}
                       {endsLabel && (
-                        <span className="kd-muted kd-mono" style={{ fontSize: '11px' }}>
+                        <span className="kd-muted kd-mono" style={{ fontSize: '12px' }}>
                           {endsLabel}
                         </span>
                       )}
@@ -885,7 +870,7 @@ export function ChannelsTab({
                       </span>
                       <button
                         type="button"
-                        className={isPinned ? 'kd-btn kd-btn-sm kd-btn-primary' : 'kd-btn kd-btn-sm'}
+                        className={isPinned ? 'kd-btn kd-btn-sm is-on' : 'kd-btn kd-btn-sm'}
                         disabled={busy || camp.status === 'completed'}
                         onClick={() =>
                           void persistKeeperConfig({
@@ -924,7 +909,7 @@ export function ChannelsTab({
                           key={rew.id}
                           className="kd-badge kd-mono"
                           style={{
-                            fontSize: '10px',
+                            fontSize: '12px',
                             color: rew.claimed || rew.progressMinutes >= rew.requiredMinutes
                               ? KICK_THEME.accent
                               : KICK_THEME.mutedText,
@@ -932,9 +917,9 @@ export function ChannelsTab({
                         >
                           {rew.name} ({formatWatchMinutes(rew.requiredMinutes)}
                           {rew.claimed
-                            ? ' ✓'
+                            ? ' claimed'
                             : rew.readyToClaim
-                              ? ' Ready!'
+                              ? 'Ready'
                               : ''}
                           )
                         </span>
@@ -952,11 +937,10 @@ export function ChannelsTab({
         className="kd-card"
         style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
       >
-        <div style={{ marginBottom: '10px' }}>
-          <h2 className="kd-section-title">Priority Channel List</h2>
+        <div style={{ marginBottom: '12px' }}>
+          <h2 className="kd-section-title">Priority channel list</h2>
             <p className="kd-muted kd-subtext">
-              Keeper automatically snaps back to the highest-ranked live channel (#1 &gt; #2 &gt;
-              #3...).
+              Kicker watches the highest channel here that is live
             </p>
           </div>
 
@@ -968,18 +952,18 @@ export function ChannelsTab({
             <input
               type="text"
               className="kd-input"
-              placeholder="Add channel slug or URL (e.g. xqc)"
+              placeholder="Channel name or URL"
               value={newPrioritySlug}
               onChange={(e) => setNewPrioritySlug(e.target.value)}
             />
             <button type="submit" className="kd-btn kd-btn-primary" disabled={busy}>
-              Add Channel
+              Add channel
             </button>
           </form>
 
           {state.keeperConfig.priorityChannels.length === 0 ? (
             <div className="kd-empty">
-              No priority channels configured yet. Add a channel slug above.
+              No priority channels configured yet. Add one above.
             </div>
           ) : (
             <ul className="kd-list">
@@ -990,7 +974,7 @@ export function ChannelsTab({
                     <div className="kd-row" style={{ gap: '8px', minWidth: 0 }}>
                       <span
                         className="kd-mono"
-                        style={{ color: KICK_THEME.accent, fontWeight: 700, minWidth: '28px' }}
+                        style={{ color: KICK_THEME.mutedText, minWidth: '28px' }}
                       >
                         #{idx + 1}
                       </span>
@@ -1009,19 +993,16 @@ export function ChannelsTab({
                         className="kd-badge kd-mono"
                         style={{
                           color: live?.isLive ? KICK_THEME.accent : KICK_THEME.mutedText,
-                          borderColor: live?.isLive
-                            ? 'rgba(83, 252, 24, 0.35)'
-                            : KICK_THEME.border,
                         }}
                       >
-                        {live?.isLive ? 'LIVE' : live ? 'OFFLINE' : 'UNKNOWN'}
+                        {live?.isLive ? 'Live' : live ? 'Offline' : 'Unknown'}
                       </span>
                     </div>
 
                     <div className="kd-row" style={{ gap: '6px' }}>
                       <button
                         type="button"
-                        className="kd-btn"
+                        className="kd-btn kd-btn-sm kd-btn-icon kd-btn-quiet"
                         aria-label={`Move ${slug} up`}
                         disabled={busy || idx === 0}
                         onClick={() =>
@@ -1034,11 +1015,11 @@ export function ChannelsTab({
                           })
                         }
                       >
-                        Up
+                        <Icon name="up" />
                       </button>
                       <button
                         type="button"
-                        className="kd-btn"
+                        className="kd-btn kd-btn-sm kd-btn-icon kd-btn-quiet"
                         aria-label={`Move ${slug} down`}
                         disabled={busy || idx === state.keeperConfig.priorityChannels.length - 1}
                         onClick={() =>
@@ -1051,12 +1032,13 @@ export function ChannelsTab({
                           })
                         }
                       >
-                        Down
+                        <Icon name="down" />
                       </button>
                       <button
                         type="button"
-                        className="kd-btn kd-btn-danger"
+                        className="kd-btn kd-btn-sm kd-btn-icon kd-btn-quiet"
                         aria-label={`Remove ${slug}`}
+                        title="Remove"
                         disabled={busy}
                         onClick={() =>
                           void persistKeeperConfig({
@@ -1067,7 +1049,7 @@ export function ChannelsTab({
                           })
                         }
                       >
-                        Remove
+                        <Icon name="close" />
                       </button>
                     </div>
                   </li>
@@ -1078,8 +1060,8 @@ export function ChannelsTab({
         </section>
 
         <CollapsibleSection
-          title="Fallback Mode & Background Worker"
-          subtitle="Configure stream fallback behavior and desktop background playback tuning."
+          title="When no priority channel is live"
+          subtitle="Configure stream fallback behavior and desktop background playback tuning"
           defaultOpen={false}
           summaryRight={
             <>
@@ -1111,7 +1093,7 @@ export function ChannelsTab({
                   />
                   <div>
                     <div style={{ fontWeight: 600 }}>{opt.label}</div>
-                    <div className="kd-muted" style={{ fontSize: '11px' }}>
+                    <div className="kd-muted" style={{ fontSize: '12px' }}>
                       {opt.description}
                     </div>
                   </div>
@@ -1124,9 +1106,9 @@ export function ChannelsTab({
             <div
               className="kd-stack"
               style={{
-                gap: '10px',
+                gap: '12px',
                 marginBottom: '12px',
-                padding: '10px 12px',
+                padding: '12px 12px',
                 background: KICK_THEME.bg,
                 borderRadius: '8px',
                 border: `1px solid ${KICK_THEME.border}`,
@@ -1147,7 +1129,7 @@ export function ChannelsTab({
                   onChange={(e) => setCategoryDraft(e.target.value)}
                 />
                 <button type="submit" className="kd-btn kd-btn-primary" disabled={busy}>
-                  Save Category
+                  Save category
                 </button>
                 <button
                   type="button"
@@ -1155,12 +1137,12 @@ export function ChannelsTab({
                   disabled={busy}
                   onClick={() => void handleScanNow()}
                 >
-                  Scan Now
+                  Scan now
                 </button>
               </form>
 
               <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap' }}>
-                <span className="kd-muted" style={{ fontSize: '11px' }}>
+                <span className="kd-muted" style={{ fontSize: '12px' }}>
                   Presets:
                 </span>
                 {CATEGORY_PRESETS.map((preset) => (
@@ -1185,9 +1167,9 @@ export function ChannelsTab({
               <label className="kd-toggle-row">
                 <div>
                   <div style={{ fontWeight: 600 }}>
-                    Auto-Scan Category for 24/7 &amp; Always-On Streams
+                    Look for 24/7 streams in the category
                   </div>
-                  <div className="kd-muted" style={{ fontSize: '11px' }}>
+                  <div className="kd-muted" style={{ fontSize: '12px' }}>
                     Automatically scans live channels in this category and prioritizes streams with
                     24/7, marathon, or subathon in their name or title (falls back to top viewer if
                     none match).
@@ -1209,7 +1191,7 @@ export function ChannelsTab({
                 >
                   <label className="kd-field">
                     <span style={{ fontSize: '12px', fontWeight: 600 }}>
-                      24/7 Match Keywords (comma separated)
+                      24/7 keywords, separated by commas
                     </span>
                     <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap' }}>
                       <input
@@ -1220,7 +1202,7 @@ export function ChannelsTab({
                         onChange={(e) => setKeywordsDraft(e.target.value)}
                       />
                       <button type="submit" className="kd-btn" disabled={busy}>
-                        Save Keywords
+                        Save keywords
                       </button>
                       <button
                         type="button"
@@ -1232,7 +1214,7 @@ export function ChannelsTab({
                           })
                         }
                       >
-                        Reset Defaults
+                        Reset defaults
                       </button>
                     </div>
                   </label>
@@ -1242,11 +1224,11 @@ export function ChannelsTab({
               {activeCategoryLabel && (
                 <div
                   className="kd-subcard"
-                  style={{ padding: '8px 10px', fontSize: '12px' }}
+                  style={{ padding: '8px 12px', fontSize: '12px' }}
                 >
                   <div className="kd-row" style={{ marginBottom: categoryScanSummary.preview.length > 0 ? '6px' : 0, flexWrap: 'wrap', gap: '8px' }}>
-                    <strong>Category Scan ({activeCategoryLabel})</strong>
-                    <span className="kd-muted kd-mono" style={{ fontSize: '11px' }}>
+                    <strong>Category scan ({activeCategoryLabel})</strong>
+                    <span className="kd-muted kd-mono" style={{ fontSize: '12px' }}>
                       {categoryScanSummary.totalLive} live found •{' '}
                       <span style={{ color: categoryScanSummary.matchedCount > 0 ? KICK_THEME.accent : undefined }}>
                         {categoryScanSummary.matchedCount} matching 24/7 keywords
@@ -1259,7 +1241,7 @@ export function ChannelsTab({
                         <div
                           key={info.slug}
                           className="kd-row"
-                          style={{ gap: '8px', flexWrap: 'wrap', fontSize: '11px' }}
+                          style={{ gap: '8px', flexWrap: 'wrap', fontSize: '12px' }}
                         >
                           <strong className="kd-mono">
                             <a
@@ -1277,11 +1259,9 @@ export function ChannelsTab({
                               className="kd-badge kd-mono"
                               style={{
                                 color: KICK_THEME.accent,
-                                borderColor: 'rgba(83, 252, 24, 0.35)',
-                                background: 'rgba(83, 252, 24, 0.1)',
                               }}
                             >
-                              24/7 MATCH
+                              24/7 match
                             </span>
                           )}
                           <span className="kd-muted kd-mono">
@@ -1316,7 +1296,7 @@ export function ChannelsTab({
               onSubmit={(e) => void handleSaveBackupList(e)}
             >
               <label className="kd-field">
-                <span>Backup Channel Slugs (comma or newline separated)</span>
+                <span>Backup channels, separated by commas or new lines</span>
                 <input
                   type="text"
                   className="kd-input"
@@ -1327,7 +1307,7 @@ export function ChannelsTab({
               </label>
               <div className="kd-row" style={{ justifyContent: 'flex-end' }}>
                 <button type="submit" className="kd-btn kd-btn-primary" disabled={busy}>
-                  Save Backup Slugs
+                  Save backup channels
                 </button>
               </div>
             </form>
@@ -1340,12 +1320,12 @@ export function ChannelsTab({
               marginBottom: '12px',
             }}
           >
-            <label className="kd-field" style={{ marginBottom: '10px' }}>
-              <span style={{ fontWeight: 700, color: KICK_THEME.colors.text }}>
-                Desktop Background Worker Mode
+            <label className="kd-field" style={{ marginBottom: '12px' }}>
+              <span style={{ fontWeight: 600, color: KICK_THEME.colors.text }}>
+                How the background player runs
               </span>
               <select
-                aria-label="Worker Mode"
+                aria-label="Player mode"
                 className="kd-input"
                 value={desktopConfig.workerMode}
                 disabled={busy}
@@ -1361,7 +1341,7 @@ export function ChannelsTab({
                   </option>
                 ))}
               </select>
-              <span className="kd-muted" style={{ fontSize: '11px' }}>
+              <span className="kd-muted" style={{ fontSize: '12px' }}>
                 {
                   WORKER_MODE_OPTIONS.find((opt) => opt.value === desktopConfig.workerMode)
                     ?.description
@@ -1372,8 +1352,8 @@ export function ChannelsTab({
             <div className="kd-stack" style={{ gap: '8px' }}>
               <label className="kd-toggle-row">
                 <div>
-                  <div style={{ fontWeight: 600 }}>Resource Saver</div>
-                  <div className="kd-muted" style={{ fontSize: '11px' }}>
+                  <div style={{ fontWeight: 600 }}>Resource saver</div>
+                  <div className="kd-muted" style={{ fontSize: '12px' }}>
                     Block heavy images, fonts, and chat media when Kick window is hidden.
                   </div>
                 </div>
@@ -1389,8 +1369,8 @@ export function ChannelsTab({
 
               <label className="kd-toggle-row">
                 <div>
-                  <div style={{ fontWeight: 600 }}>Eco 160p Stream Quality</div>
-                  <div className="kd-muted" style={{ fontSize: '11px' }}>
+                  <div style={{ fontWeight: 600 }}>Eco 160p stream quality</div>
+                  <div className="kd-muted" style={{ fontSize: '12px' }}>
                     Request lowest video quality inside the background Kick player.
                   </div>
                 </div>
@@ -1408,8 +1388,8 @@ export function ChannelsTab({
         </CollapsibleSection>
 
       <CollapsibleSection
-        title="Per-Channel Watch-Time Leaderboard"
-        subtitle="Active watch time tracked across desktop background worker sessions and imported history."
+        title="Watch time by channel"
+        subtitle="Active watch time tracked across desktop background worker sessions and imported history"
         defaultOpen={false}
         summaryRight={
           <span className="kd-badge kd-mono">{leaderboard.length} channels</span>
@@ -1424,7 +1404,7 @@ export function ChannelsTab({
             className="kd-btn"
             onClick={() => void handleExportChannelsCsv()}
           >
-            Export Channels CSV
+            Export channels CSV
           </button>
         </div>
 
@@ -1432,7 +1412,7 @@ export function ChannelsTab({
           <div
             className="kd-alert"
             style={{
-              marginBottom: '10px',
+              marginBottom: '12px',
               background: 'rgba(83, 252, 24, 0.12)',
               borderColor: 'rgba(83, 252, 24, 0.35)',
               color: KICK_THEME.accent,
@@ -1453,9 +1433,9 @@ export function ChannelsTab({
                 <tr>
                   <th>Channel</th>
                   <th>Role</th>
-                  <th style={{ textAlign: 'right' }}>Active Watch Time</th>
+                  <th style={{ textAlign: 'right' }}>Active watch time</th>
                   <th style={{ textAlign: 'right' }}>Sessions</th>
-                  <th style={{ textAlign: 'right' }}>Last Watched</th>
+                  <th style={{ textAlign: 'right' }}>Last watched</th>
                 </tr>
               </thead>
               <tbody>
@@ -1465,8 +1445,8 @@ export function ChannelsTab({
                   return (
                     <tr key={ch.slug}>
                       <td>
-                        <div style={{ fontWeight: 700 }}>{ch.displayName || ch.slug}</div>
-                        <div className="kd-mono kd-muted" style={{ fontSize: '11px' }}>
+                        <div style={{ fontWeight: 600 }}>{ch.displayName || ch.slug}</div>
+                        <div className="kd-mono kd-muted" style={{ fontSize: '12px' }}>
                           #{ch.slug}
                         </div>
                       </td>
@@ -1476,8 +1456,6 @@ export function ChannelsTab({
                             className="kd-badge"
                             style={{
                               color: KICK_THEME.accent,
-                              borderColor: 'rgba(83, 252, 24, 0.35)',
-                              background: 'rgba(83, 252, 24, 0.12)',
                             }}
                           >
                             Priority
@@ -1490,7 +1468,7 @@ export function ChannelsTab({
                       </td>
                       <td
                         className="kd-mono"
-                        style={{ textAlign: 'right', fontWeight: 700, color: KICK_THEME.accent }}
+                        style={{ textAlign: 'right', fontWeight: 600 }}
                       >
                         {formatWatchSeconds(ch.totalWatchSeconds)}
                       </td>
@@ -1510,8 +1488,8 @@ export function ChannelsTab({
       </CollapsibleSection>
 
       <CollapsibleSection
-        title="Live Keeper Health Log"
-        subtitle="Newest events first — channel switches, stall recoveries, auth halts, and auto-claim guardrails."
+        title="Player log"
+        subtitle="Newest events first — channel switches, stall recoveries, auth halts, and auto-claim guardrails"
         defaultOpen={false}
         summaryRight={
           <>
@@ -1524,7 +1502,7 @@ export function ChannelsTab({
       >
 
         {healthLogNewestFirst.length === 0 ? (
-          <div className="kd-empty">No Keeper health log events recorded yet.</div>
+          <div className="kd-empty">No player log entries recorded yet</div>
         ) : (
           <div className="kd-table-wrap">
             <table className="kd-table">

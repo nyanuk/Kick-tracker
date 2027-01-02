@@ -1,3 +1,4 @@
+import { Icon } from './Icon.js';
 import type { ReactNode } from 'react';
 import { DrillSection, useDrillIn } from './DrillIn.js';
 
@@ -54,7 +55,7 @@ export function CollapsibleSection({
           </div>
         )}
         <span className="kd-disclosure-chevron" aria-hidden="true">
-          ▾
+          <Icon name="down" />
         </span>
       </summary>
       <div className="kd-disclosure-body">{children}</div>

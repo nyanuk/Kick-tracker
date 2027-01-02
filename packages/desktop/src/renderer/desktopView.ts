@@ -51,8 +51,8 @@ export const WORKER_MODE_OPTIONS: Array<{
 }> = [
   {
     value: 'hidden',
-    label: 'Hidden (Lowest CPU)',
-    shortLabel: 'Hidden (Lowest CPU)',
+    label: 'Hidden (lowest CPU)',
+    shortLabel: 'Hidden (lowest CPU)',
     description:
       'Runs background Kick stream hidden with audio muted and aggressive background resource saver.',
   },
@@ -65,17 +65,17 @@ export const WORKER_MODE_OPTIONS: Array<{
   },
   {
     value: 'micro_window',
-    label: 'Micro-Window (180x110)',
-    shortLabel: 'Micro-Window',
+    label: 'Micro-window (180x110)',
+    shortLabel: 'Micro-window',
     description:
       'Keeps a tiny 180x110 muted preview window active for maximum Kick heartbeat compatibility.',
   },
 ];
 
 export const CASE_TYPE_OPTIONS: Array<{ value: CaseType; label: string; defaultName: string }> = [
-  { value: 'daily', label: 'Daily Reward', defaultName: 'Daily Reward' },
-  { value: 'watch_event', label: '3h Watch Case', defaultName: '3h Watch Case' },
-  { value: 'other', label: 'Other', defaultName: 'Bonus Case' },
+  { value: 'daily', label: 'Daily reward', defaultName: 'Daily reward' },
+  { value: 'watch_event', label: '3h watch case', defaultName: '3h watch case' },
+  { value: 'other', label: 'Other', defaultName: 'Bonus case' },
 ];
 
 export const ITEM_CATEGORY_OPTIONS: Array<{ value: ItemCategory; label: string }> = [
@@ -204,7 +204,7 @@ export function formatDateTimeCompact(iso: string | null | undefined): string {
  * Format a DesktopWorkerMode value for display in badges and banners.
  */
 export function formatWorkerModeLabel(mode: DesktopWorkerMode): string {
-  return WORKER_MODE_OPTIONS.find((opt) => opt.value === mode)?.label ?? 'Hidden (Lowest CPU)';
+  return WORKER_MODE_OPTIONS.find((opt) => opt.value === mode)?.label ?? 'Hidden (lowest CPU)';
 }
 
 /**
@@ -215,7 +215,7 @@ export function deriveWorkerStatusPill(snapshot: DesktopStateSnapshot): WorkerSt
   const { playbackState, activeSource, activeChannelSlug } = keeperRuntime;
 
   if (playbackState === 'auth_blocked') {
-    return { label: 'Auth Blocked', tone: 'danger' };
+    return { label: 'Sign-in needed', tone: 'danger' };
   }
   if (!keeperConfig.enabled) {
     return { label: 'Stopped', tone: 'muted' };
@@ -341,7 +341,7 @@ function computeDashboardMetrics(state: AppState, nowMs: number): DashboardMetri
   if (state.streakState.watchCaseClaimedForCycleKey === streak.cycleKey || watchCaseOpenedInUnpacks) {
     caseProgressLabel = 'Claimed';
   } else if (streak.watchCaseReady) {
-    caseProgressLabel = 'Ready!';
+    caseProgressLabel = 'Ready';
   } else {
     caseProgressLabel = `${formatWatchMinutes(watchMinutes)} / ${formatWatchMinutes(targetMinutes)}`;
   }
@@ -490,7 +490,7 @@ function computeWatchTimeRewardCalculations(
   const achievableBeforeReset = claimed || ready || slackMinutes >= 0;
 
   const watchCase: WatchCaseCalculation = {
-    name: state.streakState.watchCaseName || '3h Watch Case',
+    name: state.streakState.watchCaseName || '3h watch case',
     watchedMinutes,
     targetMinutes,
     remainingMinutes,

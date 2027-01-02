@@ -355,7 +355,7 @@ export function WatchTab({
           </button>
           <button
             type="button"
-            className={`kd-btn kd-btn-sm${lowLatency ? ' kd-btn-primary' : ''}`}
+            className={`kd-btn kd-btn-sm${lowLatency ? ' is-on' : ''}`}
             title="Chase the live edge. Closer to live, but more likely to rebuffer."
             onClick={() =>
               setLowLatency((on) => {
@@ -387,7 +387,7 @@ export function WatchTab({
           </select>
           <button
             type="button"
-            className={`kd-btn kd-btn-sm${theatre ? ' kd-btn-primary' : ''}`}
+            className={`kd-btn kd-btn-sm${theatre ? ' is-on' : ''}`}
             title="Give the player the whole window"
             onClick={toggleLayout}
           >

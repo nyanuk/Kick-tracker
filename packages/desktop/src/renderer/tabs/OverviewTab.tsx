@@ -334,7 +334,7 @@ export function OverviewTab({
               : `${formatMinutesCompact(entry.neededWatchMinutes)} left`}
           </span>
         </div>
-        <div className="kd-bar-track" style={{ marginTop: '6px', height: '6px' }}>
+        <div className="kd-bar-track" style={{ marginTop: '6px' }}>
           <div
             className="kd-bar-fill"
             style={{ width: `${percent}%`, background: platform === 'kick' ? KICK_THEME.accent : TWITCH_PURPLE }}
@@ -353,7 +353,7 @@ export function OverviewTab({
           <div className="kd-card-head" style={{ marginBottom: 0 }}>
             <span className="kd-platform-name" style={{ color: kickActive ? KICK_THEME.accent : undefined }}>
               <span className={kickActive ? 'kd-status-dot is-kick' : 'kd-status-dot'} />
-              KICK
+              Kick
             </span>
             <span className={`kd-badge kd-mono ${kickActive ? 'kd-pill-live' : 'kd-pill-muted'}`}>
               {kickActive ? 'Running' : 'Stopped'}
@@ -395,7 +395,7 @@ export function OverviewTab({
             {onDispatch && (
               <button
                 type="button"
-                className={kickActive ? 'kd-btn kd-btn-danger' : 'kd-btn kd-btn-primary'}
+                className={kickActive ? 'kd-btn kd-btn-danger' : 'kd-btn'}
                 onClick={() => void onDispatch({ type: kickActive ? 'KEEPER_STOP' : 'KEEPER_START' })}
               >
                 {kickActive ? 'Stop Kick' : 'Start Kick'}
@@ -405,10 +405,10 @@ export function OverviewTab({
               <button
                 type="button"
                 className="kd-btn"
-                title="Kick Settings"
+                title="Kick settings"
                 onClick={() => onNavigateTab('kick-settings')}
               >
-                Kick Settings
+                Kick settings
               </button>
             )}
           </div>
@@ -421,11 +421,11 @@ export function OverviewTab({
           <div className="kd-card-head" style={{ marginBottom: 0 }}>
             <span className="kd-platform-name" style={{ color: twitchActive ? '#C084FC' : undefined }}>
               <span className={twitchActive ? 'kd-status-dot is-twitch' : 'kd-status-dot'} />
-              TWITCH
+              Twitch
             </span>
             <span
               className="kd-badge kd-mono kd-pill-muted"
-              style={twitchActive ? { color: '#C084FC', borderColor: 'rgba(145, 70, 255, 0.45)' } : undefined}
+              style={twitchActive ? { color: '#C084FC' } : undefined}
             >
               {twitchActive ? 'Running' : 'Stopped'}
             </span>
@@ -470,7 +470,7 @@ export function OverviewTab({
             {onDispatch && (
               <button
                 type="button"
-                className={twitchActive ? 'kd-btn kd-btn-danger' : 'kd-btn kd-btn-twitch-primary'}
+                className={twitchActive ? 'kd-btn kd-btn-danger' : 'kd-btn'}
                 onClick={() => void onDispatch({ type: twitchActive ? 'TWITCH_STOP' : 'TWITCH_START' })}
               >
                 {twitchActive ? 'Stop Twitch' : 'Start Twitch'}
@@ -479,13 +479,13 @@ export function OverviewTab({
             {(onOpenTwitchSection || onNavigateTab) && (
               <button
                 type="button"
-                className="kd-btn kd-btn-twitch"
-                title="Twitch Settings"
+                className="kd-btn"
+                title="Twitch settings"
                 onClick={() =>
                   onOpenTwitchSection ? onOpenTwitchSection('settings') : onNavigateTab?.('twitch')
                 }
               >
-                Twitch Settings
+                Twitch settings
               </button>
             )}
           </div>
@@ -497,8 +497,8 @@ export function OverviewTab({
         <section className="kd-card kd-card-fill" aria-label="Daily streak and cases">
           <div className="kd-card-head">
             <div>
-              <div className="kd-eyebrow">Daily Streak &amp; Cases</div>
-              <div className="kd-value-lg kd-mono" style={{ color: KICK_THEME.accent }}>
+              <div className="kd-eyebrow">Daily streak &amp; cases</div>
+              <div className="kd-value-lg kd-mono">
                 {`Streak x${state.streakState.currentStreakDays}`}
               </div>
             </div>
@@ -507,9 +507,9 @@ export function OverviewTab({
             </span>
           </div>
 
-          <div className="kd-stack" style={{ gap: '10px' }}>
+          <div className="kd-stack" style={{ gap: '12px' }}>
             <div className="kd-subcard kd-row">
-              <span className="kd-muted">Daily Reward</span>
+              <span className="kd-muted">Daily reward</span>
               <span
                 className="kd-mono"
                 style={{
@@ -527,8 +527,8 @@ export function OverviewTab({
 
             <div className="kd-subcard">
               <div className="kd-row" style={{ marginBottom: '8px' }}>
-                <span>{state.streakState.watchCaseName || '3-Hour Watch Case'}</span>
-                <span className="kd-mono" style={{ fontWeight: 700, color: KICK_THEME.accent }}>
+                <span>{state.streakState.watchCaseName || '3-hour watch case'}</span>
+                <span className="kd-mono" style={{ fontWeight: 600 }}>
                   {metrics.caseProgressLabel}
                 </span>
               </div>
@@ -543,7 +543,7 @@ export function OverviewTab({
                   {rewardCalcs.watchCase.claimed
                     ? 'Claimed this cycle'
                     : rewardCalcs.watchCase.ready
-                      ? 'Ready to open!'
+                      ? 'Ready to open'
                       : `${formatMinutesCompact(rewardCalcs.watchCase.remainingMinutes)} left • Ready ${formatClockTime(rewardCalcs.watchCase.etaFinishIso)}`}
                 </span>
                 <span
@@ -562,8 +562,8 @@ export function OverviewTab({
 
             <div className="kd-subcard">
               <div className="kd-row" style={{ marginBottom: '6px', flexWrap: 'wrap' }}>
-                <span className="kd-muted kd-label">Badges &amp; Emotes Watch-Time</span>
-                <span className="kd-mono kd-meta-sm" style={{ color: KICK_THEME.accent }}>
+                <span className="kd-muted kd-label">Badges &amp; emotes watch-time</span>
+                <span className="kd-mono kd-meta-sm">
                   {`${rewardCalcs.badgeEmoteCounts.activeDropBadgesRemaining} badges • ${rewardCalcs.badgeEmoteCounts.activeDropEmotesRemaining} emotes active`}
                 </span>
               </div>
@@ -572,7 +572,7 @@ export function OverviewTab({
                   {`Daily: ${rewardCalcs.badgeEmoteCounts.dailyBadgesOwned}/${rewardCalcs.badgeEmoteCounts.dailyBadgesTotal} badges • ${rewardCalcs.badgeEmoteCounts.dailyEmotesOwned}/${rewardCalcs.badgeEmoteCounts.dailyEmotesTotal} emotes`}
                 </span>
                 <span style={{ color: KICK_THEME.colors.text }}>
-                  {`Drops Needed: ${formatMinutesCompact(rewardCalcs.dropPlan.totals.totalWatchMinutesNeeded)}`}
+                  {`Drops needed: ${formatMinutesCompact(rewardCalcs.dropPlan.totals.totalWatchMinutesNeeded)}`}
                 </span>
               </div>
             </div>
@@ -582,25 +582,27 @@ export function OverviewTab({
         <section className="kd-card kd-card-fill" aria-label="Drops radar">
           <div className="kd-card-head">
             <div>
-              <h2 className="kd-section-title">Event Drops Radar</h2>
-              <p className="kd-muted kd-subtext">What&apos;s dropping now, ready, soon, and recently dropped.</p>
+              <h2 className="kd-section-title">Event drops</h2>
+              <p className="kd-muted kd-subtext">What&apos;s dropping now, ready, soon, and recently dropped</p>
             </div>
             {kickNow || twitchNow ? (
-              <span className="kd-badge kd-pill-live kd-mono">
-                {kickNow?.state === 'waiting_live' ? 'Waiting for Live' : 'Farming Now'}
+              <span
+                className={`kd-badge kd-mono ${kickNow?.state === 'waiting_live' ? 'kd-pill-muted' : 'kd-pill-live'}`}
+              >
+                {kickNow?.state === 'waiting_live' ? 'Waiting for live' : 'Farming now'}
               </span>
             ) : kickPlan.nextUpcoming ? (
               <span className="kd-badge kd-pill-upcoming kd-mono">
                 {`Next in ${formatMinutesCompact(kickPlan.nextUpcoming.startsInMinutes)}`}
               </span>
             ) : (
-              <span className="kd-badge kd-pill-muted kd-mono">No Active Drops</span>
+              <span className="kd-badge kd-pill-muted kd-mono">No active drops</span>
             )}
           </div>
 
           <div className="kd-drop-block">
             <div className="kd-drop-block-head">
-              <span className="kd-eyebrow">Dropping Now</span>
+              <span className="kd-eyebrow">Dropping now</span>
             </div>
             {kickNow || twitchNow ? (
               <>
@@ -609,14 +611,14 @@ export function OverviewTab({
               </>
             ) : (
               <div className="kd-meta">
-                Scan Drops or enable Autonomous Drop Farming to schedule badge/emote drops.
+                Scan drops, or turn on automatic drop farming, to plan them
               </div>
             )}
           </div>
 
           <div className="kd-drop-block">
             <div className="kd-drop-block-head">
-              <span className="kd-eyebrow">Ready to Claim</span>
+              <span className="kd-eyebrow">Ready to claim</span>
               {onDispatch && kickReadyCount + twitchReadyCount > 0 && (
                 <button type="button" className="kd-btn kd-btn-sm kd-btn-primary" onClick={claimAll}>
                   {`Claim ${kickReadyCount + twitchReadyCount}`}
@@ -624,7 +626,7 @@ export function OverviewTab({
               )}
             </div>
             {kickReadyCount + twitchReadyCount === 0 ? (
-              <div className="kd-meta">Nothing waiting right now.</div>
+              <div className="kd-meta">Nothing waiting right now</div>
             ) : (
               <div className="kd-meta kd-mono">
                 {[
@@ -642,10 +644,10 @@ export function OverviewTab({
 
           <div className="kd-drop-block">
             <div className="kd-drop-block-head">
-              <span className="kd-eyebrow">Dropping Soon</span>
+              <span className="kd-eyebrow">Dropping soon</span>
             </div>
             {soonItems.length === 0 ? (
-              <div className="kd-meta">No upcoming campaigns announced.</div>
+              <div className="kd-meta">No upcoming campaigns announced</div>
             ) : (
               soonItems.map(({ platform, entry }) => (
                 <div key={`${platform}-${entry.campaign.id}`} className="kd-drop-line">
@@ -665,10 +667,10 @@ export function OverviewTab({
 
           <div className="kd-drop-block">
             <div className="kd-drop-block-head">
-              <span className="kd-eyebrow">Recently Dropped</span>
+              <span className="kd-eyebrow">Recently dropped</span>
             </div>
             {recentDrops.length === 0 ? (
-              <div className="kd-meta">No rewards tracked yet.</div>
+              <div className="kd-meta">No rewards tracked yet</div>
             ) : (
               recentDrops.map((r) => (
                 <div key={r.id} className="kd-drop-line">
@@ -691,10 +693,10 @@ export function OverviewTab({
           <div className="kd-card-foot">
             <button
               type="button"
-              className="kd-btn kd-btn-primary"
+              className="kd-btn"
               onClick={() => onNavigateTab?.('drops')}
             >
-              Open Drops Planner &rarr;
+              Open drops plan
             </button>
             {onNavigateTab && (
               <button type="button" className="kd-btn" onClick={() => onNavigateTab('rewards')}>
@@ -702,8 +704,8 @@ export function OverviewTab({
               </button>
             )}
             {onOpenTwitchSection && (
-              <button type="button" className="kd-btn kd-btn-twitch" onClick={() => onOpenTwitchSection('drops')}>
-                Twitch Drops
+              <button type="button" className="kd-btn" onClick={() => onOpenTwitchSection('drops')}>
+                Twitch drops
               </button>
             )}
           </div>
@@ -714,7 +716,7 @@ export function OverviewTab({
       <section className="kd-card" aria-label="Profile and level progress">
         <div className="kd-card-head">
           <div>
-            <div className="kd-eyebrow">Profile Progress</div>
+            <div className="kd-eyebrow">Profile progress</div>
             <div className="kd-row" style={{ justifyContent: 'flex-start', flexWrap: 'wrap', gap: '8px' }}>
               <strong className="kd-value-lg">
                 {state.profileProgress?.username || 'Sync Kick profile'}
@@ -726,11 +728,11 @@ export function OverviewTab({
           </div>
           <div className="kd-card-actions">
             <div style={{ textAlign: 'right' }}>
-              <div className="kd-value-lg kd-mono" style={{ color: KICK_THEME.accent }}>
+              <div className="kd-value-lg kd-mono">
                 {state.profileProgress ? `Lvl ${metrics.eta.currentLevel}` : 'Lvl --'}
               </div>
               <div className="kd-meta-sm kd-mono">
-                {state.profileProgress ? `Target Lvl ${metrics.eta.targetLevel}` : 'No profile yet'}
+                {state.profileProgress ? `Target lvl ${metrics.eta.targetLevel}` : 'No profile yet'}
               </div>
             </div>
             {onSyncAccountNow && (
@@ -740,23 +742,23 @@ export function OverviewTab({
                 disabled={syncBusy}
                 onClick={() => runSync(false)}
               >
-                {syncBusy ? 'Syncing...' : 'Sync Account & Inventory'}
+                {syncBusy ? 'Syncing...' : 'Sync account & inventory'}
               </button>
             )}
           </div>
         </div>
 
         {syncError && (
-          <div className="kd-alert" style={{ marginBottom: '10px' }}>
+          <div className="kd-alert" style={{ marginBottom: '12px' }}>
             {syncError}
           </div>
         )}
 
-        <div className="kd-bar-track" style={{ height: '10px', marginBottom: '8px' }}>
+        <div className="kd-bar-track" style={{marginBottom: '8px' }}>
           <div className="kd-bar-fill" style={{ width: `${pct}%`, background: KICK_THEME.accent }} />
         </div>
 
-        <div className="kd-row kd-mono" style={{ marginBottom: '14px', flexWrap: 'wrap' }}>
+        <div className="kd-row kd-mono" style={{ marginBottom: '16px', flexWrap: 'wrap' }}>
           <span>
             {metrics.eta.percentComplete !== null
               ? `${Math.round(metrics.eta.percentComplete)}% complete`
@@ -773,11 +775,11 @@ export function OverviewTab({
 
         <div className="kd-grid-tiles">
           <div className="kd-subcard">
-            <div className="kd-muted kd-label">Next Level ETA</div>
+            <div className="kd-muted kd-label">Next level ETA</div>
             <div className="kd-mono kd-kpi-sm">{etaHoursText}</div>
           </div>
           <div className="kd-subcard">
-            <div className="kd-muted kd-label">Continuous Clock</div>
+            <div className="kd-muted kd-label">Watching nonstop</div>
             <div className="kd-mono kd-kpi-sm">
               {formatClockTime(metrics.eta.continuousCompletionIso)}
             </div>
@@ -798,8 +800,8 @@ export function OverviewTab({
       </section>
 
       <CollapsibleSection
-        title="Account Sync & Data Backtrack"
-        subtitle="Pulls your Kick profile, XP curve, daily streak, collectibles, reward history, boxed cases, drops, and followed channels automatically."
+        title="Account sync"
+        subtitle="Pulls your Kick profile, XP curve, daily streak, collectibles, reward history, boxed cases, drops, and followed channels automatically"
         defaultOpen={false}
         summaryRight={
           <span className="kd-badge kd-mono kd-muted">
@@ -810,7 +812,7 @@ export function OverviewTab({
         }
       >
         <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap' }}>
-          <div className="kd-meta">Sync your Kick account &amp; historical rewards inventory.</div>
+          <div className="kd-meta">Sync your Kick account &amp; historical rewards inventory</div>
           {onSyncAccountNow && (
             <button
               type="button"
@@ -818,7 +820,7 @@ export function OverviewTab({
               disabled={syncBusy}
               onClick={() => runSync(true)}
             >
-              {syncBusy ? 'Backtracking...' : 'Backtrack & Sync All Data'}
+              {syncBusy ? 'Backtracking...' : 'Sync all data'}
             </button>
           )}
         </div>
@@ -831,11 +833,11 @@ export function OverviewTab({
 
         <div className="kd-calc-grid">
           <div className="kd-subcard">
-            <div className="kd-muted kd-label">Profile &amp; Level</div>
+            <div className="kd-muted kd-label">Profile &amp; level</div>
             <div
               className="kd-mono"
               style={{
-                fontWeight: 700,
+                fontWeight: 600,
                 color:
                   status?.accountSync?.levelSynced || state.profileProgress
                     ? KICK_THEME.accent
@@ -849,11 +851,11 @@ export function OverviewTab({
           </div>
 
           <div className="kd-subcard">
-            <div className="kd-muted kd-label">Daily Streak</div>
+            <div className="kd-muted kd-label">Daily streak</div>
             <div
               className="kd-mono"
               style={{
-                fontWeight: 700,
+                fontWeight: 600,
                 color:
                   status?.accountSync?.streakSynced || state.streakState.currentStreakDays > 0
                     ? KICK_THEME.accent
@@ -867,8 +869,8 @@ export function OverviewTab({
           </div>
 
           <div className="kd-subcard">
-            <div className="kd-muted kd-label">Rewards &amp; Collectibles</div>
-            <div className="kd-mono" style={{ fontWeight: 700 }}>
+            <div className="kd-muted kd-label">Rewards &amp; collectibles</div>
+            <div className="kd-mono" style={{ fontWeight: 600 }}>
               {`${state.rewardUnpacks.length} tracked`}
             </div>
             {status?.accountSync && (
@@ -879,15 +881,15 @@ export function OverviewTab({
           </div>
 
           <div className="kd-subcard">
-            <div className="kd-muted kd-label">Drops Campaigns</div>
-            <div className="kd-mono" style={{ fontWeight: 700 }}>
+            <div className="kd-muted kd-label">Drops campaigns</div>
+            <div className="kd-mono" style={{ fontWeight: 600 }}>
               {`${status?.dropsCampaigns?.length ?? 0} active • ${status?.accountSync?.claimedDropsCount ?? 0} claimed`}
             </div>
           </div>
 
           <div className="kd-subcard">
-            <div className="kd-muted kd-label">Followed Channels</div>
-            <div className="kd-mono" style={{ fontWeight: 700 }}>
+            <div className="kd-muted kd-label">Followed channels</div>
+            <div className="kd-mono" style={{ fontWeight: 600 }}>
               {`${status?.accountSync?.followedChannelsCount ?? 0} followed`}
             </div>
           </div>
@@ -896,21 +898,21 @@ export function OverviewTab({
         {status?.accountSync &&
           !status.accountSync.authenticated &&
           !status.hasSavedSessionCookie && (
-            <div className="kd-meta" style={{ marginTop: '10px' }}>
+            <div className="kd-meta" style={{ marginTop: '12px' }}>
               Sign in above to pull your Kick level, streak, past rewards, and drop progress
-              automatically.
+              automatically
             </div>
           )}
       </CollapsibleSection>
 
       <CollapsibleSection
-        title="Multi-Level Target Calculator"
-        subtitle="Compare pure watch pacing against historical duplicate watch-time bonus savings."
+        title="Level calculator"
+        subtitle="Compare pure watch pacing against historical duplicate watch-time bonus savings"
         defaultOpen={false}
         summaryRight={
           projection ? (
             <span className="kd-badge kd-mono">
-              Target Lvl {projection.targetLevel} • {projection.effectiveCalendarDays.toFixed(1)}d effective
+              Target lvl {projection.targetLevel} • {projection.effectiveCalendarDays.toFixed(1)}d effective
             </span>
           ) : undefined
         }
@@ -926,7 +928,7 @@ export function OverviewTab({
 
         <div className="kd-grid-2" style={{ marginBottom: '12px' }}>
           <label className="kd-field">
-            <span>Target Level (&gt; {currentLevel})</span>
+            <span>Target level (&gt; {currentLevel})</span>
             <input
               type="number"
               min={currentLevel + 1}
@@ -939,8 +941,8 @@ export function OverviewTab({
 
           <label className="kd-field">
             <span>
-              Daily Watch Goal:{' '}
-              <strong className="kd-mono" style={{ color: KICK_THEME.accent }}>
+              Daily watch goal:{' '}
+              <strong className="kd-mono">
                 {dailyGoalDraft}h/day
               </strong>
             </span>
@@ -959,7 +961,7 @@ export function OverviewTab({
         {!state.profileProgress ? (
           <div className="kd-empty">
             Sync your Kick profile in the Kick worker window to enable multi-level target
-            projections.
+            projections
           </div>
         ) : !projection ? (
           <div className="kd-alert">
@@ -968,7 +970,7 @@ export function OverviewTab({
         ) : (
           <div className="kd-grid-3">
             <div className="kd-subcard">
-              <div className="kd-muted kd-label">Pure Watch ETA</div>
+              <div className="kd-muted kd-label">ETA from watching only</div>
               <div className="kd-mono kd-kpi">
                 {projection.pureCalendarDays.toFixed(1)} days
               </div>
@@ -981,8 +983,8 @@ export function OverviewTab({
             </div>
 
             <div className="kd-subcard" style={{ borderColor: 'rgba(83, 252, 24, 0.35)' }}>
-              <div className="kd-muted kd-label">Effective ETA (with Avg Duplicate Bonuses)</div>
-              <div className="kd-mono kd-kpi" style={{ color: KICK_THEME.accent }}>
+              <div className="kd-muted kd-label">ETA with duplicate bonuses</div>
+              <div className="kd-mono kd-kpi">
                 {projection.effectiveCalendarDays.toFixed(1)} days
               </div>
               <div className="kd-mono kd-meta" style={{ marginTop: '4px' }}>
@@ -998,7 +1000,7 @@ export function OverviewTab({
             </div>
 
             <div className="kd-subcard">
-              <div className="kd-muted kd-label">Avg Daily Bonus Saved</div>
+              <div className="kd-muted kd-label">Average daily bonus</div>
               <div className="kd-mono kd-kpi">
                 {projection.avgDailyBonusMinutes.toFixed(1)} min/day
               </div>
@@ -1014,8 +1016,8 @@ export function OverviewTab({
       </CollapsibleSection>
 
       <CollapsibleSection
-        title="All-Time Totals"
-        subtitle="Everything this app has watched and collected on this account since it was installed, across every session."
+        title="All time"
+        subtitle="Everything this app has watched and collected on this account since it was installed, across every session"
         defaultOpen={false}
         summaryRight={
           <span className="kd-badge kd-mono">
@@ -1026,34 +1028,34 @@ export function OverviewTab({
         <div className="kd-stat-grid">
           {[
             {
-              label: 'Kick Watch Time',
+              label: 'Kick watch time',
               value: formatWatchSeconds(lifetime.watchSeconds),
               sub: `${lifetime.channelsTracked} channels tracked`,
             },
             {
-              label: 'Twitch Watch Time',
+              label: 'Twitch watch time',
               value: formatWatchSeconds(lifetime.twitchWatchSeconds),
               sub: lifetime.twitchWatchSeconds > 0 ? 'credited by the Twitch worker' : 'no Twitch time yet',
             },
             {
-              label: 'Watch Sessions',
+              label: 'Watch sessions',
               value: lifetime.sessionCount.toLocaleString(),
               sub: lifetime.firstTrackedAt
                 ? `since ${formatDateTimeCompact(lifetime.firstTrackedAt)}`
                 : 'no sessions recorded yet',
             },
             {
-              label: 'Rewards Unpacked',
+              label: 'Cases opened',
               value: lifetime.rewardsUnpacked.toLocaleString(),
               sub: `${lifetime.collectiblesOwned.toLocaleString()} collectibles in catalog`,
             },
             {
-              label: 'Drops Claimed',
+              label: 'Drops claimed',
               value: lifetime.dropsClaimed.toLocaleString(),
               sub: `${lifetime.challengesClaimed.toLocaleString()} cases auto-claimed`,
             },
             {
-              label: 'Levels Gained',
+              label: 'Levels gained',
               value: lifetime.levelsGained.toLocaleString(),
               sub:
                 lifetime.currentLevel !== null
@@ -1094,12 +1096,12 @@ export function OverviewTab({
       </CollapsibleSection>
 
       <CollapsibleSection
-        title="Daily Watch-Time History (Last 14 Days)"
-        subtitle="Active watch minutes grouped by UTC date across manual and Keeper-managed sessions."
+        title="Daily watch-time history (last 14 days)"
+        subtitle="Minutes watched per day (UTC), by you and by Kicker"
         defaultOpen={false}
         summaryRight={
           <span className="kd-badge kd-mono">
-            14d Total: {formatWatchSeconds(total14DaySeconds)}
+            14d total: {formatWatchSeconds(total14DaySeconds)}
           </span>
         }
       >
@@ -1150,7 +1152,7 @@ export function OverviewTab({
               return (
                 <g key={bucket.dateKey}>
                   <title>
-                    {`${bucket.dateKey}: ${formatWatchSeconds(bucket.totalSeconds)} (${formatWatchSeconds(bucket.keeperSeconds)} Keeper, ${formatWatchSeconds(bucket.manualSeconds)} Manual)`}
+                    {`${bucket.dateKey}: ${formatWatchSeconds(bucket.totalSeconds)} (${formatWatchSeconds(bucket.keeperSeconds)} by Kicker, ${formatWatchSeconds(bucket.manualSeconds)} Manual)`}
                   </title>
                   {bucket.totalSeconds === 0 ? (
                     <rect
@@ -1207,14 +1209,14 @@ export function OverviewTab({
               className="kd-rarity-dot"
               style={{ borderRadius: '2px', background: KICK_THEME.accent, margin: 0 }}
             />
-            Keeper Watch Time
+            Watched by Kicker
           </span>
           <span className="kd-row" style={{ gap: '6px' }}>
             <span
               className="kd-rarity-dot"
               style={{ borderRadius: '2px', background: '#3B82F6', margin: 0 }}
             />
-            Manual Watch Time
+            Watched by you
           </span>
         </div>
       </CollapsibleSection>

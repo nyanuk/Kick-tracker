@@ -24,7 +24,7 @@ import {
   type UserRole,
   wantsModTools,
 } from '../../shared/chatMod.js';
-import { Icon } from '../components/Icon.js';
+import { Icon, isIconName, type IconName } from '../components/Icon.js';
 import type { DesktopActionOutcome } from '../desktopView.js';
 import { ChatModesPanel } from './ChatModesPanel.js';
 import { chatTime } from './chatTime.js';
@@ -32,34 +32,35 @@ import { ModLog } from './ModLog.js';
 import { UserCard } from './UserCard.js';
 import type { Moderation } from './useModeration.js';
 
-/** Kick draws these itself and sends no artwork, so they get a small glyph. */
-const ROLE_GLYPHS: Record<string, { glyph: string; color: string }> = {
-  broadcaster: { glyph: '●', color: '#F43F5E' },
-  moderator: { glyph: '⚔', color: '#00C7FF' },
-  vip: { glyph: '◆', color: '#F472B6' },
-  og: { glyph: 'OG', color: '#22D3EE' },
-  founder: { glyph: '1', color: '#FBBF24' },
-  verified: { glyph: '✓', color: '#53FC18' },
-  staff: { glyph: 'K', color: '#53FC18' },
-  bot: { glyph: 'B', color: '#A78BFA' },
-  subscriber: { glyph: '★', color: '#53FC18' },
-  sub_gifter: { glyph: '✚', color: '#34D399' },
+/** Kick draws these itself and sends no artwork, so they get a small icon. */
+const ROLE_BADGES: Record<string, { mark: IconName | string; color: string }> = {
+  broadcaster: { mark: 'video', color: '#F43F5E' },
+  moderator: { mark: 'sword', color: '#00C7FF' },
+  vip: { mark: 'gem', color: '#F472B6' },
+  og: { mark: 'OG', color: '#22D3EE' },
+  founder: { mark: '1', color: '#FBBF24' },
+  verified: { mark: 'check', color: '#53FC18' },
+  staff: { mark: 'K', color: '#53FC18' },
+  bot: { mark: 'B', color: '#A78BFA' },
+  subscriber: { mark: 'star', color: '#53FC18' },
+  sub_gifter: { mark: 'gift', color: '#34D399' },
 };
 
 function Badge({ badge }: { badge: ChatBadge }) {
   if (badge.url) {
     return <img className="kd-chat-badge" src={badge.url} alt={badge.label} title={badge.label} />;
   }
-  const role = ROLE_GLYPHS[badge.id];
+  const role = ROLE_BADGES[badge.id];
+  const mark = role?.mark ?? badge.label.slice(0, 1).toUpperCase();
   return (
     <span
       className="kd-chat-badge kd-chat-badge-role"
-      style={{ background: role?.color ?? '#9CA3AF' }}
+      style={{ background: role?.color ?? '#A3A5A9' }}
       title={badge.label}
       role="img"
       aria-label={badge.label}
     >
-      {role?.glyph ?? badge.label.slice(0, 1).toUpperCase()}
+      {isIconName(mark) ? <Icon name={mark} size={12} /> : mark}
     </span>
   );
 }
@@ -455,7 +456,7 @@ export function ChatPanel({
               setFollow(true);
             }}
           >
-            ↓ Newest messages
+            <Icon name="down" /> Newest messages
           </button>
         )}
       </div>

@@ -350,13 +350,13 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(htmlPlaying).toContain(KICK_THEME.bg);
     expect(htmlPlaying).toContain(KICK_THEME.accent);
     expect(htmlPlaying).toContain('Playing #1 xqc');
-    expect(htmlPlaying).toContain('Hidden (Lowest CPU)');
-    expect(htmlPlaying).toContain('Resource Saver: ON');
-    expect(htmlPlaying).toContain('Audio: Muted (Background)');
+    expect(htmlPlaying).toContain('Hidden (lowest CPU)');
+    expect(htmlPlaying).toContain('Resource saver: On');
+    expect(htmlPlaying).toContain('Audio: Muted (background)');
     expect(htmlPlaying).toContain('142 MB');
-    expect(htmlPlaying).toContain('Show Kick Window');
-    expect(htmlPlaying).toContain('Stop Background Player');
-    expect(htmlPlaying).not.toContain('Unmute Preview');
+    expect(htmlPlaying).toContain('Show Kick window');
+    expect(htmlPlaying).toContain('Stop background player');
+    expect(htmlPlaying).not.toContain('Unmute preview');
 
     const visibleSnapshot = createPopulatedSnapshot({
       status: {
@@ -371,8 +371,8 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
         nowMsOverride: NOW_MS,
       }),
     );
-    expect(htmlVisible).toContain('Hide Kick Window');
-    expect(htmlVisible).toContain('Unmute Preview');
+    expect(htmlVisible).toContain('Hide Kick window');
+    expect(htmlVisible).toContain('Unmute preview');
 
     const stagnantSnapshot = createPopulatedSnapshot({
       desktopConfig: { xpStagnationThresholdMinutes: 25 },
@@ -385,10 +385,10 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
         nowMsOverride: NOW_MS,
       }),
     );
-    expect(htmlStagnant).toContain('XP Stagnation Warning');
+    expect(htmlStagnant).toContain('XP is not going up');
     expect(htmlStagnant).toContain('25 minutes');
-    expect(htmlStagnant).toContain('Offscreen 1-FPS');
-    expect(htmlStagnant).toContain('Micro-Window');
+    expect(htmlStagnant).toContain('offscreen 1-FPS');
+    expect(htmlStagnant).toContain('micro-window');
 
     const authBlockedSnapshot = createPopulatedSnapshot({
       appState: {
@@ -406,10 +406,10 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
         nowMsOverride: NOW_MS,
       }),
     );
-    expect(htmlAuthBlocked).toContain('Auth Blocked');
-    expect(htmlAuthBlocked).toContain('Action Needed');
+    expect(htmlAuthBlocked).toContain('Sign-in needed');
+    expect(htmlAuthBlocked).toContain('Farming and claiming are paused');
     expect(htmlAuthBlocked).toContain('Cloudflare');
-    expect(htmlAuthBlocked).toContain('Show Kick Window');
+    expect(htmlAuthBlocked).toContain('Show Kick window');
   });
 
   it('OverviewTab renders calibrated XP/hr, Multi-Level Planner (projectMultiLevelEta), and 14-day watch bar chart', () => {
@@ -432,11 +432,11 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(html).toContain('75%');
     expect(html).toContain('150 XP/hr');
     expect(html).toContain('calibrated');
-    expect(html).toContain('Multi-Level Target Calculator');
-    expect(html).toContain('Pure Watch ETA');
-    expect(html).toContain('Effective ETA');
+    expect(html).toContain('Level calculator');
+    expect(html).toContain('ETA from watching only');
+    expect(html).toContain('ETA with duplicate bonuses');
     expect(html).toContain('min/day');
-    expect(html).toContain('Daily Watch-Time History');
+    expect(html).toContain('Daily watch-time history');
     expect(html).toContain('14-day daily watch time bar chart');
 
     const projection = projectMultiLevelEta(
@@ -464,17 +464,17 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
       }),
     );
 
-    expect(html).toContain('All Cases');
-    expect(html).toContain('Daily Reward');
-    expect(html).toContain('Watch / Event Cases');
+    expect(html).toContain('All cases');
+    expect(html).toContain('Daily reward');
+    expect(html).toContain('Watch / event cases');
     expect(html).toContain('Sunset Reward Case');
-    expect(html).toContain('Total Cases');
+    expect(html).toContain('Total cases');
     expect(html).toContain('90m');
     expect(html).toContain('1.5h');
     expect(html).toContain('Rare+');
     expect(html).toContain('Epic+');
     expect(html).toContain('Legendary+');
-    expect(html).toContain('+ Add Reward');
+    expect(html).toContain('Add reward');
     expect(html).toContain('MYTHIC_CROWN');
     expect(html).toContain('GREY_HI');
     expect(html).toContain('Edit');
@@ -543,13 +543,13 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(html).toContain('xqc');
     expect(html).toContain('trainwreckstv');
     expect(html).toContain('summit1g');
-    expect(html).toContain('LIVE');
+    expect(html).toContain('Live');
     expect(html).toContain('Just Chatting');
-    expect(html).toContain('Worker Mode');
+    expect(html).toContain('Player mode');
     expect(html).toContain('hidden');
     expect(html).toContain('offscreen_1fps');
     expect(html).toContain('micro_window');
-    expect(html).toContain('Resource Saver');
+    expect(html).toContain('Resource saver');
 
     const microOption = WORKER_MODE_OPTIONS.find((opt) => opt.value === 'micro_window');
     expect(microOption?.description).toContain('180x110');
@@ -568,7 +568,7 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(microHtml).toContain('180x110');
     expect(microHtml).not.toContain('320x180');
     expect(html).toContain('Eco 160p');
-    expect(html).toContain('Export Channels CSV');
+    expect(html).toContain('Export channels CSV');
     expect(html).toContain('5h 0m');
     expect(html).toContain('AdinRoss');
 
@@ -605,36 +605,36 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
       }),
     );
 
-    expect(html).toContain('Daily Reward Ready');
-    expect(html).toContain('3-Hour Case Ready');
-    expect(html).toContain('Priority #1 Live');
-    expect(html).toContain('Action Needed');
-    expect(html).toContain('Start Minimized to System Tray');
-    expect(html).toContain('XP Stagnation Warning Threshold');
-    expect(html).toContain('Disabled by default');
-    expect(html).toContain('Enable Opt-In Auto-Claim (OFF)');
+    expect(html).toContain('Daily reward ready');
+    expect(html).toContain('3-hour case ready');
+    expect(html).toContain('First priority channel live');
+    expect(html).toContain('Action needed');
+    expect(html).toContain('Start minimized to system tray');
+    expect(html).toContain('Warn when XP stops for');
+    expect(html).toContain('Off by default');
+    expect(html).toContain('Enable opt-in auto-claim (Off)');
     expect(html).toContain('Auto-Claim Cutoff Hour');
     expect(html).toContain('Cloudflare');
     expect(html).toContain('CAPTCHA');
-    expect(html).toContain('Debug Payload Inspector');
+    expect(html).toContain('Debug captures');
     expect(html).toContain('/api/v2/user/progress');
-    expect(html).toContain('Export Full JSON');
-    expect(html).toContain('Export Rewards CSV');
-    expect(html).toContain('Export Channels CSV');
+    expect(html).toContain('Export full JSON');
+    expect(html).toContain('Export rewards CSV');
+    expect(html).toContain('Export channels CSV');
     expect(html).toContain('Merge');
     expect(html).toContain('Replace');
     expect(html).toContain('Import JSON');
-    expect(html).toContain('Kick Account &amp; Authentication');
+    expect(html).toContain('Kick account');
     expect(html).toContain('@nanuk007');
-    expect(html).toContain('Sign in with Browser');
-    expect(html).toContain('Open Kick Window');
-    expect(html).toContain('Log Out');
-    expect(html).toContain('Sign in with Browser (Recommended)');
-    expect(html).toContain('First-Time Browser Extension Setup (');
+    expect(html).toContain('Sign in with browser');
+    expect(html).toContain('Open Kick window');
+    expect(html).toContain('Log out');
+    expect(html).toContain('Sign in with browser (recommended)');
+    expect(html).toContain('First-time browser extension setup (');
     expect(html).toContain('Chrome / Edge / Opera GX');
-    expect(html).toContain('Open Extension Folder');
-    expect(html).toContain('Advanced: Manual Cookie Import (Fallback)');
-    expect(html).toContain('Import Cookie');
+    expect(html).toContain('Open extension folder');
+    expect(html).toContain('Import a cookie by hand');
+    expect(html).toContain('Import cookie');
   });
 
   it('SettingsTab shows Not Logged In when profileProgress is null', () => {
@@ -653,10 +653,10 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
       }),
     );
 
-    expect(html).toContain('Kick Account &amp; Authentication');
-    expect(html).toContain('Not Logged In');
-    expect(html).toContain('Sign in with Browser');
-    expect(html).toContain('Open Kick Window');
+    expect(html).toContain('Kick account');
+    expect(html).toContain('Not logged in');
+    expect(html).toContain('Sign in with browser');
+    expect(html).toContain('Open Kick window');
   });
 
   it('renders the Auto-Chat page with its schedule and today counts', () => {
@@ -690,7 +690,7 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
       createElement(DashboardApp, { initialSnapshot: snapshot, initialTab: 'auto-chat', nowMsOverride: NOW_MS }),
     );
     expect(html).toContain('Auto-Chat · ON');
-    expect(html).toContain('PAUSED until');
+    expect(html).toContain('Paused until');
     expect(html).toContain('Resume');
     expect(html).toContain('streamer 2/5 +1 copied');
     expect(html).toContain('Next up: hello chat');
@@ -854,7 +854,7 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     expect(priority2Html).toContain('Playing #2 trainwreckstv');
   });
 
-  it('renders Session Saved badge and Remembered Session Active notice in Settings when cookies are saved even before profile sync', () => {
+  it('renders Session Saved badge and Remembered session active notice in Settings when cookies are saved even before profile sync', () => {
     const baseStatus = createDefaultRuntimeStatus();
     const savedCookieSnapshot = createPopulatedSnapshot({
       appState: {
@@ -878,11 +878,11 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
       }),
     );
 
-    expect(settingsHtml).toContain('Session Saved');
-    expect(settingsHtml).toContain('Remembered Session Active');
+    expect(settingsHtml).toContain('Session saved');
+    expect(settingsHtml).toContain('Remembered session active');
     expect(settingsHtml).toContain('kick_session');
     expect(settingsHtml).toContain('XSRF-TOKEN');
-    expect(settingsHtml).not.toContain('Not Logged In');
+    expect(settingsHtml).not.toContain('Not logged in');
   });
 
   it('renders Category 24/7 Auto-Scan toggle, Scan Now, editable keywords, and matched stream preview when fallbackMode is category', () => {
@@ -930,10 +930,10 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
       }),
     );
 
-    expect(channelsHtml).toContain('Auto-Scan Category for 24/7 &amp; Always-On Streams');
-    expect(channelsHtml).toContain('Scan Now');
-    expect(channelsHtml).toContain('24/7 Match Keywords');
-    expect(channelsHtml).toContain('24/7 MATCH');
+    expect(channelsHtml).toContain('Look for 24/7 streams in the category');
+    expect(channelsHtml).toContain('Scan now');
+    expect(channelsHtml).toContain('24/7 keywords');
+    expect(channelsHtml).toContain('24/7 match');
     expect(channelsHtml).toContain('#lofi247');
     expect(channelsHtml).toContain('24/7 Chill Vibes &amp; Subathon');
   });
@@ -1002,10 +1002,10 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
       }),
     );
 
-    expect(html).toContain('Autonomous Drop Farming &amp; Stream Hopping');
-    expect(html).toContain('Auto Drops: Arkheron (1h / 4h)');
+    expect(html).toContain('Automatic drop farming');
+    expect(html).toContain('Auto drops: Arkheron (1h / 4h)');
     expect(html).toContain('Arkheron Launch');
-    expect(html).toContain('Active Target');
+    expect(html).toContain('Active target');
     expect(html).toContain('1h / 4h (25%)');
     expect(html).toContain('Mask Icon (30m');
     expect(html).toContain('Skin (4h');
@@ -1112,12 +1112,12 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
       }),
     );
 
-    expect(html).toContain('Auto-Open Cases &amp; Inventory Sync');
-    expect(html).toContain('Auto-Open Cases When Available (ON)');
-    expect(html).toContain('Auto-Claim Completed Drops (ON)');
-    expect(html).toContain('Open Immediately When Ready');
-    expect(html).toContain('Scan Inventory &amp; Sync All');
-    expect(html).toContain('Claim Ready Now (2)');
+    expect(html).toContain('Auto-open cases &amp; inventory sync');
+    expect(html).toContain('Auto-open cases when available (On)');
+    expect(html).toContain('Auto-claim completed drops (On)');
+    expect(html).toContain('Open immediately when ready');
+    expect(html).toContain('Scan inventory &amp; sync all');
+    expect(html).toContain('Claim ready now (2)');
     expect(html).toContain('Daily Reward: claimable');
     expect(html).toContain('5 collectibles • 3 rewards • 2 drops claimed');
   });
@@ -1143,12 +1143,12 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
       }),
     );
 
-    expect(loggedOutHtml).toContain('Connect Your Kick Account');
-    expect(loggedOutHtml).toContain('Sign in Inside App');
+    expect(loggedOutHtml).toContain('Connect your Kick account');
+    expect(loggedOutHtml).toContain('Sign in inside app');
     expect(loggedOutHtml).toContain('Sign in with Browser');
-    expect(loggedOutHtml).toContain('Setup Guide');
-    expect(loggedOutHtml).toContain('Account Sync &amp; Data Backtrack');
-    expect(loggedOutHtml).toContain('Backtrack &amp; Sync All Data');
+    expect(loggedOutHtml).toContain('setup guide');
+    expect(loggedOutHtml).toContain('Account sync');
+    expect(loggedOutHtml).toContain('Sync all data');
 
     const inAppWaitingSnap = createPopulatedSnapshot({
       ...loggedOutSnap,
@@ -1165,7 +1165,7 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
       }),
     );
     expect(inAppHtml).toContain('Kick sign-in window is open');
-    expect(inAppHtml).toContain('Focus Login Window');
+    expect(inAppHtml).toContain('Focus login window');
 
     const waitingSnap = createPopulatedSnapshot({
       ...loggedOutSnap,
@@ -1183,8 +1183,8 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     );
 
     expect(waitingHtml).toContain('Browser opened');
-    expect(waitingHtml).toContain('Open Browser Again');
-    expect(waitingHtml).toContain('Extension Setup Help');
+    expect(waitingHtml).toContain('Open Browser again');
+    expect(waitingHtml).toContain('Extension setup help');
   });
 
   it('ChannelsTab renders Quick Kick Channel Lookup and shows lastChannelLookup result', () => {
@@ -1212,12 +1212,12 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
       }),
     );
 
-    expect(html).toContain('Quick Kick Channel Lookup');
-    expect(html).toContain('Lookup Channel');
+    expect(html).toContain('Look up a Kick channel');
+    expect(html).toContain('Look up');
     expect(html).toContain('DropHouse');
     expect(html).toContain('Grand Theft Auto V');
     expect(html).toContain('24/7 Drops Online');
-    expect(html).toContain('+ Add to Priority');
+    expect(html).toContain('Add to priority');
   });
 
   it('RewardsTab renders Kick-style Collectibles Library with rarity groups, locked/unlocked counts, local assets, and unpack thumbnails', () => {
@@ -1299,11 +1299,11 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
     );
 
     expect(html).toContain('Collectibles');
-    expect(html).toContain('1 of 3 Unlocked');
-    expect(html).toContain('Download Library');
+    expect(html).toContain('1 of 3 unlocked');
+    expect(html).toContain('Download library');
     expect(html).toContain('1/3 cached locally');
-    expect(html).toContain('0 of 1 Unlocked');
-    expect(html).toContain('1 of 1 Unlocked');
+    expect(html).toContain('0 of 1 unlocked');
+    expect(html).toContain('1 of 1 unlocked');
     expect(html).toContain('Immortal Crown');
     expect(html).toContain('Golden K');
     expect(html).toContain('kick-asset://collectibles/col-leg-abc123.png');
@@ -1318,12 +1318,12 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
       }),
     );
     expect(collectiblesTabHtml).toContain('Inventory');
-    expect(collectiblesTabHtml).toContain('1 of 3 Unlocked');
-    expect(collectiblesTabHtml).toContain('2 Missing');
+    expect(collectiblesTabHtml).toContain('1 of 3 unlocked');
+    expect(collectiblesTabHtml).toContain('2 missing');
     expect(collectiblesTabHtml).toContain('Missing (2)');
-    expect(collectiblesTabHtml).toContain('Daily Collectibles (1/3)');
-    expect(collectiblesTabHtml).toContain('Drops &amp; Event Rewards (1)');
-    expect(collectiblesTabHtml).toContain('aria-label="Include Drops in Daily View"');
+    expect(collectiblesTabHtml).toContain('Daily collectibles (1/3)');
+    expect(collectiblesTabHtml).toContain('Drops &amp; event rewards (1)');
+    expect(collectiblesTabHtml).toContain('aria-label="Include drops in daily view"');
     // Drops are excluded from Daily Collectibles default view
     expect(collectiblesTabHtml).not.toContain('Fortnite Boogie');
     expect(collectiblesTabHtml).toContain('Badges (1/2');
@@ -1511,23 +1511,23 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
       }),
     );
 
-    expect(dropsHtml).toContain('Drops (3)');
-    expect(dropsHtml).toContain('Optimal Event Drops Scheduler');
-    expect(dropsHtml).toContain('#2 Farming Now');
+    expect(dropsHtml).toContain('drops (3)');
+    expect(dropsHtml).toContain('Drops plan');
+    expect(dropsHtml).toContain('#2 Farming now');
     expect(dropsHtml).toContain('Valorant Launch');
     expect(dropsHtml).toContain('1 live (top: #valopro)');
-    expect(dropsHtml).toContain('Waiting for Live');
+    expect(dropsHtml).toContain('Waiting for live');
     expect(dropsHtml).toContain('Flash Arkheron');
-    expect(dropsHtml).toContain('Flash Window');
+    expect(dropsHtml).toContain('Flash window');
     expect(dropsHtml).toContain('[Badge] Ark Flash Badge');
     expect(dropsHtml).toContain('[Emote] Valo Pog Emote');
     expect(dropsHtml).toContain('1 badges • 1 emotes');
-    expect(dropsHtml).toContain('Upcoming Drops Watchlist (1)');
+    expect(dropsHtml).toContain('Upcoming drops (1)');
     expect(dropsHtml).toContain('Upcoming CS2 Major');
     expect(dropsHtml).toContain('Starts in 2h');
-    expect(dropsHtml).toContain('Flash Event');
+    expect(dropsHtml).toContain('Flash event');
     expect(dropsHtml).toContain('kd-menu-popover');
-    expect(dropsHtml).toContain('Menu ▾');
+    expect(dropsHtml).toContain('Menu <svg');
 
     // OverviewTab renders Watch-Time & Badges/Emotes Calculations + Event Drops Radar + CollapsibleSections
     const overviewHtml = renderToStaticMarkup(
@@ -1537,10 +1537,10 @@ describe('Desktop Dashboard 4-tab UI & analytics integration', () => {
         nowMsOverride: NOW_MS,
       }),
     );
-    expect(overviewHtml).toContain('Badges &amp; Emotes Watch-Time');
+    expect(overviewHtml).toContain('Badges &amp; emotes watch-time');
     expect(overviewHtml).toContain('1 badges • 1 emotes active');
-    expect(overviewHtml).toContain('Event Drops Radar');
-    expect(overviewHtml).toContain('Open Drops Planner');
+    expect(overviewHtml).toContain('Event drops');
+    expect(overviewHtml).toContain('Open drops plan');
     // Extra sections are click-through rows that open their own page.
     expect(overviewHtml).toContain('kd-drill-row');
   });

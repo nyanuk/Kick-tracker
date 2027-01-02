@@ -1,3 +1,4 @@
+import { Icon } from './Icon.js';
 import {
   createContext,
   useCallback,
@@ -72,7 +73,8 @@ export function DrillSection({ title, subtitle, summaryRight, children }: DrillS
     return (
       <section className="kd-card kd-drill-page kd-drill-active">
         <button type="button" className="kd-drill-back" onClick={ctx.close}>
-          ‹ Back
+          <Icon name="left" />
+          Back
         </button>
         <div className="kd-drill-page-head">
           <div style={{ minWidth: 0, flex: '1 1 240px' }}>
@@ -106,7 +108,7 @@ export function DrillSection({ title, subtitle, summaryRight, children }: DrillS
         </div>
         {summaryRight && <div className="kd-drill-value">{summaryRight}</div>}
         <span className="kd-drill-chevron" aria-hidden="true">
-          ›
+          <Icon name="right" />
         </span>
       </div>
       <div hidden>{children}</div>

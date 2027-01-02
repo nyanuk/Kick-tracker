@@ -92,7 +92,7 @@ function resolveDisplayImageUrl(
 
 function getCollectibleFrameBorder(tier: RarityTier, unlocked: boolean): string {
   const color = KICK_THEME.rarityColors[tier];
-  if (!unlocked) return '#24292E';
+  if (!unlocked) return '#28292C';
   if (tier === 'mythic') return '#EC4899';
   return color;
 }
@@ -151,7 +151,7 @@ export function validateManualRewardInput(
     record: {
       openedAt: nowIso,
       caseType: input.caseType,
-      caseName: input.caseName.trim() || 'Reward Case',
+      caseName: input.caseName.trim() || 'Reward case',
       itemName: trimmedItem,
       itemCategory: input.itemCategory,
       rarity: input.rarity,
@@ -178,7 +178,7 @@ export function sanitizeRewardEditPatch(
       ...patch,
       ...(patch.itemName !== undefined ? { itemName: patch.itemName.trim() } : {}),
       ...(patch.caseName !== undefined
-        ? { caseName: patch.caseName.trim() || 'Reward Case' }
+        ? { caseName: patch.caseName.trim() || 'Reward case' }
         : {}),
       ...(patch.bonusWatchMinutes !== undefined
         ? {
@@ -236,7 +236,7 @@ export function RewardsTab({
   const [modalOpen, setModalOpen] = useState<boolean>(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [caseType, setCaseType] = useState<CaseType>('daily');
-  const [caseName, setCaseName] = useState<string>('Daily Reward');
+  const [caseName, setCaseName] = useState<string>('Daily reward');
   const [itemName, setItemName] = useState<string>('');
   const [itemCategory, setItemCategory] = useState<ItemCategory>('emote');
   const [rarity, setRarity] = useState<RarityTier>('common');
@@ -271,7 +271,7 @@ export function RewardsTab({
   const openAddModal = (): void => {
     setEditingId(null);
     setCaseType('daily');
-    setCaseName('Daily Reward');
+    setCaseName('Daily reward');
     setItemName('');
     setItemCategory('emote');
     setRarity('common');
@@ -299,7 +299,7 @@ export function RewardsTab({
   const handleCaseTypeChange = (nextType: CaseType): void => {
     const prevDefault = CASE_TYPE_OPTIONS.find((opt) => opt.value === caseType)?.defaultName;
     const nextDefault =
-      CASE_TYPE_OPTIONS.find((opt) => opt.value === nextType)?.defaultName ?? 'Reward Case';
+      CASE_TYPE_OPTIONS.find((opt) => opt.value === nextType)?.defaultName ?? 'Reward case';
     setCaseType(nextType);
     if (!editingId && (!caseName.trim() || caseName === prevDefault)) {
       setCaseName(nextDefault);
@@ -318,7 +318,7 @@ export function RewardsTab({
       if (editingId) {
         const sanitized = sanitizeRewardEditPatch({
           caseType,
-          caseName: caseName.trim() || 'Reward Case',
+          caseName: caseName.trim() || 'Reward case',
           itemName: itemName.trim(),
           itemCategory,
           rarity,
@@ -452,7 +452,7 @@ export function RewardsTab({
         if (sync && sync.collectiblesTotalCount === 0 && catalogCount === 0) {
           setAutomationFeedback({
             tone: 'success',
-            message: `Synced ${sync.username || 'account'}: ${sync.rewardsInventoryCount} rewards, ${sync.claimedDropsCount} drops (${sync.newlyImportedRewardsCount} backlogged). Direct collectibles endpoint returned 0 items — click "Scan from Kick Collectibles Page" below to capture your full library.`,
+            message: `Synced ${sync.username || 'account'}: ${sync.rewardsInventoryCount} rewards, ${sync.claimedDropsCount} drops (${sync.newlyImportedRewardsCount} backlogged). Direct collectibles endpoint returned 0 items — click "Scan from Kick collectibles page" below to capture your full library.`,
           });
         } else if (sync) {
           setAutomationFeedback({
@@ -497,12 +497,12 @@ export function RewardsTab({
         className="kd-card"
         style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
       >
-        <div className="kd-row" style={{ marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
+        <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
           <div>
-            <h2 className="kd-section-title">Watch-Time Rewards, Badges &amp; Emotes Calculations</h2>
+            <h2 className="kd-section-title">Watch time left for rewards, badges and emotes</h2>
             <p className="kd-muted kd-subtext">
               Live remaining watch time, completion ETAs, and badge/emote counts across cases,
-              challenges, and event drops.
+              challenges, and event drops
             </p>
           </div>
           {onNavigateTab && (
@@ -511,7 +511,7 @@ export function RewardsTab({
               className="kd-btn"
               onClick={() => onNavigateTab('drops')}
             >
-              Open Drops Planner &rarr;
+              Open drops plan
             </button>
           )}
         </div>
@@ -519,14 +519,14 @@ export function RewardsTab({
         <div className="kd-grid-3">
           <div className="kd-subcard">
             <div className="kd-muted kd-label">{rewardCalcs.watchCase.name}</div>
-            <div className="kd-mono kd-kpi-sm" style={{ color: KICK_THEME.accent }}>
+            <div className="kd-mono kd-kpi-sm">
               {rewardCalcs.watchCase.claimed
                 ? 'Claimed'
                 : rewardCalcs.watchCase.ready
-                  ? 'Ready to Open!'
+                  ? 'Ready to open'
                   : `${formatMinutesCompact(rewardCalcs.watchCase.remainingMinutes)} left`}
             </div>
-            <div className="kd-muted kd-mono" style={{ fontSize: '11px', marginTop: '4px' }}>
+            <div className="kd-muted kd-mono" style={{ fontSize: '12px', marginTop: '4px' }}>
               {rewardCalcs.watchCase.claimed || rewardCalcs.watchCase.ready
                 ? `Resets in ${formatMsCountdown(rewardCalcs.watchCase.msUntilReset)}`
                 : `Ready ${formatClockTime(rewardCalcs.watchCase.etaFinishIso)} • ${formatSlackLabel(rewardCalcs.watchCase.slackMinutes)}`}
@@ -534,16 +534,16 @@ export function RewardsTab({
           </div>
 
           <div className="kd-subcard">
-            <div className="kd-muted kd-label">Badges &amp; Emotes Inventory</div>
+            <div className="kd-muted kd-label">Badges &amp; emotes inventory</div>
             <div className="kd-mono kd-kpi-sm">
               {rewardCalcs.badgeEmoteCounts.dailyBadgesOwned +
                 rewardCalcs.badgeEmoteCounts.dropBadgesOwned}{' '}
-              Badges •{' '}
+              badges •{' '}
               {rewardCalcs.badgeEmoteCounts.dailyEmotesOwned +
                 rewardCalcs.badgeEmoteCounts.dropEmotesOwned}{' '}
-              Emotes
+              emotes
             </div>
-            <div className="kd-muted kd-mono" style={{ fontSize: '11px', marginTop: '4px' }}>
+            <div className="kd-muted kd-mono" style={{ fontSize: '12px', marginTop: '4px' }}>
               Daily: {rewardCalcs.badgeEmoteCounts.dailyBadgesOwned}/
               {rewardCalcs.badgeEmoteCounts.dailyBadgesTotal} badges,{' '}
               {rewardCalcs.badgeEmoteCounts.dailyEmotesOwned}/
@@ -552,12 +552,12 @@ export function RewardsTab({
           </div>
 
           <div className="kd-subcard">
-            <div className="kd-muted kd-label">Event Drop Badges &amp; Emotes</div>
+            <div className="kd-muted kd-label">Event drop badges &amp; emotes</div>
             <div className="kd-mono kd-kpi-sm">
               {rewardCalcs.badgeEmoteCounts.activeDropBadgesRemaining} badges •{' '}
               {rewardCalcs.badgeEmoteCounts.activeDropEmotesRemaining} emotes
             </div>
-            <div className="kd-muted kd-mono" style={{ fontSize: '11px', marginTop: '4px' }}>
+            <div className="kd-muted kd-mono" style={{ fontSize: '12px', marginTop: '4px' }}>
               {rewardCalcs.dropPlan.totals.totalWatchMinutesNeeded > 0
                 ? `${formatMinutesCompact(rewardCalcs.dropPlan.totals.totalWatchMinutesNeeded)} active watch needed`
                 : 'All active drops complete'}
@@ -568,13 +568,13 @@ export function RewardsTab({
         </div>
 
         {rewardCalcs.activeChallenges.length > 0 && (
-          <div className="kd-row" style={{ flexWrap: 'wrap', gap: '6px', marginTop: '10px', justifyContent: 'flex-start' }}>
+          <div className="kd-row" style={{ flexWrap: 'wrap', gap: '6px', marginTop: '12px', justifyContent: 'flex-start' }}>
             {rewardCalcs.activeChallenges.map((item) => (
               <span
                 key={item.challenge.id}
                 className="kd-badge kd-mono"
                 style={{
-                  fontSize: '11px',
+                  fontSize: '12px',
                   color:
                     item.remainingMinutes === 0
                       ? KICK_THEME.accent
@@ -594,28 +594,28 @@ export function RewardsTab({
       </section>
 
       <CollapsibleSection
-        title="Auto-Open Cases & Inventory Sync"
-        subtitle="Automatically open Daily & Watch cases as soon as they unlock and scan previous rewards from your Kick inventory."
+        title="Auto-open cases & inventory sync"
+        subtitle="Automatically open daily & watch cases as soon as they unlock and scan previous rewards from your Kick inventory"
         defaultOpen={false}
         summaryRight={
           <>
             <span
               className={
                 state.keeperConfig.autoClaimEnabled
-                  ? 'kd-badge kd-pill-live kd-mono'
+                  ? 'kd-badge kd-pill-good kd-mono'
                   : 'kd-badge kd-pill-muted kd-mono'
               }
             >
-              Cases: {state.keeperConfig.autoClaimEnabled ? 'ON' : 'OFF'}
+              Cases: {state.keeperConfig.autoClaimEnabled ? 'On' : 'Off'}
             </span>
             <span
               className={
                 state.keeperConfig.autoClaimDropsEnabled
-                  ? 'kd-badge kd-pill-live kd-mono'
+                  ? 'kd-badge kd-pill-good kd-mono'
                   : 'kd-badge kd-pill-muted kd-mono'
               }
             >
-              Drops: {state.keeperConfig.autoClaimDropsEnabled ? 'ON' : 'OFF'}
+              Drops: {state.keeperConfig.autoClaimDropsEnabled ? 'On' : 'Off'}
             </span>
             {totalReadyToClaim > 0 && (
               <span className="kd-badge kd-pill-urgent kd-mono">
@@ -625,7 +625,7 @@ export function RewardsTab({
           </>
         }
       >
-        <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
+        <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap', gap: '12px' }}>
           <div className="kd-muted" style={{ fontSize: '12px' }}>
             Manage automatic reward claiming and inventory sync.
           </div>
@@ -636,7 +636,7 @@ export function RewardsTab({
               disabled={busy || !onSyncAccountNow}
               onClick={() => void handleSyncInventoryNow()}
             >
-              Scan Inventory &amp; Sync All
+              Scan inventory &amp; sync all
             </button>
             <button
               type="button"
@@ -644,28 +644,27 @@ export function RewardsTab({
               disabled={busy || !onClaimReadyNow}
               onClick={() => void handleClaimReadyNow()}
             >
-              {totalReadyToClaim > 0
-                ? `Claim Ready Now (${totalReadyToClaim})`
-                : 'Claim Ready Now'}
+              {totalReadyToClaim > 0 ? `Claim ready now (${totalReadyToClaim})`
+                : 'Claim ready now'}
             </button>
           </div>
         </div>
 
-        <div className="kd-grid-2" style={{ gap: '10px', marginBottom: '12px' }}>
+        <div className="kd-grid-2" style={{ gap: '12px', marginBottom: '12px' }}>
           <label className="kd-toggle-row">
             <div>
-              <div style={{ fontWeight: 700 }}>
-                Auto-Open Cases When Available (
-                {state.keeperConfig.autoClaimEnabled ? 'ON' : 'OFF'})
+              <div style={{ fontWeight: 600 }}>
+                Auto-open cases when available (
+                {state.keeperConfig.autoClaimEnabled ? 'On' : 'Off'})
               </div>
-              <div className="kd-muted" style={{ fontSize: '11px' }}>
-                Opens Daily &amp; 3h Watch Reward cases automatically via Kick&apos;s rewards API
+              <div className="kd-muted" style={{ fontSize: '12px' }}>
+                Opens daily &amp; 3h watch reward cases automatically via Kick&apos;s rewards API
                 (with safe DOM fallback). Never bypasses CAPTCHAs or verification.
               </div>
             </div>
             <input
               type="checkbox"
-              aria-label="Auto-Open Cases When Available"
+              aria-label="Auto-open cases when available"
               checked={state.keeperConfig.autoClaimEnabled}
               onChange={(e) => void handleToggleAutoClaim(e.target.checked)}
             />
@@ -673,17 +672,17 @@ export function RewardsTab({
 
           <label className="kd-toggle-row">
             <div>
-              <div style={{ fontWeight: 700 }}>
-                Auto-Claim Completed Drops (
-                {state.keeperConfig.autoClaimDropsEnabled ? 'ON' : 'OFF'})
+              <div style={{ fontWeight: 600 }}>
+                Auto-claim completed drops (
+                {state.keeperConfig.autoClaimDropsEnabled ? 'On' : 'Off'})
               </div>
-              <div className="kd-muted" style={{ fontSize: '11px' }}>
-                Automatically claims Kick Drops rewards as soon as a campaign reward reaches 100%.
+              <div className="kd-muted" style={{ fontSize: '12px' }}>
+                Automatically claims Kick drops rewards as soon as a campaign reward reaches 100%.
               </div>
             </div>
             <input
               type="checkbox"
-              aria-label="Auto-Claim Completed Drops"
+              aria-label="Auto-claim completed drops"
               checked={Boolean(state.keeperConfig.autoClaimDropsEnabled)}
               onChange={(e) => void handleToggleAutoClaimDrops(e.target.checked)}
             />
@@ -695,34 +694,34 @@ export function RewardsTab({
           style={{
             flexWrap: 'wrap',
             gap: '8px',
-            padding: '10px 12px',
-            background: '#0B0E0F',
+            padding: '12px 12px',
+            background: '#101112',
             borderRadius: '8px',
             border: `1px solid ${KICK_THEME.border}`,
-            marginBottom: '10px',
+            marginBottom: '12px',
           }}
         >
           <span className="kd-muted" style={{ fontSize: '12px', fontWeight: 600 }}>
-            Case Open Timing:
+            Case open timing:
           </span>
           <button
             type="button"
             className={claimImmediately ? 'kd-seg kd-seg-active' : 'kd-seg'}
             onClick={() => void handleSelectTimingMode(true)}
           >
-            Open Immediately When Ready
+            Open immediately when ready
           </button>
           <button
             type="button"
             className={!claimImmediately ? 'kd-seg kd-seg-active' : 'kd-seg'}
             onClick={() => void handleSelectTimingMode(false)}
           >
-            Wait Until Cutoff Hour
+            Wait until cutoff hour
           </button>
           {!claimImmediately && (
             <label className="kd-row" style={{ gap: '6px', marginLeft: '4px' }}>
-              <span className="kd-muted" style={{ fontSize: '11px' }}>
-                Local Hour (0–23):
+              <span className="kd-muted" style={{ fontSize: '12px' }}>
+                Local hour (0–23):
               </span>
               <input
                 type="number"
@@ -751,11 +750,9 @@ export function RewardsTab({
                     isClaimable
                       ? {
                           color: KICK_THEME.accent,
-                          borderColor: 'rgba(83, 252, 24, 0.45)',
-                          background: 'rgba(83, 252, 24, 0.14)',
                         }
                       : isClaimed
-                        ? { color: '#60A5FA', borderColor: 'rgba(59, 130, 246, 0.4)' }
+                        ? { color: '#60A5FA' }
                         : undefined
                   }
                 >
@@ -771,11 +768,9 @@ export function RewardsTab({
                 className="kd-badge kd-mono"
                 style={{
                   color: KICK_THEME.accent,
-                  borderColor: 'rgba(83, 252, 24, 0.45)',
-                  background: 'rgba(83, 252, 24, 0.14)',
                 }}
               >
-                Boxed Cases Ready: {boxedCount}
+                Boxed cases ready: {boxedCount}
               </span>
             )}
             {readyDropCount > 0 && (
@@ -783,16 +778,14 @@ export function RewardsTab({
                 className="kd-badge kd-mono"
                 style={{
                   color: KICK_THEME.accent,
-                  borderColor: 'rgba(83, 252, 24, 0.45)',
-                  background: 'rgba(83, 252, 24, 0.14)',
                 }}
               >
-                Drops Ready to Claim: {readyDropCount}
+                Drops ready to claim: {readyDropCount}
               </span>
             )}
             {accountSync && (
               <span className="kd-badge kd-mono kd-muted">
-                Last Sync: {formatDateTimeCompact(accountSync.syncedAt)} •{' '}
+                Last sync: {formatDateTimeCompact(accountSync.syncedAt)} •{' '}
                 {accountSync.collectiblesOwnedCount} collectibles •{' '}
                 {accountSync.rewardsInventoryCount} rewards • {accountSync.claimedDropsCount}{' '}
                 drops claimed
@@ -806,7 +799,7 @@ export function RewardsTab({
             className={
               automationFeedback.tone === 'success' ? 'kd-alert kd-alert-success' : 'kd-alert'
             }
-            style={{ marginTop: '10px' }}
+            style={{ marginTop: '12px' }}
           >
             {automationFeedback.message}
           </div>
@@ -814,13 +807,13 @@ export function RewardsTab({
       </CollapsibleSection>
 
       <CollapsibleSection
-        title="Collectibles Library"
-        subtitle="Preview your Daily Collectibles and Drops & Event Rewards catalog."
+        title="Collectibles library"
+        subtitle="Preview your daily collectibles and drops & event rewards catalog"
         defaultOpen={false}
         summaryRight={
           <>
             <span className="kd-badge kd-mono">
-              {ownedCatalogCount} / {collectiblesCatalog.length} Unlocked
+              {ownedCatalogCount} / {collectiblesCatalog.length} unlocked
             </span>
             {onNavigateTab && (
               <button
@@ -832,7 +825,7 @@ export function RewardsTab({
                   onNavigateTab('collectibles');
                 }}
               >
-                Full Inventory &rarr;
+                Full inventory
               </button>
             )}
           </>
@@ -850,28 +843,28 @@ export function RewardsTab({
         className="kd-card"
         style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
       >
-        <div className="kd-row" style={{ flexWrap: 'wrap', gap: '10px' }}>
+        <div className="kd-row" style={{ flexWrap: 'wrap', gap: '12px' }}>
           <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap' }}>
             <button
               type="button"
               className={filter.scope === 'all' ? 'kd-seg kd-seg-active' : 'kd-seg'}
               onClick={() => setFilter({ scope: 'all' })}
             >
-              All Cases
+              All cases
             </button>
             <button
               type="button"
               className={filter.scope === 'daily' ? 'kd-seg kd-seg-active' : 'kd-seg'}
               onClick={() => setFilter({ scope: 'daily' })}
             >
-              Daily Reward
+              Daily reward
             </button>
             <button
               type="button"
               className={filter.scope === 'watch_event' ? 'kd-seg kd-seg-active' : 'kd-seg'}
               onClick={() => setFilter({ scope: 'watch_event' })}
             >
-              Watch / Event Cases
+              Watch / event cases
             </button>
           </div>
 
@@ -886,7 +879,7 @@ export function RewardsTab({
                 setFilter(name ? { scope: 'case_name', caseName: name } : { scope: 'all' });
               }}
             >
-              <option value="">Specific Case Name...</option>
+              <option value="">Case name</option>
               {uniqueCaseNames.map((name) => (
                 <option key={name} value={name}>
                   {name}
@@ -895,7 +888,7 @@ export function RewardsTab({
             </select>
 
             <button type="button" className="kd-btn kd-btn-primary" onClick={openAddModal}>
-              + Add Reward
+              Add reward
             </button>
           </div>
         </div>
@@ -906,10 +899,10 @@ export function RewardsTab({
           className="kd-card"
           style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
         >
-          <div className="kd-muted kd-label">Total Cases</div>
+          <div className="kd-muted kd-label">Total cases</div>
           <div className="kd-mono kd-kpi">{analytics.totalCount}</div>
           <div className="kd-muted kd-mono" style={{ fontSize: '12px', marginTop: '4px' }}>
-            {analytics.newCount} New / {analytics.duplicateCount} Dup (
+            {analytics.newCount} new / {analytics.duplicateCount} duplicates (
             {analytics.duplicateRatePercent.toFixed(1)}%)
           </div>
         </div>
@@ -918,8 +911,8 @@ export function RewardsTab({
           className="kd-card"
           style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
         >
-          <div className="kd-muted kd-label">Bonus Watch Time Saved</div>
-          <div className="kd-mono kd-kpi" style={{ color: KICK_THEME.accent }}>
+          <div className="kd-muted kd-label">Bonus watch time saved</div>
+          <div className="kd-mono kd-kpi">
             {formatWatchMinutes(analytics.totalBonusWatchMinutes)}
           </div>
           <div className="kd-muted kd-mono" style={{ fontSize: '12px', marginTop: '4px' }}>
@@ -931,7 +924,7 @@ export function RewardsTab({
           className="kd-card"
           style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
         >
-          <div className="kd-muted kd-label">Avg Bonus per Case / Dup</div>
+          <div className="kd-muted kd-label">Average bonus per duplicate</div>
           <div className="kd-mono kd-kpi">
             {analytics.avgBonusMinutesPerCase >= 60
               ? formatWatchMinutes(Math.round(analytics.avgBonusMinutesPerCase))
@@ -949,7 +942,7 @@ export function RewardsTab({
           className="kd-card"
           style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
         >
-          <div className="kd-muted kd-label">Dry Streaks</div>
+          <div className="kd-muted kd-label">Cases since the last one</div>
           <div className="kd-stack" style={{ gap: '4px', marginTop: '6px' }}>
             <div className="kd-row kd-mono" style={{ fontSize: '12px' }}>
               <span style={{ color: KICK_THEME.rarityColors.rare }}>Rare+</span>
@@ -968,8 +961,8 @@ export function RewardsTab({
       </div>
 
       <CollapsibleSection
-        title="6-Tier Rarity Distribution & 95% Wilson CI"
-        subtitle="Empirical drop rates with 95% Wilson score confidence intervals across your filtered unpacks."
+        title="How often each rarity drops"
+        subtitle="Share of your filtered cases, with the range the real rate likely sits in"
         defaultOpen={false}
         summaryRight={
           <span className="kd-badge kd-mono">{analytics.totalCount} pulls</span>
@@ -979,11 +972,11 @@ export function RewardsTab({
           <table className="kd-table">
             <thead>
               <tr>
-                <th>Rarity Tier</th>
+                <th>Rarity tier</th>
                 <th>Distribution</th>
                 <th style={{ textAlign: 'right' }}>Pulls</th>
                 <th style={{ textAlign: 'right' }}>Empirical %</th>
-                <th style={{ textAlign: 'right' }}>95% Wilson CI</th>
+                <th style={{ textAlign: 'right' }}>Likely range (95%)</th>
               </tr>
             </thead>
             <tbody>
@@ -1002,7 +995,7 @@ export function RewardsTab({
                       </div>
                     </td>
                     <td style={{ minWidth: '180px' }}>
-                      <div className="kd-bar-track" style={{ height: '8px' }}>
+                      <div className="kd-bar-track">
                         <div
                           className="kd-bar-fill"
                           style={{ width: `${barWidth}%`, background: color }}
@@ -1030,11 +1023,11 @@ export function RewardsTab({
         className="kd-card"
         style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
       >
-        <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
+        <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap', gap: '12px' }}>
           <div>
-            <h2 className="kd-section-title">Unpack History ({filteredHistory.length})</h2>
+            <h2 className="kd-section-title">Case history ({filteredHistory.length})</h2>
             <p className="kd-muted kd-subtext">
-              Search, manually log, edit, or remove captured reward records.
+              Search, manually log, edit, or remove captured reward records
             </p>
           </div>
           <input
@@ -1048,14 +1041,14 @@ export function RewardsTab({
         </div>
 
         {actionError && (
-          <div className="kd-alert" style={{ marginBottom: '10px' }}>
+          <div className="kd-alert" style={{ marginBottom: '12px' }}>
             {actionError}
           </div>
         )}
 
         {filteredHistory.length === 0 ? (
           <div className="kd-empty">
-            No reward unpacks match the current filter. Click &ldquo;+ Add Reward&rdquo; to log a
+            No reward unpacks match the current filter. Click &ldquo;Add reward&rdquo; to log a
             case manually.
           </div>
         ) : (
@@ -1098,7 +1091,7 @@ export function RewardsTab({
                       </td>
                       <td>
                         <div style={{ fontWeight: 600 }}>{record.caseName}</div>
-                        <div className="kd-muted kd-mono" style={{ fontSize: '11px' }}>
+                        <div className="kd-muted kd-mono" style={{ fontSize: '12px' }}>
                           {record.caseType}
                         </div>
                       </td>
@@ -1113,7 +1106,7 @@ export function RewardsTab({
                               height: '32px',
                               borderRadius: '6px',
                               border: `1px solid ${color}`,
-                              background: '#0B0E0F',
+                              background: '#101112',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
@@ -1130,7 +1123,7 @@ export function RewardsTab({
                             ) : (
                               <span
                                 className="kd-mono"
-                                style={{ fontSize: '11px', fontWeight: 700, color }}
+                                style={{ fontSize: '12px', fontWeight: 600, color }}
                               >
                                 {record.itemName.slice(0, 2).toUpperCase()}
                               </span>
@@ -1140,7 +1133,7 @@ export function RewardsTab({
                             <div style={{ fontWeight: 600 }}>
                               {formatWatchMinutesText(record.itemName)}
                             </div>
-                            <div className="kd-muted" style={{ fontSize: '11px' }}>
+                            <div className="kd-muted" style={{ fontSize: '12px' }}>
                               {record.itemCategory}
                               {record.notes ? ` • ${formatWatchMinutesText(record.notes)}` : ''}
                             </div>
@@ -1156,7 +1149,7 @@ export function RewardsTab({
                       <td className="kd-mono">
                         {record.isDuplicate
                           ? `Duplicate (+${formatWatchMinutes(record.bonusWatchMinutes)})`
-                          : 'New Item'}
+                          : 'New item'}
                       </td>
                       <td className="kd-mono kd-muted">{record.source}</td>
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
@@ -1229,7 +1222,7 @@ export function RewardsTab({
             className="kd-modal-backdrop"
             role="dialog"
             aria-modal="true"
-            aria-label="Inspect Reward Image"
+            aria-label="Reward image"
             onClick={() => setInspectTarget(null)}
           >
             <div className="kd-modal" onClick={(e) => e.stopPropagation()}>
@@ -1265,7 +1258,6 @@ export function RewardsTab({
                     className="kd-inspect-showcase"
                     style={{
                       border: `2px solid ${getCollectibleFrameBorder(tier, unlocked)}`,
-                      boxShadow: unlocked ? `0 0 24px ${tierColor}33` : undefined,
                       opacity: unlocked ? 1 : 0.65,
                     }}
                   >
@@ -1278,7 +1270,7 @@ export function RewardsTab({
                     ) : (
                       <span
                         className="kd-mono"
-                        style={{ fontSize: '36px', fontWeight: 800, color: tierColor }}
+                        style={{ fontSize: '36px', fontWeight: 600, color: tierColor }}
                       >
                         {title.slice(0, 2).toUpperCase()}
                       </span>
@@ -1300,7 +1292,6 @@ export function RewardsTab({
                         unlocked
                           ? {
                               color: KICK_THEME.accent,
-                              borderColor: 'rgba(83, 252, 24, 0.35)',
                             }
                           : undefined
                       }
@@ -1314,8 +1305,8 @@ export function RewardsTab({
                       {inspectTarget.item.unlockedAt
                         ? `Unlocked: ${formatDateTimeCompact(inspectTarget.item.unlockedAt)}`
                         : unlocked
-                          ? 'Unlocked in your Kick Inventory.'
-                          : 'Locked — keep opening Daily & 3h Watch Cases to unlock.'}
+                          ? 'Unlocked in your Kick inventory.'
+                          : 'Locked — keep opening daily & 3h watch cases to unlock.'}
                       {inspectTarget.item.description && (
                         <div style={{ marginTop: '4px' }}>{inspectTarget.item.description}</div>
                       )}
@@ -1334,7 +1325,7 @@ export function RewardsTab({
                         <strong>Result:</strong>{' '}
                         {inspectTarget.record.isDuplicate
                           ? `Duplicate (+${formatWatchMinutes(inspectTarget.record.bonusWatchMinutes)} bonus watch time)`
-                          : 'New Unlock'}
+                          : 'New unlock'}
                       </div>
                       {inspectTarget.record.notes && (
                         <div className="kd-muted">
@@ -1355,7 +1346,7 @@ export function RewardsTab({
                           openEditModal(targetRecord);
                         }}
                       >
-                        Edit Record
+                        Edit record
                       </button>
                     </div>
                   )}
@@ -1373,12 +1364,12 @@ export function RewardsTab({
             className="kd-modal-backdrop"
             role="dialog"
             aria-modal="true"
-            aria-label={editingId ? 'Edit Reward' : 'Log Manual Reward'}
+            aria-label={editingId ? 'Edit reward' : 'Log manual reward'}
           >
             <form className="kd-modal" onSubmit={(e) => void handleModalSubmit(e)}>
             <div className="kd-row">
-              <strong style={{ fontSize: '15px' }}>
-                {editingId ? 'Edit Reward Record' : 'Log Manual Reward'}
+              <strong style={{ fontSize: '16px' }}>
+                {editingId ? 'Edit reward record' : 'Log manual reward'}
               </strong>
               <button type="button" className="kd-btn" onClick={() => setModalOpen(false)}>
                 Close
@@ -1387,7 +1378,7 @@ export function RewardsTab({
 
             <div className="kd-grid-2">
               <label className="kd-field">
-                <span>Case Type</span>
+                <span>Case type</span>
                 <select
                   className="kd-input"
                   value={caseType}
@@ -1418,7 +1409,7 @@ export function RewardsTab({
             </div>
 
             <label className="kd-field">
-              <span>Case Name</span>
+              <span>Case name</span>
               <input
                 type="text"
                 className="kd-input"
@@ -1428,7 +1419,7 @@ export function RewardsTab({
             </label>
 
             <label className="kd-field">
-              <span>Item Name</span>
+              <span>Item name</span>
               <input
                 type="text"
                 className="kd-input"
@@ -1473,7 +1464,7 @@ export function RewardsTab({
               </label>
 
               <label className="kd-field">
-                <span>Bonus Watch Minutes</span>
+                <span>Bonus watch minutes</span>
                 <input
                   type="number"
                   min={0}
@@ -1503,7 +1494,7 @@ export function RewardsTab({
                 Cancel
               </button>
               <button type="submit" className="kd-btn kd-btn-primary" disabled={busy}>
-                {editingId ? 'Save Changes' : 'Save Reward'}
+                {editingId ? 'Save changes' : 'Save reward'}
               </button>
             </div>
           </form>

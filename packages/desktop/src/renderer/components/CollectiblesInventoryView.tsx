@@ -45,7 +45,7 @@ function resolveCollectibleImageUrl(
 
 function getCollectibleFrameBorder(tier: RarityTier, unlocked: boolean): string {
   const color = KICK_THEME.rarityColors[tier];
-  if (!unlocked) return '#24292E';
+  if (!unlocked) return '#28292C';
   if (tier === 'mythic') return '#EC4899';
   return color;
 }
@@ -63,7 +63,7 @@ function matchesTypeFilter(
 /**
  * Kick-identical Collectibles Inventory gallery (`https://kick.com/collectibles` style)
  * separating official Daily Rewards Collectibles (245 portrait cards) from Drops & Event
- * Rewards, with an optional "Include Drops in Daily View" toggle plus Missing / Badges / Emotes filters.
+ * Rewards, with an optional "Include drops in daily view" toggle plus Missing / Badges / Emotes filters.
  */
 export function CollectiblesInventoryView({
   state,
@@ -254,7 +254,7 @@ export function CollectiblesInventoryView({
       if (lockedList.length > 0) {
         groups.push({
           key: 'locked',
-          title: 'Missing / Locked',
+          title: 'Missing',
           unlockedInGroup: 0,
           totalInGroup: lockedList.length,
           missingInGroup: lockedList.length,
@@ -304,7 +304,7 @@ export function CollectiblesInventoryView({
           tone: 'success',
           message: sync
             ? `Synced ${sync.username || 'account'}: ${sync.collectiblesOwnedCount}/${sync.collectiblesTotalCount ?? 0} collectibles, ${sync.rewardsInventoryCount} rewards (+${sync.newlyImportedRewardsCount} backlogged).`
-            : 'Synced Kick Collectibles inventory.',
+            : 'Synced Kick collectibles inventory.',
         });
       }
     } finally {
@@ -330,9 +330,8 @@ export function CollectiblesInventoryView({
         setFeedback({
           tone: 'success',
           message:
-            dailyOnly.length > 0
-              ? `Downloaded ${unlockedCount} of ${dailyOnly.length} Daily Collectibles and cached ${cached} artwork images locally.`
-              : 'Downloaded Kick Collectibles library and cached item artwork locally.',
+            dailyOnly.length > 0 ? `Downloaded ${unlockedCount} of ${dailyOnly.length} daily collectibles and cached ${cached} artwork images locally.`
+              : 'Downloaded Kick collectibles library and cached item artwork locally.',
         });
       }
     } finally {
@@ -352,7 +351,7 @@ export function CollectiblesInventoryView({
         setFeedback({
           tone: 'success',
           message:
-            'Opened Kick Collectibles page in-app — browsing it automatically captures all artwork & names.',
+            'Opened Kick collectibles page in-app — browsing it automatically captures all artwork & names.',
         });
       }
     } finally {
@@ -370,15 +369,15 @@ export function CollectiblesInventoryView({
       className="kd-card"
       style={{ background: KICK_THEME.card, borderColor: KICK_THEME.border }}
     >
-      <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
+      <div className="kd-row" style={{ marginBottom: '12px', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h2 className="kd-section-title" style={{ fontSize: '20px' }}>
-            {viewMode === 'daily' ? 'Collectibles' : 'Drops & Event Rewards'}
+            {viewMode === 'daily' ? 'Collectibles' : 'Drops & event rewards'}
           </h2>
           <p className="kd-muted kd-subtext" style={{ marginTop: '4px' }}>
             {viewMode === 'daily'
-              ? 'Official Kick Daily Rewards Collectibles library. Filter by Missing, Badges, or Emotes to see everything you have not unlocked yet.'
-              : 'Unlocked Kick Drops and special event badges/emotes collected separately from the Daily Rewards catalog.'}
+              ? 'Official Kick daily rewards collectibles library. Filter by Missing, Badges or Emotes to see everything you have not unlocked yet.'
+              : 'Unlocked Kick drops and special event badges/emotes collected separately from the daily rewards catalog.'}
           </p>
         </div>
 
@@ -390,7 +389,7 @@ export function CollectiblesInventoryView({
               disabled={busy}
               onClick={() => void handleSyncNow()}
             >
-              Sync Inventory
+              Sync inventory
             </button>
           )}
           {onOpenCollectiblesPage && (
@@ -400,7 +399,7 @@ export function CollectiblesInventoryView({
               disabled={busy}
               onClick={() => void handleOpenCollectiblesPage()}
             >
-              Scan from Kick Collectibles Page
+              Scan from Kick collectibles page
             </button>
           )}
           <button
@@ -409,7 +408,7 @@ export function CollectiblesInventoryView({
             disabled={busy || !onDownloadCollectiblesLibrary}
             onClick={() => void handleDownloadLibrary()}
           >
-            {busy ? 'Downloading...' : 'Download Library'}
+            {busy ? 'Downloading...' : 'Download library'}
           </button>
         </div>
       </div>
@@ -419,12 +418,12 @@ export function CollectiblesInventoryView({
         className="kd-row"
         style={{
           marginBottom: '12px',
-          padding: '8px 10px',
+          padding: '8px 12px',
           borderRadius: '8px',
-          background: '#0B0E0F',
+          background: '#101112',
           border: `1px solid ${KICK_THEME.border}`,
           flexWrap: 'wrap',
-          gap: '10px',
+          gap: '12px',
         }}
       >
         <div className="kd-row" style={{ gap: '6px', flexWrap: 'wrap' }}>
@@ -433,14 +432,14 @@ export function CollectiblesInventoryView({
             className={viewMode === 'daily' ? 'kd-seg kd-seg-active' : 'kd-seg'}
             onClick={() => setViewMode('daily')}
           >
-            Daily Collectibles ({dailyUnlockedCount}/{dailyCatalog.length})
+            Daily collectibles ({dailyUnlockedCount}/{dailyCatalog.length})
           </button>
           <button
             type="button"
             className={viewMode === 'drops' ? 'kd-seg kd-seg-active' : 'kd-seg'}
             onClick={() => setViewMode('drops')}
           >
-            Drops &amp; Event Rewards ({dropsCatalog.length})
+            Drops &amp; event rewards ({dropsCatalog.length})
           </button>
         </div>
 
@@ -448,11 +447,11 @@ export function CollectiblesInventoryView({
           <label className="kd-check" style={{ fontSize: '12px' }}>
             <input
               type="checkbox"
-              aria-label="Include Drops in Daily View"
+              aria-label="Include drops in daily view"
               checked={includeDropsInDaily}
               onChange={(e) => setIncludeDropsInDaily(e.target.checked)}
             />
-            <span>Include Drops ({dropsCatalog.length})</span>
+            <span>Include drops ({dropsCatalog.length})</span>
           </label>
         )}
       </div>
@@ -469,20 +468,20 @@ export function CollectiblesInventoryView({
       <div
         className="kd-row"
         style={{
-          marginBottom: '10px',
-          paddingBottom: '10px',
+          marginBottom: '12px',
+          paddingBottom: '12px',
           borderBottom: `1px solid ${KICK_THEME.border}`,
           flexWrap: 'wrap',
-          gap: '10px',
+          gap: '12px',
         }}
       >
         <div>
-          <div style={{ fontWeight: 700, fontSize: '15px' }}>
-            {viewMode === 'daily' ? 'Inventory' : 'Drops & Event Collection'}
+          <div style={{ fontWeight: 600, fontSize: '16px' }}>
+            {viewMode === 'daily' ? 'Inventory' : 'Drops & event collection'}
           </div>
-          <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap', marginTop: '3px' }}>
+          <div className="kd-row" style={{ gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
             <span className="kd-muted kd-mono" style={{ fontSize: '12px' }}>
-              {summaryCounts.unlocked} of {summaryCounts.total} Unlocked
+              {summaryCounts.unlocked} of {summaryCounts.total} unlocked
             </span>
             {summaryCounts.total > 0 && (
               <span
@@ -495,7 +494,7 @@ export function CollectiblesInventoryView({
                       : 'rgba(83, 252, 24, 0.35)',
                 }}
               >
-                {summaryCounts.missing} Missing
+                {summaryCounts.missing} missing
               </span>
             )}
             {cacheStats && cacheStats.totalWithImages > 0 && (
@@ -582,7 +581,7 @@ export function CollectiblesInventoryView({
             className={typeFilter === 'all' ? 'kd-seg kd-seg-active' : 'kd-seg'}
             onClick={() => setTypeFilter('all')}
           >
-            All Types
+            All types
           </button>
           <button
             type="button"
@@ -606,7 +605,7 @@ export function CollectiblesInventoryView({
               className={typeFilter === 'other' ? 'kd-seg kd-seg-active' : 'kd-seg'}
               onClick={() => setTypeFilter('other')}
             >
-              Streaks &amp; Other ({summaryCounts.otherUnlocked}/{summaryCounts.otherTotal})
+              Streaks &amp; other ({summaryCounts.otherUnlocked}/{summaryCounts.otherTotal})
             </button>
           )}
         </div>
@@ -615,20 +614,20 @@ export function CollectiblesInventoryView({
       {activeCatalog.length === 0 ? (
         <div className="kd-empty">
           {viewMode === 'drops'
-            ? 'No Kick Drops or event rewards synced yet. Click Sync Inventory or Download Library above.'
-            : 'No Kick Collectibles downloaded yet. Sign in to Kick and click Download Library above to pull your Daily Rewards catalog.'}
+            ? 'No Kick drops or event rewards synced yet. Use “Sync inventory” or “Download library” above.'
+            : 'No Kick collectibles downloaded yet. Sign in to Kick and use “Download library” above to pull your daily rewards catalog.'}
         </div>
       ) : groupedSections.length === 0 ? (
-        <div className="kd-empty">No collectibles match your current filter.</div>
+        <div className="kd-empty">No collectibles match your current filter</div>
       ) : (
-        <div className="kd-stack" style={{ gap: '18px' }}>
+        <div className="kd-stack" style={{ gap: '20px' }}>
           {groupedSections.map((group) => (
             <div key={group.key}>
-              <div className="kd-row" style={{ marginBottom: '10px', justifyContent: 'space-between' }}>
+              <div className="kd-row" style={{ marginBottom: '12px', justifyContent: 'space-between' }}>
                 <div>
-                  <div style={{ fontWeight: 700, fontSize: '15px' }}>{group.title}</div>
+                  <div style={{ fontWeight: 600, fontSize: '16px' }}>{group.title}</div>
                   <div className="kd-muted kd-mono" style={{ fontSize: '12px' }}>
-                    {group.unlockedInGroup} of {group.totalInGroup} Unlocked
+                    {group.unlockedInGroup} of {group.totalInGroup} unlocked
                   </div>
                 </div>
                 {group.missingInGroup > 0 ? (
@@ -638,7 +637,6 @@ export function CollectiblesInventoryView({
                     className="kd-badge kd-mono"
                     style={{
                       color: KICK_THEME.accent,
-                      borderColor: 'rgba(83, 252, 24, 0.35)',
                     }}
                   >
                     Complete
@@ -669,13 +667,12 @@ export function CollectiblesInventoryView({
                           className="kd-mono"
                           style={{
                             fontSize: '9px',
-                            fontWeight: 700,
-                            letterSpacing: '0.06em',
-                            textTransform: 'uppercase',
+                            fontWeight: 600,
+                            
                             color: tierColor,
                           }}
                         >
-                          DROP • {item.itemCategory}
+                          Drop • {item.itemCategory}
                         </span>
                         <div className="kd-drop-collectible-art-box">
                           {imgSrc ? (
@@ -689,7 +686,7 @@ export function CollectiblesInventoryView({
                           ) : (
                             <span
                               className="kd-mono"
-                              style={{ fontSize: '18px', fontWeight: 800, color: tierColor }}
+                              style={{ fontSize: '18px', fontWeight: 600, color: tierColor }}
                             >
                               {item.name.slice(0, 2).toUpperCase()}
                             </span>
@@ -699,8 +696,8 @@ export function CollectiblesInventoryView({
                           <div
                             className="kd-mono"
                             style={{
-                              fontSize: '10px',
-                              fontWeight: 700,
+                              fontSize: '12px',
+                              fontWeight: 600,
                               wordBreak: 'break-word',
                               lineHeight: 1.2,
                             }}
@@ -737,10 +734,6 @@ export function CollectiblesInventoryView({
                       }
                       style={{
                         borderColor,
-                        boxShadow:
-                          item.unlocked && item.rarity === 'mythic'
-                            ? '0 0 12px rgba(236, 72, 153, 0.25)'
-                            : undefined,
                       }}
                       title={item.name}
                       onClick={() => setInspectItem({ item, imageUrl: imgSrc })}
@@ -748,7 +741,7 @@ export function CollectiblesInventoryView({
                       {!item.unlocked && (
                         <span
                           className="kd-collectible-lock-badge"
-                          title="Locked / Missing collectible"
+                          title="Locked / missing collectible"
                           aria-label="Locked"
                         >
                           <svg
@@ -777,10 +770,9 @@ export function CollectiblesInventoryView({
                             className="kd-mono"
                             style={{
                               fontSize: '9px',
-                              fontWeight: 700,
-                              letterSpacing: '0.06em',
-                              textTransform: 'uppercase',
-                              color: item.unlocked ? tierColor : '#6B7280',
+                              fontWeight: 600,
+                              
+                              color: item.unlocked ? tierColor : '#85878B',
                             }}
                           >
                             {item.itemCategory}
@@ -790,7 +782,7 @@ export function CollectiblesInventoryView({
                               className="kd-mono"
                               style={{
                                 fontSize: '20px',
-                                fontWeight: 800,
+                                fontWeight: 600,
                                 color: tierColor,
                               }}
                             >
@@ -800,9 +792,9 @@ export function CollectiblesInventoryView({
                           <span
                             className="kd-mono"
                             style={{
-                              fontSize: '10px',
-                              fontWeight: 700,
-                              textTransform: 'uppercase',
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              
                               wordBreak: 'break-word',
                               lineHeight: 1.2,
                             }}
@@ -848,9 +840,6 @@ export function CollectiblesInventoryView({
                   inspectItem.item.rarity,
                   inspectItem.item.unlocked,
                 )}`,
-                boxShadow: inspectItem.item.unlocked
-                  ? `0 0 24px ${KICK_THEME.rarityColors[inspectItem.item.rarity]}33`
-                  : undefined,
                 opacity: inspectItem.item.unlocked ? 1 : 0.72,
                 filter: inspectItem.item.unlocked ? undefined : 'grayscale(0.3)',
               }}
@@ -867,7 +856,7 @@ export function CollectiblesInventoryView({
                   className="kd-mono"
                   style={{
                     fontSize: '36px',
-                    fontWeight: 800,
+                    fontWeight: 600,
                     color: KICK_THEME.rarityColors[inspectItem.item.rarity],
                   }}
                 >
@@ -887,8 +876,8 @@ export function CollectiblesInventoryView({
               <span className="kd-badge kd-mono">{inspectItem.item.itemCategory}</span>
               <span className="kd-badge kd-mono">
                 {inferCollectibleCatalogSource(inspectItem.item) === 'drops'
-                  ? 'Drop / Event Reward'
-                  : 'Daily Collectible'}
+                  ? 'Drop / event reward'
+                  : 'Daily collectible'}
               </span>
               <span
                 className="kd-badge kd-mono"
@@ -896,15 +885,13 @@ export function CollectiblesInventoryView({
                   inspectItem.item.unlocked
                     ? {
                         color: KICK_THEME.accent,
-                        borderColor: 'rgba(83, 252, 24, 0.35)',
                       }
                     : {
                         color: '#FBBF24',
-                        borderColor: 'rgba(251, 191, 36, 0.35)',
                       }
                 }
               >
-                {inspectItem.item.unlocked ? 'Unlocked' : 'Missing (Locked)'}
+                {inspectItem.item.unlocked ? 'Unlocked' : 'Missing'}
               </span>
             </div>
 
@@ -917,8 +904,8 @@ export function CollectiblesInventoryView({
               {inspectItem.item.unlockedAt
                 ? `Unlocked: ${formatDateTimeCompact(inspectItem.item.unlockedAt)}`
                 : inspectItem.item.unlocked
-                  ? 'Unlocked in your Kick Inventory.'
-                  : 'Not unlocked yet — keep opening Daily & 3h Watch Cases to collect this item.'}
+                  ? 'Unlocked in your Kick inventory.'
+                  : 'Not unlocked yet — keep opening daily & 3h watch cases to collect this item.'}
               {inspectItem.item.description && (
                 <div style={{ marginTop: '4px' }}>{inspectItem.item.description}</div>
               )}

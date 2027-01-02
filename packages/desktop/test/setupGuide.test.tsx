@@ -285,7 +285,7 @@ describe('setup guide rendering', () => {
         onOpenSetupGuide: noop,
       }),
     );
-    expect(html).toContain('Open Setup Guide');
+    expect(html).toContain('Open setup guide');
   });
 
   it('renders every step body, each with the action that finishes it', () => {
@@ -305,19 +305,19 @@ describe('setup guide rendering', () => {
     expect(render()).toContain('I moderate');
 
     snap.desktopConfig.roles = ['watch', 'mod'];
-    expect(render()).toContain('Sign in with Email &amp; Password');
+    expect(render()).toContain('Sign in with email &amp; password');
 
     snap.status.hasSavedSessionCookie = true;
     expect(render()).toContain('Load unpacked');
 
     snap.status.browserAuth = { phase: 'connected', extensionDetected: true };
-    expect(render()).toContain('Pick Channels');
+    expect(render()).toContain('Pick channels');
 
     snap.appState.keeperConfig.priorityChannels = ['xqc'];
-    expect(render()).toContain('Autonomous Drop Farming');
+    expect(render()).toContain('Automatic drop farming');
 
     snap.appState.keeperConfig.autoDropsEnabled = true;
-    expect(render()).toContain('Auto-Claim Finished Drops');
+    expect(render()).toContain('Auto-claim finished drops');
 
     // Optional steps never block, so the guide now opens on the welcome page;
     // the rail still reaches them.
@@ -350,6 +350,6 @@ describe('setup guide rendering', () => {
     // Nothing outstanding, so it opens on the welcome page and says so.
     expect(html).toContain('Welcome');
     expect(html).toContain('already set up');
-    expect(html).toContain('✓');
+    expect(html).toContain('kd-onboard-rail-item-done');
   });
 });

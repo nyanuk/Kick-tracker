@@ -78,7 +78,7 @@ function PingRow({ ping, onDispatch }: { ping: AutoChatMention; onDispatch: Disp
         {ping.answeredAt ? (
           <span className="kd-badge kd-pill-muted">answered</span>
         ) : (
-          <span className="kd-badge kd-pill-live">new</span>
+          <span className="kd-badge kd-pill-good">new</span>
         )}
         {draft === null && (
           <button
@@ -140,7 +140,7 @@ export function PingsPanel({
     <>
       <div className="kd-row">
         <span className="kd-meta-sm">
-          Caught while Auto-Chat is on: an @mention of your name, or a reply to your message.
+          Caught while Auto-Chat is on: an @mention of your name, or a reply to your message
         </span>
         {mentions.length > 0 && (
           <button
@@ -241,7 +241,7 @@ export function PhonePanel({
 
   return (
     <>
-      <div className="kd-row" style={{ justifyContent: 'flex-start', gap: '10px', flexWrap: 'wrap' }}>
+      <div className="kd-row" style={{ justifyContent: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
         <span
           className={
             status?.state === 'online' ? 'kd-badge kd-pill-live' : 'kd-badge kd-pill-muted'
