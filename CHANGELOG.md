@@ -4,6 +4,15 @@ All notable changes to Kicker (formerly Kick Tracker) are documented here.
 
 ## [Unreleased]
 
+### Added
+- Channel pictures in the channel list, and names shown at every window size.
+- Point at a channel to see a live picture of its stream, the title, category and viewers.
+- Player controls over the stream: play, stop, volume slider, jump to live, settings (quality, low latency, reload), pop out, theatre and fullscreen. Keys: Space, M, T, F and the up and down arrows.
+
+### Fixed
+- The taskbar could show a blank page instead of the Kicker icon after the rename.
+- A stream opened after the app started ignored the saved volume.
+
 ## [0.16.0] - 2027-01-02
 
 ### Added

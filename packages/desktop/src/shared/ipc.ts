@@ -1,3 +1,4 @@
+import type { ChannelPicture } from './channelPictures.js';
 import type { ChatUpdate } from './chat.js';
 import type { ChatModRequest, ChatModResult } from './chatMod.js';
 import type {
@@ -327,6 +328,7 @@ export const IPC_CHANNELS = {
   OPEN_CHAT: 'kick-desktop:open-chat',
   CHAT_UPDATE: 'kick-desktop:chat-update',
   MODERATE_CHAT: 'kick-desktop:moderate-chat',
+  CHANNEL_PICTURES: 'kick-desktop:channel-pictures',
 } as const;
 
 export interface DesktopUpdateCheckResult {
@@ -369,6 +371,8 @@ export interface KickDesktopApi {
   subscribeChat(listener: (update: ChatUpdate) => void): () => void;
   /** Look someone up or moderate, as the account the dashboard is showing. */
   moderateChat(slug: string, request: ChatModRequest): Promise<ChatModResult>;
+  /** Profile pictures and ids for the channel list, by slug. */
+  channelPictures?(slugs: readonly string[]): Promise<Record<string, ChannelPicture>>;
 }
 
 /**

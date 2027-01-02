@@ -1296,7 +1296,7 @@
 
       /* Nested (non-accordion) <details>: replace the native triangle with the
          app's rotating chevron so every expandable looks the same. */
-      details:not(.kd-disclosure):not(.kd-menu-popover) > summary {
+      details:not(.kd-disclosure):not(.kd-menu-popover):not(.kd-player-settings) > summary {
         list-style: none;
         display: flex;
         align-items: center;
@@ -1305,11 +1305,11 @@
         user-select: none;
       }
 
-      details:not(.kd-disclosure):not(.kd-menu-popover) > summary::-webkit-details-marker {
+      details:not(.kd-disclosure):not(.kd-menu-popover):not(.kd-player-settings) > summary::-webkit-details-marker {
         display: none;
       }
 
-      details:not(.kd-disclosure):not(.kd-menu-popover) > summary::before {
+      details:not(.kd-disclosure):not(.kd-menu-popover):not(.kd-player-settings) > summary::before {
         content: '▸';
         display: inline-flex;
         align-items: center;
@@ -1325,13 +1325,13 @@
           border-color var(--kd-fast) ease;
       }
 
-      details:not(.kd-disclosure):not(.kd-menu-popover)[open] > summary::before {
+      details:not(.kd-disclosure):not(.kd-menu-popover):not(.kd-player-settings)[open] > summary::before {
         transform: rotate(90deg);
         color: var(--kd-accent);
         border-color: rgba(83, 252, 24, 0.4);
       }
 
-      details:not(.kd-disclosure):not(.kd-menu-popover) > summary:hover::before {
+      details:not(.kd-disclosure):not(.kd-menu-popover):not(.kd-player-settings) > summary:hover::before {
         color: #EDEEEF;
       }
 
@@ -1572,7 +1572,7 @@
         position: relative;
         aspect-ratio: 16 / 9;
         width: 100%;
-        max-height: calc(100vh - 190px);
+        max-height: calc(100vh - 150px);
         background: #000;
         border-radius: 12px;
         overflow: hidden;
@@ -1622,7 +1622,13 @@
         gap: 16px;
       }
 
+      .kd-watch-meta .kd-rail-avatar {
+        width: 40px;
+        height: 40px;
+      }
+
       .kd-watch-meta-text {
+        flex: 1;
         min-width: 0;
       }
 
@@ -1654,18 +1660,6 @@
         white-space: nowrap;
       }
 
-      .kd-watch-bar {
-        display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 6px;
-      }
-
-      .kd-watch-volume {
-        width: 90px;
-        accent-color: #53FC18;
-      }
-
       .kd-watch-quality {
         width: auto;
         min-width: 92px;
@@ -1673,11 +1667,177 @@
         font-size: 12px;
       }
 
-      .kd-watch-latency {
+      /* Player controls, over the bottom of the stream */
+      .kd-watch-stage:not(.is-awake) {
+        cursor: none;
+      }
+
+      .kd-watch-stage:fullscreen {
+        max-height: none;
+        border-radius: 0;
+      }
+
+      .kd-watch-stage:focus-visible {
+        outline: 2px solid #EDEEEF;
+        outline-offset: -2px;
+      }
+
+      .kd-player-bar {
+        position: absolute;
+        inset: auto 0 0;
+        cursor: default;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 32px 12px 8px;
+        background: linear-gradient(transparent, rgba(0, 0, 0, 0.8));
+        opacity: 0;
+        transition: opacity 180ms var(--kd-ease);
+      }
+
+      .kd-watch-stage.is-awake .kd-player-bar,
+      .kd-player-bar:hover,
+      .kd-player-bar:has(:focus-visible),
+      .kd-player-bar:has(details[open]) {
+        opacity: 1;
+      }
+
+      .kd-player-btn {
+        appearance: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        width: 36px;
+        height: 36px;
+        border: none;
+        border-radius: 8px;
+        background: none;
+        color: #EDEEEF;
+        cursor: pointer;
+        list-style: none;
+        transition: background-color 120ms var(--kd-ease);
+      }
+
+      .kd-player-btn::-webkit-details-marker {
+        display: none;
+      }
+
+      .kd-player-btn:hover:not(:disabled) {
+        background: rgba(255, 255, 255, 0.14);
+      }
+
+      .kd-player-btn[aria-pressed='true'] {
+        color: #53FC18;
+      }
+
+      .kd-player-btn:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+
+      .kd-player-volume {
+        appearance: none;
+        width: 96px;
+        height: 20px;
+        margin: 0 8px 0 0;
+        background: none;
+        cursor: pointer;
+      }
+
+      .kd-player-volume::-webkit-slider-runnable-track {
+        height: 4px;
+        border-radius: 2px;
+        background: linear-gradient(
+          to right,
+          #EDEEEF var(--kd-volume),
+          rgba(255, 255, 255, 0.3) var(--kd-volume)
+        );
+      }
+
+      .kd-player-volume::-webkit-slider-thumb {
+        appearance: none;
+        width: 12px;
+        height: 12px;
+        margin-top: -4px;
+        border-radius: 50%;
+        background: #EDEEEF;
+      }
+
+      .kd-player-live {
+        appearance: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        height: 32px;
+        padding: 0 8px;
+        border: none;
+        border-radius: 8px;
+        background: none;
+        color: #EDEEEF;
+        font-size: 13px;
+        font-weight: 500;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+
+      .kd-player-live:hover {
+        background: rgba(255, 255, 255, 0.14);
+      }
+
+      .kd-player-live::before {
+        content: '';
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #A3A5A9;
+      }
+
+      .kd-player-live.is-live::before {
+        background: #53FC18;
+      }
+
+      .kd-player-latency {
+        color: #D6D7D9;
         font-size: 12px;
-        color: #A3A5A9;
         font-variant-numeric: tabular-nums;
-        min-width: 92px;
+      }
+
+      .kd-player-space {
+        flex: 1;
+      }
+
+      .kd-player-settings {
+        position: relative;
+      }
+
+      .kd-player-menu {
+        position: absolute;
+        right: 0;
+        bottom: 44px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        width: 220px;
+        padding: 12px;
+        border: 1px solid #36383B;
+        border-radius: 12px;
+        background: #1D1E21;
+        font-size: 13px;
+      }
+
+      .kd-player-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        min-height: 28px;
+      }
+
+      .kd-player-row input[type='checkbox'] {
+        width: 16px;
+        height: 16px;
+        accent-color: #53FC18;
       }
 
       .kd-watch-note {
@@ -1703,6 +1863,7 @@
         flex: 1;
         min-height: 0;
         overflow-y: auto;
+        scrollbar-width: none;
       }
 
       .kd-rail-title {
@@ -1742,6 +1903,8 @@
       }
 
       .kd-rail-avatar {
+        position: relative;
+        overflow: hidden;
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -1756,6 +1919,52 @@
 
       .kd-rail-channel.is-offline .kd-rail-avatar {
         box-shadow: none;
+      }
+
+      .kd-rail-avatar img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+
+      /* Beside the row you point at */
+      .kd-rail-preview {
+        position: fixed;
+        z-index: 40;
+        width: 300px;
+        border: 1px solid #36383B;
+        border-radius: 12px;
+        background: #1D1E21;
+        overflow: hidden;
+        pointer-events: none;
+        animation: kd-pop-in 140ms var(--kd-ease) both;
+      }
+
+      .kd-rail-preview-live {
+        display: block;
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        background: #000;
+        object-fit: cover;
+      }
+
+      .kd-rail-preview-text {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 12px;
+      }
+
+      .kd-rail-preview-title {
+        margin: -4px 12px 12px;
+        font-size: 12px;
+        color: #D6D7D9;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
       }
 
       .kd-rail-text {
@@ -1797,34 +2006,38 @@
         vertical-align: 1px;
       }
 
+      /* Names stay at every window size; the columns just get tighter. */
       @media (max-width: 1180px) {
         .kd-watch {
-          grid-template-columns: 46px minmax(0, 1fr) 300px;
+          grid-template-columns: 192px minmax(0, 1fr) 288px;
         }
 
         .kd-watch-theatre {
-          grid-template-columns: minmax(0, 1fr) 300px;
+          grid-template-columns: minmax(0, 1fr) 288px;
+        }
+      }
+
+      @media (max-width: 1000px) {
+        .kd-topnav-link {
+          padding-inline: 8px;
         }
 
-        .kd-rail-list {
-          scrollbar-width: none;
-        }
-
-        .kd-rail-list::-webkit-scrollbar {
+        /* The name matters more here; the count is in the preview. */
+        .kd-rail-channel .kd-rail-viewers {
           display: none;
         }
 
-        .kd-rail-channel {
-          justify-content: center;
-          padding: 6px 0;
+        .kd-watch {
+          grid-template-columns: 152px minmax(0, 1fr) 256px;
+          gap: 8px;
         }
 
-        .kd-rail-pick,
-        .kd-rail-title,
-        .kd-rail-text,
-        .kd-rail-viewers,
-        .kd-rail .kd-watch-note {
+        .kd-player-latency {
           display: none;
+        }
+
+        .kd-player-volume {
+          width: 64px;
         }
       }
 

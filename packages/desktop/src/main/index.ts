@@ -73,6 +73,7 @@ import {
   type PhonePing,
   type PhoneToPcMessage,
 } from './phoneLink.js';
+import { createChannelPictures } from './channelPictures.js';
 import { createLiveChat } from './liveChat.js';
 import { normalizeModRequest, type ChatModResult } from '../shared/chatMod.js';
 import { detectDefaultBrowser, type DefaultBrowserInfo } from './defaultBrowser.js';
@@ -600,6 +601,17 @@ if (!gotSingleInstanceLock) {
         },
       });
       dashboardWindow = win;
+      if (process.platform === 'win32' && app.isPackaged) {
+        // Otherwise the taskbar takes its icon from any shortcut with our app id,
+        // and one left from before a rename shows up as a blank page.
+        win.setAppDetails({
+          appId: 'com.kicktracker.desktop',
+          appIconPath: process.execPath,
+          appIconIndex: 0,
+          relaunchCommand: `"${process.execPath}"`,
+          relaunchDisplayName: 'Kicker',
+        });
+      }
 
       win.webContents.setWindowOpenHandler((details) => {
         if (/^https?:\/\//i.test(details.url)) {
@@ -1240,6 +1252,7 @@ if (!gotSingleInstanceLock) {
       },
     });
     app.on('before-quit', () => liveChat.close());
+    const channelPictures = createChannelPictures({ fetchFn: net.fetch as typeof fetch });
 
     // Dashboard IPC handlers (strictly verified against dashboard webContents id)
     const assertFromDashboard = (event: IpcMainInvokeEvent): void => {
@@ -1415,6 +1428,11 @@ if (!gotSingleInstanceLock) {
     ipcMain.handle(IPC_CHANNELS.OPEN_CHAT, (event, slug: unknown): void => {
       assertFromDashboard(event);
       liveChat.open(typeof slug === 'string' ? slug : null);
+    });
+
+    ipcMain.handle(IPC_CHANNELS.CHANNEL_PICTURES, async (event, slugs: unknown) => {
+      assertFromDashboard(event);
+      return channelPictures.get(Array.isArray(slugs) ? slugs : []);
     });
 
     ipcMain.handle(

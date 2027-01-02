@@ -16,6 +16,16 @@ const PATHS = {
   gift: ['M3 8h18v4H3z', 'M12 8v13', 'M19 12v9H5v-9', 'M12 8C9 8 7 7 7 5.5S9.5 3 12 8c2.500-5 5-4 5-2.500S15 8 12 8'],
   star: ['m12 3 2.700 5.700 6.300.9-4.500 4.400 1 6.200L12 17.300 6.500 20.200l1-6.200L3 9.600l6.300-.9Z'],
   video: ['m16 13 5 3V8l-5 3', 'M3 6h13v12H3z'],
+  play: ['M7 4v16l13-8Z'],
+  pause: ['M8 5v14', 'M16 5v14'],
+  stop: ['M6 6h12v12H6z'],
+  volume: ['M11 5 6 9H3v6h3l5 4Z', 'M15.5 8.500a5 5 0 0 1 0 7', 'M18.500 5.500a9 9 0 0 1 0 13'],
+  muted: ['M11 5 6 9H3v6h3l5 4Z', 'm22 9-6 6', 'm16 9 6 6'],
+  settings: ['M4 7h9', 'M17 7h3', 'M4 17h3', 'M11 17h9', 'M15 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z', 'M9 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z'],
+  popout: ['M21 10V5H3v14h7', 'M13 13h8v6h-8z'],
+  theatre: ['M3 6h18v12H3z', 'M15 6v12'],
+  expand: ['M8 3H3v5', 'M16 3h5v5', 'M8 21H3v-5', 'M16 21h5v-5'],
+  shrink: ['M3 8h5V3', 'M21 8h-5V3', 'M3 16h5v5', 'M21 16h-5v5'],
 } as const;
 
 export type IconName = keyof typeof PATHS;
