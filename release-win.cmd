@@ -128,11 +128,13 @@ choice /C YN /T 60 /D N /M "Publish v%APP_VERSION% to GitHub for in-app update (
 if errorlevel 2 goto :install
 git push origin HEAD || goto :fail
 git push origin "v%APP_VERSION%" || goto :fail
+rem The app reads this checksum when GitHub's API limit is used up.
+powershell -NoProfile -Command "(Get-FileHash -LiteralPath '%INSTALLER%' -Algorithm SHA256).Hash.ToLower() | Set-Content -LiteralPath '%INSTALLER%.sha256' -Encoding ascii" || goto :fail
 gh release view "v%APP_VERSION%" >nul 2>&1
 if errorlevel 1 (
-  gh release create "v%APP_VERSION%" "%INSTALLER%" --title "Kicker v%APP_VERSION%" --notes "See CHANGELOG.md." || goto :fail
+  gh release create "v%APP_VERSION%" "%INSTALLER%" "%INSTALLER%.sha256" --title "Kicker v%APP_VERSION%" --notes "See CHANGELOG.md." || goto :fail
 ) else (
-  gh release upload "v%APP_VERSION%" "%INSTALLER%" --clobber || goto :fail
+  gh release upload "v%APP_VERSION%" "%INSTALLER%" "%INSTALLER%.sha256" --clobber || goto :fail
 )
 echo Published v%APP_VERSION%. The app will offer it on its next update check.
 

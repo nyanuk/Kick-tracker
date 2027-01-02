@@ -211,3 +211,34 @@ describe('downloadInstallerToTemp', () => {
     ).rejects.toThrow('403');
   });
 });
+
+describe('when the GitHub API limit is used up', () => {
+  const SHA = 'a'.repeat(64);
+  const limited = (sum: Response) =>
+    vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.startsWith('https://api.github.com/')) return jsonResponse({}, 403);
+      if (url.endsWith('.sha256')) return sum;
+      const page = new Response('<html>');
+      Object.defineProperty(page, 'url', {
+        value: 'https://github.com/nyanuk/kicker/releases/tag/v0.3.0',
+      });
+      return page;
+    }) as unknown as typeof fetch;
+
+  it('reads the version and checksum from the release pages', async () => {
+    const result = await checkForAppUpdate('0.2.0', null, limited(new Response(`${SHA}  Kick-Tracker-Setup.exe\n`)));
+    expect(result).toMatchObject({
+      ok: true,
+      latestVersion: '0.3.0',
+      updateAvailable: true,
+      downloadUrl: INSTALLER_BROWSER_URL,
+      sha256: SHA,
+    });
+  });
+
+  it('still tells about the update when there is no checksum file', async () => {
+    const result = await checkForAppUpdate('0.2.0', null, limited(new Response('', { status: 404 })));
+    expect(result).toMatchObject({ ok: true, updateAvailable: true, sha256: null });
+  });
+});

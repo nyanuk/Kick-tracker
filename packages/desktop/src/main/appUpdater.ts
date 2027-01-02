@@ -52,6 +52,38 @@ function normalizeToken(token?: string | null): string | null {
 }
 
 /**
+ * The same answer from GitHub's ordinary web pages. The API allows 60 requests an
+ * hour per internet address, which a shared address can use up without us.
+ * The checksum is its own small file next to the installer.
+ */
+async function checkWithoutApi(
+  base: DesktopUpdateCheckResult,
+  fetchImpl: typeof fetch,
+): Promise<DesktopUpdateCheckResult | null> {
+  try {
+    const headers = { 'User-Agent': 'KickTracker' };
+    // "latest" redirects to the page of the newest release, which names its tag.
+    const page = await fetchImpl(`${GITHUB_RELEASES_URL}/latest`, { headers, redirect: 'follow' });
+    void page.body?.cancel().catch(() => undefined);
+    const tag = /\/releases\/tag\/(v?\d+\.\d+\.\d+)$/.exec(page.url)?.[1];
+    if (!page.ok || !tag) return null;
+    const latestVersion = tag.replace(/^v/i, '');
+    const downloadUrl = `${GITHUB_RELEASES_URL}/download/${tag}/${INSTALLER_ASSET_NAME}`;
+    const updateAvailable = compareSemver(latestVersion, base.currentVersion) > 0;
+    let sha256: string | null = null;
+    if (updateAvailable) {
+      const sum = await fetchImpl(`${downloadUrl}.sha256`, { headers, redirect: 'follow' });
+      if (sum.ok) {
+        sha256 = /^([0-9a-f]{64})\b/i.exec((await sum.text()).trim())?.[1]?.toLowerCase() ?? null;
+      }
+    }
+    return { ...base, ok: true, latestVersion, updateAvailable, releaseUrl: page.url, downloadUrl, sha256 };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Query GitHub for the latest release and report whether it is newer than
  * `currentVersion`. Never throws; failures are reported via `ok: false`.
  */
@@ -89,6 +121,10 @@ export async function checkForAppUpdate(
   }
 
   if (!res.ok) {
+    if (res.status === 403 || res.status === 429) {
+      const fromWeb = await checkWithoutApi(base, fetchImpl);
+      if (fromWeb) return fromWeb;
+    }
     if ((res.status === 401 || res.status === 404) && !authToken) {
       return { ...base, error: PRIVATE_REPO_ERROR };
     }
