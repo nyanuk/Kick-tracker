@@ -43,6 +43,8 @@ export interface DesktopConfig {
    * release accumulated HLS buffers and JS heap. 0 disables the recycle.
    */
   workerRecycleHours: number;
+  /** Download new versions and install them when the app is idle or closed. */
+  autoUpdateEnabled: boolean;
   /** Optional GitHub token (Contents: Read) used to check/download private-repo releases. */
   githubUpdateToken: string | null;
   /** Optional Discord Bot token used by Badge Radar to read a badge-alert channel. */
@@ -134,6 +136,7 @@ export function createDefaultDesktopConfig(): DesktopConfig {
     autoStartOnIdleEnabled: true,
     autoStartOnIdleMinutes: 30,
     workerRecycleHours: 6,
+    autoUpdateEnabled: true,
     githubUpdateToken: null,
     discordBotToken: null,
     discordChannelId: null,
@@ -259,6 +262,10 @@ export function normalizeDesktopConfig(raw: unknown): DesktopConfig {
     autoStartOnIdleEnabled,
     autoStartOnIdleMinutes,
     workerRecycleHours,
+    autoUpdateEnabled:
+      typeof raw.autoUpdateEnabled === 'boolean'
+        ? raw.autoUpdateEnabled
+        : defaults.autoUpdateEnabled,
     githubUpdateToken,
     discordBotToken,
     discordChannelId,

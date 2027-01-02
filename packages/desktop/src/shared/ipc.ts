@@ -189,6 +189,8 @@ export interface DesktopRuntimeStatus {
   autoChatStatus: string | null;
   /** Twitch worker status; attached by the main process when Twitch support is loaded. */
   twitch?: TwitchRuntimeStatus;
+  /** A newer app version; attached by the main process. */
+  appUpdate?: AppUpdateStatus;
   /** Badge Radar scan results; attached by the main process when loaded. */
   badgeRadar?: BadgeRadarStatus;
   /** Phone app link; attached by the main process. */
@@ -331,6 +333,13 @@ export const IPC_CHANNELS = {
   CHANNEL_PICTURES: 'kick-desktop:channel-pictures',
 } as const;
 
+/** A newer version, and how far along installing it is. */
+export interface AppUpdateStatus {
+  phase: 'none' | 'available' | 'downloading' | 'ready';
+  version: string | null;
+  downloadUrl: string | null;
+}
+
 export interface DesktopUpdateCheckResult {
   ok: boolean;
   currentVersion: string;
@@ -338,6 +347,8 @@ export interface DesktopUpdateCheckResult {
   updateAvailable: boolean;
   releaseUrl: string;
   downloadUrl: string | null;
+  /** What GitHub says the installer hashes to, when it says so. */
+  sha256?: string | null;
   error?: string;
 }
 

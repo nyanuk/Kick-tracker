@@ -258,6 +258,12 @@ export function SettingsTab({
     if (!res.ok) setSettingsError(res.error);
   };
 
+  const handleAutoUpdateToggle = async (checked: boolean): Promise<void> => {
+    setSettingsError(null);
+    const res = await onUpdateDesktopConfig({ autoUpdateEnabled: checked });
+    if (!res.ok) setSettingsError(res.error);
+  };
+
   const handleIdleMinutesChange = async (rawValue: string): Promise<void> => {
     setIdleMinutesDraft(rawValue);
     if (rawValue.trim() === '') return;
@@ -1571,6 +1577,21 @@ export function SettingsTab({
               Up to date (v{updateResult.currentVersion})
             </div>
           ) : null}
+
+          <label className="kd-toggle-row" style={{ marginBottom: '12px' }}>
+            <div>
+              <div style={{ fontWeight: 600 }}>Install updates automatically</div>
+              <div className="kd-muted" style={{ fontSize: '12px' }}>
+                Downloads in the background. Installs when you quit, or after 5 minutes away with
+                nothing farming or playing.
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={desktopConfig.autoUpdateEnabled}
+              onChange={(e) => void handleAutoUpdateToggle(e.target.checked)}
+            />
+          </label>
 
           <label className="kd-field">
             <span>GitHub token (private repo)</span>

@@ -99,6 +99,7 @@ describe('checkForAppUpdate', () => {
       updateAvailable: true,
       releaseUrl: RELEASE_HTML_URL,
       downloadUrl: INSTALLER_BROWSER_URL,
+      sha256: null,
     });
   });
 

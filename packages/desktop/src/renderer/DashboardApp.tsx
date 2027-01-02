@@ -10,7 +10,6 @@ import type {
   DesktopImportDialogResult,
   DesktopRendererAction,
   DesktopStateSnapshot,
-  DesktopUpdateCheckResult,
 } from '../shared/ipc.js';
 import type { KickAccountId } from '../shared/kickAccounts.js';
 import { KICK_THEME } from './theme.js';
@@ -167,35 +166,9 @@ export function DashboardApp({
     section: SettingsSectionFilter;
     nonce: number;
   } | null>(null);
-  const [availableUpdate, setAvailableUpdate] = useState<DesktopUpdateCheckResult | null>(null);
-  const [updateBannerDismissed, setUpdateBannerDismissed] = useState<boolean>(false);
+  const [dismissedUpdate, setDismissedUpdate] = useState<string | null>(null);
   const [installingUpdate, setInstallingUpdate] = useState<boolean>(false);
   const { toasts, pushToast, dismissToast } = useToasts();
-
-  // Background update check: on mount and every 6 hours (live app only).
-  useEffect(() => {
-    if (initialSnapshot !== undefined) return;
-    let mounted = true;
-    const check = async (): Promise<void> => {
-      const api = getKickDesktopApi();
-      if (!api) return;
-      try {
-        const res = await api.checkForUpdates();
-        if (mounted && res.ok && res.updateAvailable && res.downloadUrl) {
-          setAvailableUpdate(res);
-          setUpdateBannerDismissed(false);
-        }
-      } catch {
-        // Silent in the background; Settings shows explicit check errors.
-      }
-    };
-    void check();
-    const timer = setInterval(() => void check(), 6 * 60 * 60 * 1000);
-    return () => {
-      mounted = false;
-      clearInterval(timer);
-    };
-  }, [initialSnapshot]);
 
 
   // First run: open the setup guide once, as soon as the first snapshot lands.
@@ -466,7 +439,7 @@ export function DashboardApp({
   };
 
   const handleInstallUpdate = async (): Promise<void> => {
-    const downloadUrl = availableUpdate?.downloadUrl;
+    const downloadUrl = snapshot?.status.appUpdate?.downloadUrl;
     if (!downloadUrl || installingUpdate) return;
     const api = getKickDesktopApi();
     if (!api) {
@@ -492,8 +465,12 @@ export function DashboardApp({
     }
   };
 
-  const dismissUpdateBanner = (): void => setUpdateBannerDismissed(true);
-  const visibleUpdate = updateBannerDismissed ? null : availableUpdate;
+  const appUpdate = snapshot?.status.appUpdate;
+  const visibleUpdate =
+    appUpdate?.version && appUpdate.phase !== 'none' && appUpdate.version !== dismissedUpdate
+      ? appUpdate
+      : null;
+  const dismissUpdateBanner = (): void => setDismissedUpdate(appUpdate?.version ?? null);
 
   const dropsBadgeCount = (status.dropsCampaigns ?? []).filter(
     (c) => c.status === 'active' || c.status === 'upcoming',
@@ -1230,18 +1207,30 @@ export function DashboardApp({
           <div className="kd-update-banner-text">
             <span className="kd-update-banner-dot" aria-hidden="true" />
             <span>
-              <strong>Update available:</strong> v{visibleUpdate.latestVersion}{' '}
-              <span className="kd-muted">(current v{visibleUpdate.currentVersion})</span>
+              <strong>
+                {`Kicker ${visibleUpdate.version} ${visibleUpdate.phase === 'ready' ? 'is ready' : 'is available'}`}
+              </strong>{' '}
+              <span className="kd-muted">
+                {visibleUpdate.phase === 'downloading'
+                  ? 'Downloading'
+                  : visibleUpdate.phase === 'ready' && snapshot?.desktopConfig.autoUpdateEnabled
+                    ? 'Installs when Kicker is idle, or when you quit'
+                    : ''}
+              </span>
             </span>
           </div>
           <div className="kd-update-banner-actions">
             <button
               type="button"
               className="kd-btn kd-btn-primary"
-              disabled={installingUpdate}
+              disabled={installingUpdate || visibleUpdate.phase === 'downloading'}
               onClick={() => void handleInstallUpdate()}
             >
-              {installingUpdate ? 'Downloading…' : 'Download & install'}
+              {visibleUpdate.phase === 'ready'
+                ? 'Restart to update'
+                : installingUpdate || visibleUpdate.phase === 'downloading'
+                  ? 'Downloading…'
+                  : 'Download and install'}
             </button>
             <button type="button" className="kd-btn" onClick={dismissUpdateBanner}>
               Later

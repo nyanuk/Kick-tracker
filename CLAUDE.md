@@ -58,6 +58,9 @@ Chrome MV3 companion extension. npm workspaces monorepo.
   minute. Any extra parameter gets a 400; put a cache marker after `#`.
 
 ## Conventions and gotchas
+- Updates: `src/main/autoUpdater.ts` runs the setup file with `/S --updated` (plus
+  `--force-run` to reopen). It needs a GitHub release with `Kick-Tracker-Setup.exe`
+  attached, so a version reaches the user only once it is published. Ask first.
 - Blank taskbar icon: look for another Start menu shortcut with the app id
   `com.kicktracker.desktop` (an old `Electron.lnk` did this once).
 - Never run `release-win.cmd` unattended: its last prompt installs by itself after 30s.

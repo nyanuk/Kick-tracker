@@ -63,6 +63,11 @@ import {
   downloadInstallerToTemp,
   GITHUB_RELEASES_URL,
 } from './appUpdater.js';
+import {
+  createAutoUpdater,
+  shouldStayHiddenAfterUpdate,
+  type AutoUpdater,
+} from './autoUpdater.js';
 import { createBadgeRadarScanner, type BadgeRadarScanner } from './badgeRadarScanner.js';
 import { createBrowserAuthBridge, type BrowserAuthBridge } from './browserAuthBridge.js';
 import {
@@ -206,6 +211,7 @@ if (!gotSingleInstanceLock) {
 
   void app.whenReady().then(async () => {
     const dataDir = app.getPath('userData');
+    const updatesDir = path.join(dataDir, 'updates');
     const workerLogPath = path.join(dataDir, 'worker-net.log');
     // Keep worker-net.log bounded: above 512 KB, keep only the last ~64 KB.
     const WORKER_LOG_MAX_BYTES = 512 * 1024;
@@ -361,6 +367,8 @@ if (!gotSingleInstanceLock) {
         };
       });
 
+    let autoUpdaterRef: AutoUpdater | null = null;
+
     const attachAllStatus = (snapshot: DesktopStateSnapshot): DesktopStateSnapshot => {
       const activeTwitch = twitchFor(activeAccountId);
       const withTwitch = activeTwitch ? activeTwitch.keeper.attachStatus(snapshot) : snapshot;
@@ -379,6 +387,7 @@ if (!gotSingleInstanceLock) {
           ...withAccounts.status,
           ...(badgeRadarRef ? { badgeRadar: badgeRadarRef.getStatus() } : {}),
           ...(phoneLinkRef ? { phoneLink: phoneLinkRef.getStatus() } : {}),
+          ...(autoUpdaterRef ? { appUpdate: autoUpdaterRef.getStatus() } : {}),
           ...(streamAllyRef ? { streamAlly: streamAllyRef.getStatus() } : {}),
           ...(activeTwitch ? { twitchBrowserAuth: activeTwitch.authBridge.getStatus() } : {}),
         },
@@ -1242,6 +1251,53 @@ if (!gotSingleInstanceLock) {
       tray.destroy();
     });
 
+    /** Updates never cut off farming, a stream, a sign-in or someone at the computer. */
+    const UPDATE_IDLE_SECONDS = 5 * 60;
+    const isIdleForUpdate = (): boolean => {
+      if (powerMonitor.getSystemIdleTime() < UPDATE_IDLE_SECONDS) return false;
+      for (const runtime of enabledRuntimes()) {
+        const snap = lastSnapshotByAccount.get(runtime.accountId);
+        if (!snap) return false;
+        if (snap.appState.keeperConfig.enabled || snap.status.watch.slug) return false;
+        if (snap.status.inAppLoginPending || snap.status.browserAuth.phase === 'waiting') return false;
+      }
+      return [...twitchAccounts.values()].every(
+        (twitch) =>
+          !twitch.keeper.getState().config.enabled &&
+          !twitch.keeper.getRuntimeStatus().inAppLoginPending &&
+          twitch.authBridge.getStatus().phase !== 'waiting',
+      );
+    };
+    const autoUpdater = createAutoUpdater({
+      currentVersion: app.getVersion(),
+      dir: updatesDir,
+      check: () => checkForAppUpdate(app.getVersion(), currentConfig.githubUpdateToken),
+      download: (url, dir) => downloadInstallerToTemp(url, dir, currentConfig.githubUpdateToken),
+      isEnabled: () => currentConfig.autoUpdateEnabled,
+      isIdle: isIdleForUpdate,
+      isWindowHidden: () => !dashboardOpenAtQuit,
+      quit: () => {
+        isQuitting = true;
+        app.quit();
+      },
+      onStatus: () => {
+        const snap = lastSnapshotByAccount.get(activeAccountId);
+        if (snap && !isQuitting) publishAccountSnapshot(activeAccountId, snap);
+      },
+      log: appendWorkerLog,
+    });
+    autoUpdaterRef = autoUpdater;
+    // By the quit event the window is gone, so note it on the way there.
+    let dashboardOpenAtQuit = true;
+    app.on('before-quit', () => {
+      dashboardOpenAtQuit = Boolean(
+        dashboardWindow && !dashboardWindow.isDestroyed() && dashboardWindow.isVisible(),
+      );
+    });
+    app.on('quit', () => autoUpdater.handleQuit());
+    // A development copy has no installer to replace it with.
+    if (app.isPackaged && process.platform === 'win32') autoUpdater.start();
+
     // Chat is pushed on its own channel: it is far too chatty for snapshots.
     const liveChat = createLiveChat({
       fetchFn: net.fetch as typeof fetch,
@@ -1400,6 +1456,8 @@ if (!gotSingleInstanceLock) {
           if (typeof downloadUrl !== 'string' || !downloadUrl) {
             return { ok: false, error: 'Missing update download URL.' };
           }
+          if (app.isPackaged && (await autoUpdater.installNow())) return { ok: true };
+          autoUpdater.standDown();
           const desktopConfig = await configStore.loadDesktopConfig();
           const tempDir = await fs.mkdtemp(path.join(app.getPath('temp'), 'kick-tracker-update-'));
           const installerPath = await downloadInstallerToTemp(
@@ -1590,7 +1648,10 @@ if (!gotSingleInstanceLock) {
       (await activeRuntime().engine.getSnapshot());
     publishAccountSnapshot(activeAccountId, startupSnapshot);
 
-    if (!startupSnapshot.desktopConfig.startMinimizedToTray) {
+    if (
+      !startupSnapshot.desktopConfig.startMinimizedToTray &&
+      !shouldStayHiddenAfterUpdate(updatesDir, process.argv)
+    ) {
       openOrFocusDashboard();
     }
 

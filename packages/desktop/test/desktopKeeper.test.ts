@@ -660,6 +660,7 @@ describe('desktopKeeperEngine', () => {
       githubUpdateToken: null,
       phoneLink: null,
       streamAllyBadgesEnabled: true,
+      autoUpdateEnabled: true,
       setupGuideCompleted: false,
       roles: [],
       modTimeoutMinutes: [1, 10, 60, 1440],

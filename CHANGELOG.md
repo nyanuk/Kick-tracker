@@ -4,6 +4,10 @@ All notable changes to Kicker (formerly Kick Tracker) are documented here.
 
 ## [Unreleased]
 
+### Added
+- Updates install by themselves, without the setup window: when you quit, or after 5 minutes away with nothing farming or playing. Each download is checked against GitHub first. Switch it off in Settings, About.
+- A Restart to update button for installing right away.
+
 ## [0.16.2] - 2027-01-02
 
 ### Fixed

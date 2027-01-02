@@ -15,6 +15,7 @@ interface GithubReleaseAsset {
   name?: unknown;
   url?: unknown;
   browser_download_url?: unknown;
+  digest?: unknown;
 }
 
 interface GithubRelease {
@@ -115,7 +116,10 @@ export async function checkForAppUpdate(
   const assets = Array.isArray(release.assets) ? (release.assets as GithubReleaseAsset[]) : [];
   const installer = assets.find((asset) => asset?.name === INSTALLER_ASSET_NAME);
   let downloadUrl: string | null = null;
+  let sha256: string | null = null;
   if (installer) {
+    const digest = typeof installer.digest === 'string' ? installer.digest : '';
+    sha256 = /^sha256:([0-9a-f]{64})$/i.exec(digest)?.[1]?.toLowerCase() ?? null;
     const apiUrl = typeof installer.url === 'string' ? installer.url : null;
     const browserUrl =
       typeof installer.browser_download_url === 'string' ? installer.browser_download_url : null;
@@ -129,6 +133,7 @@ export async function checkForAppUpdate(
     updateAvailable: compareSemver(latestVersion, currentVersion) > 0,
     releaseUrl,
     downloadUrl,
+    sha256,
   };
 }
 
