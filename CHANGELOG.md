@@ -4,6 +4,11 @@ All notable changes to Kicker (formerly Kick Tracker) are documented here.
 
 ## [Unreleased]
 
+## [0.16.2] - 2027-01-02
+
+### Fixed
+- The app looks for updates by itself, when it opens and every 6 hours, without a GitHub token.
+
 ## [0.16.1] - 2027-01-02
 
 ### Added

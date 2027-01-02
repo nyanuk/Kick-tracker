@@ -172,10 +172,9 @@ export function DashboardApp({
   const [installingUpdate, setInstallingUpdate] = useState<boolean>(false);
   const { toasts, pushToast, dismissToast } = useToasts();
 
-  // Background update check: on mount and every 6 hours (live app only, needs a token).
-  const updateToken = snapshot?.desktopConfig.githubUpdateToken ?? null;
+  // Background update check: on mount and every 6 hours (live app only).
   useEffect(() => {
-    if (initialSnapshot !== undefined || !updateToken) return;
+    if (initialSnapshot !== undefined) return;
     let mounted = true;
     const check = async (): Promise<void> => {
       const api = getKickDesktopApi();
@@ -196,7 +195,7 @@ export function DashboardApp({
       mounted = false;
       clearInterval(timer);
     };
-  }, [initialSnapshot, updateToken]);
+  }, [initialSnapshot]);
 
 
   // First run: open the setup guide once, as soon as the first snapshot lands.
