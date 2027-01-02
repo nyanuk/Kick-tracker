@@ -10,7 +10,6 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import {
-  parseChatMessage,
   plainChatText,
   readableNameColor,
   type ChatBadge,
@@ -43,7 +42,11 @@ import { ChatterList } from './ChatterList.js';
 import { useChatters } from './chatters.js';
 import { chatTime } from './chatTime.js';
 import { MessageMenu } from './MessageMenu.js';
+import { MessageText } from './MessageText.js';
 import { ModLog } from './ModLog.js';
+import { PinnedMessage } from './PinnedMessage.js';
+import { RewardsPanel } from './RewardsPanel.js';
+import type { Rewards } from './useRewards.js';
 import { UserCard } from './UserCard.js';
 import type { Moderation } from './useModeration.js';
 
@@ -121,7 +124,35 @@ export const ChatRow = memo(function ChatRow({
   onModerate,
   timeoutMinutes = [],
 }: ChatRowProps) {
-  const parts = useMemo(() => parseChatMessage(line.text, emotes), [line.text, emotes]);
+  if (line.event?.kind === 'notice') {
+    return (
+      <div className="kd-chat-line kd-muted">
+        <span className="kd-chat-time">{chatTime(line.at)}</span>
+        {line.text}
+      </div>
+    );
+  }
+  if (line.event) {
+    return (
+      <div
+        className="kd-chat-line kd-chat-redeem"
+        style={{ borderLeftColor: line.event.color ?? '#A3A5A9' }}
+      >
+        <div>
+          <span className="kd-muted kd-chat-time">{chatTime(line.at)}</span>
+          <button
+            type="button"
+            className="kd-chat-name-btn kd-chat-name"
+            onClick={() => onUser?.(line.sender)}
+          >
+            {line.sender}
+          </button>{' '}
+          claimed <strong>{line.event.title}</strong>
+        </div>
+        {line.text && <MessageText text={line.text} emotes={emotes} />}
+      </div>
+    );
+  }
   return (
     <div
       className={`kd-chat-line${removed ? ' is-removed' : ''}${pinged ? ' is-ping' : ''}`}
@@ -131,7 +162,15 @@ export const ChatRow = memo(function ChatRow({
         onMenu(line, e.clientX, e.clientY);
       }}
     >
-      {line.replyTo && <div className="kd-muted kd-chat-reply">↪ replying to @{line.replyTo}</div>}
+      {line.replyTo && (
+        <div
+          className="kd-muted kd-chat-reply"
+          title={line.replyText && plainChatText(line.replyText)}
+        >
+          Replying to <span>@{line.replyTo}</span>
+          {line.replyText && `: ${plainChatText(line.replyText)}`}
+        </div>
+      )}
       <span className="kd-muted kd-chat-time">{chatTime(line.at)}</span>
       {line.badges.map((badge, i) => (
         <Badge key={`${badge.id}-${i}`} badge={badge} />
@@ -147,30 +186,7 @@ export const ChatRow = memo(function ChatRow({
         {line.sender}
       </button>
       <span className="kd-muted">: </span>
-      <span className="kd-chat-text">
-        {parts.map((part, i) => {
-          if (part.kind === 'text') return <span key={i}>{part.text}</span>;
-          if (part.kind === 'mention') {
-            return (
-              <strong key={i} className="kd-chat-mention">
-                {part.text}
-              </strong>
-            );
-          }
-          return (
-            <span
-              key={i}
-              className="kd-chat-emote"
-              title={[part.name, ...part.overlays.map((o) => o.name)].join(' + ')}
-            >
-              <img src={part.url} alt={part.name} />
-              {part.overlays.map((overlay, j) => (
-                <img key={j} className="kd-chat-overlay" src={overlay.url} alt={overlay.name} />
-              ))}
-            </span>
-          );
-        })}
-      </span>
+      <MessageText text={line.text} emotes={emotes} />
       {removed && <span className="kd-muted kd-chat-removed-tag"> (removed)</span>}
       {onModerate && (
         <span className="kd-chat-mod" role="group" aria-label={`Moderate ${line.sender}`}>
@@ -218,6 +234,7 @@ export interface ChatPanelProps {
   moderation?: Moderation;
   timeoutMinutes?: readonly number[];
   onHide?: () => void;
+  rewards?: Rewards;
   /** The signed-in account, whose own lines get no ban button. */
   myUsername?: string | null;
 }
@@ -238,6 +255,7 @@ interface Completing {
 /** Kick refuses to moderate the streamer, and nobody bans themselves. */
 function canActOn(line: ChatLine, myUsername: string | null): boolean {
   return (
+    !line.event &&
     line.sender.toLowerCase() !== myUsername?.toLowerCase() &&
     !line.badges.some((badge) => badge.id === 'broadcaster')
   );
@@ -272,6 +290,7 @@ export function ChatPanel({
   moderation,
   timeoutMinutes = [],
   onHide,
+  rewards,
   myUsername = null,
 }: ChatPanelProps) {
   const logRef = useRef<HTMLDivElement | null>(null);
@@ -293,6 +312,7 @@ export function ChatPanel({
   const [ownDeletes, setOwnDeletes] = useState<ReadonlySet<string>>(() => new Set());
 
   const [menu, setMenu] = useState<{ line: ChatLine; x: number; y: number } | null>(null);
+  const [rewardsOpen, setRewardsOpen] = useState(false);
   const [replyTo, setReplyTo] = useState<ChatLine | null>(null);
   const [completing, setCompleting] = useState<Completing | null>(null);
   /** Kick emotes put in from the list, by name, with the code Kick needs. */
@@ -438,6 +458,7 @@ export function ChatPanel({
     setView('chat');
     setOwnDeletes(new Set());
     setMenu(null);
+    setRewardsOpen(false);
     setReplyTo(null);
     setCompleting(null);
     pickedRef.current.clear();
@@ -593,6 +614,14 @@ export function ChatPanel({
           onChange={(patch) => void moderate({ type: 'modes', patch })}
         />
       )}
+      {chat.pin && view === 'chat' && (
+        <PinnedMessage
+          key={chat.pin.line.id}
+          pin={chat.pin}
+          emotes={chat.emotes}
+          onUser={setCardUser}
+        />
+      )}
       <div className="kd-chat-body">
         {cardUser && ask && (
           <UserCard
@@ -693,6 +722,19 @@ export function ChatPanel({
           ))}
         </ul>
       )}
+      {rewardsOpen && rewards && ask && (
+        <RewardsPanel
+          rewards={rewards.rewards}
+          points={rewards.points}
+          ask={ask}
+          onClose={() => setRewardsOpen(false)}
+          onClaimed={(reward) => {
+            setRewardsOpen(false);
+            setNotice({ text: `Claimed ${reward.title}` });
+            void rewards.refresh();
+          }}
+        />
+      )}
       {completing && (
         <ul className="kd-chat-suggest" role="listbox" aria-label="Suggestions">
           {(() => {
@@ -771,6 +813,23 @@ export function ChatPanel({
           Chat
         </button>
       </form>
+      {rewards && ask && rewards.rewards.length > 0 && (
+        <button
+          type="button"
+          className="kd-chat-points"
+          aria-expanded={rewardsOpen}
+          onClick={() => {
+            if (!rewardsOpen) void rewards.refresh();
+            setRewardsOpen((open) => !open);
+          }}
+        >
+          <Icon name="gift" />
+          <span>Rewards</span>
+          {rewards.points !== null && (
+            <span className="kd-muted">{rewards.points.toLocaleString()} points</span>
+          )}
+        </button>
+      )}
       {menu && (
         <MessageMenu
           x={menu.x}

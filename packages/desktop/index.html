@@ -2222,6 +2222,161 @@
         background: #2F3034;
       }
 
+      .kd-chat-reply {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .kd-chat-reply span {
+        color: #D6D7D9;
+      }
+
+      .kd-chat-link {
+        color: inherit;
+        text-decoration: underline;
+        text-decoration-color: #6F7176;
+      }
+
+      .kd-chat-link:hover {
+        text-decoration-color: currentColor;
+      }
+
+      .kd-chat-redeem {
+        margin: 4px -12px;
+        padding: 4px 12px 4px 10px;
+        border-left: 2px solid;
+        background: #1F2023;
+      }
+
+      .kd-chat-redeem strong {
+        font-weight: 600;
+      }
+
+      .kd-chat-pin {
+        padding: 8px 12px;
+        border-bottom: 1px solid #28292C;
+        background: #1D1E21;
+        font-size: 13px;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+      }
+
+      .kd-chat-pin header {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 12px;
+      }
+
+      .kd-chat-pin header > span {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .kd-chat-pin-text {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+      }
+
+      .kd-chat-pin.is-open .kd-chat-pin-text {
+        display: block;
+        max-height: 200px;
+        overflow-y: auto;
+      }
+
+      .kd-chat-points {
+        appearance: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: -4px 12px 8px;
+        padding: 4px;
+        border: none;
+        border-radius: 8px;
+        background: none;
+        color: #D6D7D9;
+        font: inherit;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        cursor: pointer;
+      }
+
+      .kd-chat-points:hover,
+      .kd-chat-points[aria-expanded='true'] {
+        background: #28292C;
+        color: #EDEEEF;
+      }
+
+      .kd-rewards {
+        padding: 8px 12px;
+        border-top: 1px solid #28292C;
+        font-size: 13px;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+      }
+
+      .kd-rewards header {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .kd-rewards header strong {
+        flex: 1;
+        font-weight: 600;
+      }
+
+      .kd-rewards ul {
+        max-height: 240px;
+        margin: 4px -8px 0;
+        padding: 0;
+        overflow-y: auto;
+        list-style: none;
+      }
+
+      .kd-rewards li button > span:first-of-type {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .kd-rewards li .kd-muted {
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .kd-rewards li i {
+        flex-shrink: 0;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+      }
+
+      .kd-rewards li .is-locked {
+        color: #8A8C90;
+      }
+
+      .kd-rewards form,
+      .kd-rewards label {
+        display: grid;
+        gap: 8px;
+      }
+
+      .kd-rewards form {
+        padding: 4px 0;
+      }
+
+      .kd-rewards p {
+        margin: 0;
+        color: #D6D7D9;
+        white-space: pre-line;
+      }
+
       .kd-chatters {
         display: flex;
         flex-direction: column;
@@ -2241,6 +2396,7 @@
       }
 
       .kd-chatters li button,
+      .kd-rewards li button,
       .kd-chat-suggest button,
       .kd-context-menu button {
         appearance: none;
@@ -2278,6 +2434,7 @@
       }
 
       .kd-chatters li button:hover,
+      .kd-rewards li button:hover,
       .kd-chat-suggest button:hover,
       .kd-chat-suggest [aria-selected='true'] button,
       .kd-context-menu button:hover,

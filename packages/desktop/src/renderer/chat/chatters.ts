@@ -30,6 +30,7 @@ export function addChatters(known: readonly Chatter[], lines: readonly ChatLine[
   const byName = new Map(known.map((chatter) => [chatter.name.toLowerCase(), chatter]));
   let changed = false;
   for (const line of lines) {
+    if (!line.sender) continue;
     const key = line.sender.toLowerCase();
     const before = byName.get(key);
     if (before && before.at >= line.at) continue;

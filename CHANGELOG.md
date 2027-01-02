@@ -4,6 +4,13 @@ All notable changes to Kicker (formerly Kick Tracker) are documented here.
 
 ## [Unreleased]
 
+### Added
+- The pinned message at the top of chat, which can be opened up or hidden.
+- Channel point rewards: see your points and claim rewards from under the chat box.
+- Claimed rewards, bans and timeouts show up in chat.
+- Replies show the message they answer.
+- Links in chat can be clicked.
+
 ## [0.18.0] - 2027-01-02
 
 ### Added

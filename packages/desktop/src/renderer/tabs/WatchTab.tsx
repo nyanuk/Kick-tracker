@@ -14,6 +14,7 @@ import { liveLatencySeconds, lowLatencyConfig } from '../player/lowLatency.js';
 import { formatViewers } from '../channelList.js';
 import { ChatPanel } from '../chat/ChatPanel.js';
 import { useLiveChat } from '../chat/useLiveChat.js';
+import { useRewards } from '../chat/useRewards.js';
 import { useModeration } from '../chat/useModeration.js';
 import { wantsModTools } from '../../shared/chatMod.js';
 import { ChannelAbout, useChannelInfo } from '../components/ChannelAbout.js';
@@ -154,6 +155,7 @@ export function WatchTab({
   }, [info]);
   const { roles, modTimeoutMinutes, activeKickAccountId } = snapshot.desktopConfig;
   const moderation = useModeration(watchedSlug, wantsModTools(roles), activeKickAccountId);
+  const rewards = useRewards(watchedSlug, moderation.ask, activeKickAccountId);
 
   const liveChannels = useMemo<ChannelLiveInfo[]>(() => {
     const all = Object.values(snapshot.status.liveChannels ?? {});
@@ -560,6 +562,7 @@ export function WatchTab({
             timeoutMinutes={modTimeoutMinutes}
             myUsername={snapshot.appState.profileProgress?.username ?? null}
             onHide={toggleChat}
+            rewards={rewards}
             onSend={
               onSendChat && watchedSlug
                 ? (text, replyTo) => onSendChat(watchedSlug, text, replyTo)

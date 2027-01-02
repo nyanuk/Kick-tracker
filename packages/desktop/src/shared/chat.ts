@@ -29,8 +29,20 @@ export interface ChatLine {
   badges: ChatBadge[];
   /** Who this line answers, when it is a reply. */
   replyTo?: string;
+  /** What that message said. */
+  replyText?: string;
+  /** Set when this is not a message but something that happened in chat. */
+  event?: { kind: 'redeem'; title: string; color: string | null } | { kind: 'notice' };
   /** The thread this line belongs to, needed to answer it. */
   threadId?: string;
+}
+
+/** The message a mod pinned to the top of chat. */
+export interface ChatPin {
+  line: ChatLine;
+  by: string | null;
+  /** Epoch ms it comes down by itself, or null when it stays. */
+  until: number | null;
 }
 
 /** The message a new line answers. */
@@ -83,6 +95,7 @@ export type ChatUpdate = { slug: string } & (
   | { type: 'modes'; modes: ChatModes; at?: number }
   | { type: 'emotes'; emotes: Record<string, SevenTvEmote> }
   | { type: 'kickEmotes'; emotes: KickEmote[] }
+  | { type: 'pinned'; pin: ChatPin | null }
   | { type: 'styles'; styles: Record<number, ChatterStyle> }
 );
 
@@ -99,6 +112,7 @@ export interface ChatState {
   removed: ReadonlySet<string>;
   emotes: Record<string, SevenTvEmote>;
   kickEmotes: KickEmote[];
+  pin: ChatPin | null;
   styles: Record<number, ChatterStyle>;
   /** Null until Kick has told us. */
   modes: ChatModes | null;
@@ -114,6 +128,7 @@ export function createChatState(slug: string | null = null): ChatState {
     removed: new Set(),
     emotes: {},
     kickEmotes: [],
+    pin: null,
     styles: {},
     modes: null,
     log: [],
@@ -139,6 +154,30 @@ function addToLog(log: ModLogEntry[], entries: readonly ModLogEntry[]): ModLogEn
   const known = new Set(log.map((entry) => entry.id));
   const fresh = entries.filter((entry) => !known.has(entry.id));
   return fresh.length === 0 ? log : [...log, ...fresh].slice(-MAX_MOD_LOG);
+}
+
+/** Bans and timeouts are also told in the chat itself. */
+function noticeLine(entry: ModLogEntry): ChatLine | null {
+  if (!entry.target) return null;
+  const by = entry.by ?? 'A mod';
+  const said: Partial<Record<ModLogEntry['action'], string>> = {
+    ban: `${by} banned ${entry.target}`,
+    timeout: `${by} timed out ${entry.target}${entry.detail ? ` for ${entry.detail}` : ''}`,
+    unban: `${by} unbanned ${entry.target}`,
+  };
+  const text = said[entry.action];
+  return text
+    ? {
+        id: `notice:${entry.id}`,
+        at: entry.at,
+        senderId: null,
+        sender: '',
+        color: null,
+        text,
+        badges: [],
+        event: { kind: 'notice' },
+      }
+    : null;
 }
 
 export function applyChatUpdate(state: ChatState, update: ChatUpdate): ChatState {
@@ -195,8 +234,14 @@ export function applyChatUpdate(state: ChatState, update: ChatUpdate): ChatState
                 { id: `clear:${update.at}`, at: update.at, action: 'clear', by: null },
               ]),
       };
-    case 'log':
-      return { ...state, log: addToLog(state.log, [update.entry]) };
+    case 'log': {
+      const notice = noticeLine(update.entry);
+      return {
+        ...state,
+        lines: notice ? mergeChatLines(state.lines, [notice]) : state.lines,
+        log: addToLog(state.log, [update.entry]),
+      };
+    }
     case 'modes': {
       const { at, modes } = update;
       // The first answer is what was already set, not a change.
@@ -218,6 +263,8 @@ export function applyChatUpdate(state: ChatState, update: ChatUpdate): ChatState
     }
     case 'emotes':
       return { ...state, emotes: update.emotes };
+    case 'pinned':
+      return { ...state, pin: update.pin };
     case 'kickEmotes':
       return { ...state, kickEmotes: update.emotes };
     case 'styles':
@@ -253,6 +300,7 @@ export function readableNameColor(color: string | null, fallback = '#53FC18'): s
 export type ChatPart =
   | { kind: 'text'; text: string }
   | { kind: 'mention'; text: string }
+  | { kind: 'link'; text: string }
   | { kind: 'emote'; name: string; url: string; overlays: Array<{ name: string; url: string }> };
 
 const KICK_EMOTE = /\[emote:(\d+):([^\]]*)\]/g;
@@ -297,6 +345,8 @@ export function parseChatMessage(
         } else {
           parts.push({ kind: 'emote', ...drawn, overlays: [] });
         }
+      } else if (/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(word)) {
+        parts.push({ kind: 'link', text: word });
       } else if (/^@\w/.test(word)) {
         parts.push({ kind: 'mention', text: word });
       } else {

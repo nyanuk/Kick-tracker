@@ -56,6 +56,9 @@ Chrome MV3 companion extension. npm workspaces monorepo.
 - `kick.com/api/v2/channels/<slug>`: `id` is the channel id, `user.profile_pic` the picture.
 - Live picture: `web.kick.com/api/v1/channels/<id>/thumbnail.jpeg?height=360`, redrawn every
   minute. Any extra parameter gets a 400; put a cache marker after `#`.
+- Rewards: `channels/<slug>/rewards` (public), `/points`, `POST /rewards/<id>/redeem` with a ULID
+  `transaction_id`. Claims arrive as `RewardRedeemedEvent` on `chatroom_<id>`. The pin is
+  `pinned_message` in the chat history answer. Never claim for real in a test: it spends points.
 
 ## Conventions and gotchas
 - Updates: `src/main/autoUpdater.ts` runs the setup file with `/S --updated` (plus

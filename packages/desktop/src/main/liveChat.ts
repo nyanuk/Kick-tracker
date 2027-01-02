@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import type { ChatBadge, ChatLine, ChatUpdate, KickEmote } from '../shared/chat.js';
+import type { ChatBadge, ChatLine, ChatPin, ChatUpdate, KickEmote } from '../shared/chat.js';
 import { formatMinutes } from '../shared/chatMod.js';
+import { hexColor } from '../shared/chatRewards.js';
 import { parseChatModes } from './kickModeration.js';
 import { createSevenTvClient, type SevenTvClient } from './sevenTv.js';
 
@@ -116,7 +117,9 @@ export function parseKickChatLine(
     return null;
   }
   const identity = asRecord(sender.identity);
-  const replyTo = asRecord(parseMaybeJson(message.metadata)?.original_sender)?.username;
+  const metadata = parseMaybeJson(message.metadata);
+  const replyTo = asRecord(metadata?.original_sender)?.username;
+  const replyText = asRecord(metadata?.original_message)?.content;
   return {
     id: message.id,
     at,
@@ -126,8 +129,28 @@ export function parseKickChatLine(
     text: message.content,
     badges: parseBadges(identity, subscriberBadges),
     ...(typeof replyTo === 'string' ? { replyTo } : {}),
+    ...(typeof replyTo === 'string' && typeof replyText === 'string' ? { replyText } : {}),
     ...(typeof message.thread_parent_id === 'string' ? { threadId: message.thread_parent_id } : {}),
   };
+}
+
+/** Read a pin, from either the history endpoint or the live event. */
+export function parseKickPin(raw: unknown, nowMs: number): ChatPin | null {
+  const pin = asRecord(raw);
+  const line = parseKickChatLine(pin?.message);
+  if (!pin || !line) return null;
+  const by = asRecord(pin.pinned_by ?? pin.pinnedBy)?.username;
+  const ends = typeof pin.finish_at === 'string' ? Date.parse(pin.finish_at) : NaN;
+  // The live event gives minutes from now instead of a time.
+  const minutes = Number(pin.duration);
+  const until = Number.isFinite(ends)
+    ? ends
+    : pin.finish_at === undefined && pin.pinnedBy !== undefined && minutes > 0
+      ? nowMs + minutes * 60_000
+      : null;
+  return until !== null && until <= nowMs
+    ? null
+    : { line, by: typeof by === 'string' ? by : null, until };
 }
 
 interface ChatTarget {
@@ -234,6 +257,8 @@ export function createLiveChat(options: LiveChatOptions): LiveChat {
     let socket: WebSocket | null = null;
     let target: ChatTarget | null = null;
     let attempt = 0;
+    let pinnedId: string | null = null;
+    let redeems = 0;
     let live = false;
     let pending: ChatLine[] = [];
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -259,11 +284,19 @@ export function createLiveChat(options: LiveChatOptions): LiveChat {
       flushTimer ??= setTimeout(flush, FLUSH_MS);
     };
 
+    const showPin = (pin: ChatPin | null): void => {
+      const id = pin?.line.id ?? null;
+      if (id === pinnedId) return;
+      pinnedId = id;
+      emit({ slug, type: 'pinned', pin });
+    };
+
     const loadHistory = async (): Promise<void> => {
       if (!target) return;
       const data = await request(`${WEB_API}/chat/${target.channelId}/history`);
       const messages = asRecord(data?.data)?.messages;
       if (stopped || !Array.isArray(messages)) return;
+      showPin(parseKickPin(asRecord(data?.data)?.pinned_message, Date.now()));
       const badges = target.subscriberBadges;
       push(messages.flatMap((raw) => parseKickChatLine(raw, badges) ?? []));
     };
@@ -324,6 +357,33 @@ export function createLiveChat(options: LiveChatOptions): LiveChat {
         case 'ChatMessageEvent': {
           const line = parseKickChatLine(payload, target?.subscriberBadges ?? []);
           if (line) push([line]);
+          return;
+        }
+        case 'PinnedMessageCreatedEvent': {
+          const pin = parseKickPin(payload, Date.now());
+          if (pin) showPin(pin);
+          return;
+        }
+        case 'PinnedMessageDeletedEvent':
+          showPin(null);
+          return;
+        case 'RewardRedeemedEvent': {
+          const { username, reward_title: title, user_input: said, user_id: userId } = payload;
+          if (typeof username !== 'string' || typeof title !== 'string') return;
+          const at = Date.now();
+          redeems += 1;
+          push([
+            {
+              id: `redeem:${at}:${redeems}`,
+              at,
+              senderId: typeof userId === 'number' ? userId : null,
+              sender: username,
+              color: null,
+              text: typeof said === 'string' ? said : '',
+              badges: [],
+              event: { kind: 'redeem', title, color: hexColor(payload.reward_background_color) },
+            },
+          ]);
           return;
         }
         case 'MessageDeletedEvent': {
@@ -419,6 +479,7 @@ export function createLiveChat(options: LiveChatOptions): LiveChat {
       socket = ws;
       const SUBSCRIBE_ID = 2;
       const CHANNEL_SUBSCRIBE_ID = 4;
+      const EVENTS_SUBSCRIBE_ID = 5;
       const heard = (): void => {
         if (silenceTimer) clearTimeout(silenceTimer);
         silenceTimer = setTimeout(() => ws.close(), SILENCE_MS);
@@ -438,8 +499,8 @@ export function createLiveChat(options: LiveChatOptions): LiveChat {
         );
       };
       const handleReply = (reply: Json): void => {
-        // Without the channel feed only mode changes are missed; chat itself works.
-        if (reply.id === CHANNEL_SUBSCRIBE_ID) return;
+        // Without these feeds only mode changes and claimed rewards are missed; chat works.
+        if (reply.id === CHANNEL_SUBSCRIBE_ID || reply.id === EVENTS_SUBSCRIBE_ID) return;
         if (reply.error) {
           ws.close();
           return;
@@ -458,6 +519,13 @@ export function createLiveChat(options: LiveChatOptions): LiveChat {
             JSON.stringify({
               subscribe: { channel: `channel_${room.channelId}` },
               id: CHANNEL_SUBSCRIBE_ID,
+            }),
+          );
+          // Claimed rewards have a feed of their own.
+          ws.send(
+            JSON.stringify({
+              subscribe: { channel: `chatroom_${room.chatroomId}` },
+              id: EVENTS_SUBSCRIBE_ID,
             }),
           );
           return;

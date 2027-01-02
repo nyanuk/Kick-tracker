@@ -5,8 +5,10 @@ import type {
   ChatUserInfo,
 } from '../shared/chatMod.js';
 
+import { parseRewards } from '../shared/chatRewards.js';
+
 /**
- * Chat moderation as the signed-in account, with the same requests kick.com's
+ * Chat moderation and rewards as the signed-in account, with the same requests kick.com's
  * own chat makes. Kick decides what the account may do; a refusal comes back
  * as an error to show.
  */
@@ -148,6 +150,20 @@ export async function moderateKickChat(options: {
     const failed = outcome(answer);
     return failed.ok ? { ok: false, error: 'Kick sent no details for that user' } : failed;
   }
+  if (request.type === 'rewards') {
+    const [list, balance] = await Promise.all([
+      call('GET', `${channel}/rewards`),
+      sessionToken ? call('GET', `${channel}/points`) : null,
+    ]);
+    const result = outcome(list);
+    if (!result.ok) return result;
+    const points = asRecord(balance?.data?.data)?.points;
+    return {
+      ok: true,
+      rewards: parseRewards(list.data),
+      points: typeof points === 'number' ? points : null,
+    };
+  }
   if (!sessionToken) {
     return request.type === 'access'
       ? { ok: true, canModerate: false }
@@ -201,6 +217,25 @@ export async function moderateKickChat(options: {
       return outcome(
         await call('DELETE', `${channel}/bans/${encodeURIComponent(request.username)}`),
       );
+    case 'claimReward': {
+      const answer = await call(
+        'POST',
+        `${channel}/rewards/${encodeURIComponent(request.rewardId)}/redeem`,
+        {
+          transaction_id: request.claimId,
+          ...(request.message ? { message: request.message } : {}),
+        },
+      );
+      // Kick gives no reason with this one.
+      if (answer.status === 400) {
+        return {
+          ok: false,
+          error: 'Kick refused this claim. Check your points, or try again when it is available',
+        };
+      }
+      if (answer.status === 404) return { ok: false, error: 'This reward is gone' };
+      return outcome(answer);
+    }
     case 'clear':
       return outcome(await call('POST', `${channel}/chat-commands`, { command: 'clear' }));
     case 'delete': {

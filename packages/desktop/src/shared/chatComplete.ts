@@ -1,5 +1,11 @@
 /** Tab completion for the chat box: names after an @, emotes and names otherwise. */
-import { kickEmoteUrl, sevenTvEmoteUrl, type KickEmote, type SevenTvEmote } from './chat.js';
+import {
+  kickEmoteUrl,
+  sevenTvEmoteUrl,
+  type ChatLine,
+  type KickEmote,
+  type SevenTvEmote,
+} from './chat.js';
 
 export interface Completion {
   key: string;
@@ -114,11 +120,11 @@ export function encodePickedEmotes(text: string, picked: ReadonlyMap<string, str
 
 /** Whether a message pings this account: an @, the bare name, or a reply to them. */
 export function pingsUser(
-  line: { text: string; sender: string; replyTo?: string },
+  line: Pick<ChatLine, 'text' | 'sender' | 'replyTo' | 'event'>,
   username: string | null,
 ): boolean {
   const me = username?.trim().replace(/^@/, '').toLowerCase();
-  if (!me || line.sender.toLowerCase() === me) return false;
+  if (!me || line.event?.kind === 'notice' || line.sender.toLowerCase() === me) return false;
   if (line.replyTo?.toLowerCase() === me) return true;
   const plain = line.text.replace(/\[emote:\d+:[^\]]*\]/g, ' ').toLowerCase();
   return plain.split(/[^\w-]+/).includes(me);

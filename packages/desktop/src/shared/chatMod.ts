@@ -3,6 +3,8 @@
  * to Kick) and the renderer (buttons, slash commands and the mod log).
  */
 
+import { MAX_REWARD_TEXT, type ChannelReward } from './chatRewards.js';
+
 /** What someone uses the app for; picked in the setup guide. */
 export type UserRole = 'watch' | 'mod' | 'stream';
 export const USER_ROLES: readonly UserRole[] = ['watch', 'mod', 'stream'];
@@ -60,7 +62,10 @@ export type ChatModRequest =
   | { type: 'unban'; username: string }
   | { type: 'delete'; messageId: string }
   | { type: 'clear' }
-  | { type: 'modes'; patch: Partial<ChatModes> };
+  | { type: 'modes'; patch: Partial<ChatModes> }
+  /** The channel's rewards and the points this account has there. */
+  | { type: 'rewards' }
+  | { type: 'claimReward'; rewardId: string; claimId: string; message?: string };
 
 export interface ChatModResult {
   ok: boolean;
@@ -69,6 +74,9 @@ export interface ChatModResult {
   canModerate?: boolean;
   user?: ChatUserInfo;
   messages?: Array<{ id: string; at: number; text: string }>;
+  rewards?: ChannelReward[];
+  /** Null when signed out. */
+  points?: number | null;
 }
 
 const USERNAME = /^[A-Za-z0-9_-]{1,40}$/;
@@ -91,7 +99,21 @@ export function normalizeModRequest(raw: unknown): ChatModRequest | null {
   switch (input.type) {
     case 'access':
     case 'clear':
+    case 'rewards':
       return { type: input.type };
+    case 'claimReward': {
+      const id = /^[0-9A-Za-z-]{1,64}$/;
+      if (typeof input.rewardId !== 'string' || !id.test(input.rewardId)) return null;
+      if (typeof input.claimId !== 'string' || !/^[0-9A-Z]{26}$/.test(input.claimId)) return null;
+      const message =
+        typeof input.message === 'string' ? input.message.trim().slice(0, MAX_REWARD_TEXT) : '';
+      return {
+        type: 'claimReward',
+        rewardId: input.rewardId,
+        claimId: input.claimId,
+        ...(message ? { message } : {}),
+      };
+    }
     case 'user':
     case 'unban':
       return username ? { type: input.type, username } : null;
