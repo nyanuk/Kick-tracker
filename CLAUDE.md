@@ -17,6 +17,10 @@ Chrome MV3 companion extension. npm workspaces monorepo.
   - Chat: `src/main/liveChat.ts` (Kick Centrifugo socket, history fallback),
     `src/main/sevenTv.ts`, `src/shared/chat.ts` (state, parsing), `src/renderer/chat/`.
     Chat is pushed on its own IPC channel, not in snapshots.
+  - Watch page: `tabs/WatchTab.tsx`, `player/PlayerControls.tsx`, `components/ChannelRail.tsx`.
+    Channel pictures: `src/main/channelPictures.ts`, `src/renderer/useChannelPictures.ts`.
+  - Mod tools: `src/main/kickModeration.ts`, `src/shared/chatMod.ts`.
+  - `src/renderer/components/Icon.tsx` — the only icon set (inline Lucide paths).
   - `src/renderer/navigation.ts` — top menu groups and the pages under them.
   - `src/shared/ipc.ts` — IPC channels, snapshot and action types.
   - `index.html` — all app CSS (`kd-*` classes) lives here.
@@ -32,13 +36,33 @@ Chrome MV3 companion extension. npm workspaces monorepo.
   `packages/extension/manifest.json`, and `CHANGELOG.md` — bump all together.
 
 ## Machine facts
-- Repo: `D:\Kick extension`. Installed app: under `E:\kicktracker`
+- Repo: `D:\Kick extension`. Installed app: `E:\kicktracker\Kick Tracker\Kicker\Kicker.exe`
   (per-user NSIS install; installer upgrades in place).
 - User data: `%APPDATA%\KickTracker` (`state.json`, `desktopConfig.json`).
 - Windows, Czech locale. User's browser: Brave, no longer Opera GX (extension
   loaded unpacked — click Reload in `brave://extensions` after extension changes).
 
+## Design rules
+- Neutral greys. Kick green only for live, selected, progress and the Start farming button
+  (`kd-btn-accent`). At most one white `kd-btn-primary` per page, the rest plain `kd-btn`.
+- Sentence case, short plain labels, no exclamation marks, no symbols or emoji as icons.
+- Counts and states are quiet text (`kd-badge`), not pills. `kd-pill-live` is for live
+  things only; "on" or "done" is `kd-pill-good`.
+- Progress is always `kd-bar-track` + `kd-bar-fill`. No glows or looping animations.
+- Spacing on a 4px grid, font weight 600 at most.
+- Tests check on-screen wording, so update them when a label changes.
+
+## Kick API facts
+- `kick.com/api/v2/channels/<slug>`: `id` is the channel id, `user.profile_pic` the picture.
+- Live picture: `web.kick.com/api/v1/channels/<id>/thumbnail.jpeg?height=360`, redrawn every
+  minute. Any extra parameter gets a 400; put a cache marker after `#`.
+
 ## Conventions and gotchas
+- Blank taskbar icon: look for another Start menu shortcut with the app id
+  `com.kicktracker.desktop` (an old `Electron.lnk` did this once).
+- Never run `release-win.cmd` unattended: its last prompt installs by itself after 30s.
+  Run its build steps one by one instead.
+- `sed -i` in Git Bash strips CRLF; edit with node or the editor tools.
 - The app was called Kick Tracker up to v0.14.0. These keep the old name on
   purpose: `appId`, `app.setName('KickTracker')` (data folder), storage keys,
   `@kick-tracker/*` packages, and `Kick-Tracker-Setup.exe` (older installs look
