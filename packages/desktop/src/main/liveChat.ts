@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ChatBadge, ChatLine, ChatUpdate } from '../shared/chat.js';
+import type { ChatBadge, ChatLine, ChatUpdate, KickEmote } from '../shared/chat.js';
 import { formatMinutes } from '../shared/chatMod.js';
 import { parseChatModes } from './kickModeration.js';
 import { createSevenTvClient, type SevenTvClient } from './sevenTv.js';
@@ -80,6 +80,24 @@ function parseBadges(identity: Json | null, subscriberBadges: readonly Subscribe
   return found.sort((a, b) => a.order - b.order).map((entry) => entry.badge);
 }
 
+/** Read `kick.com/emotes/<slug>`: the channel's own, the global and the emoji sets. */
+export function parseKickEmotes(payload: unknown): KickEmote[] {
+  const found = new Map<number, KickEmote>();
+  for (const set of Array.isArray(payload) ? payload : []) {
+    const emotes = asRecord(set)?.emotes;
+    for (const item of Array.isArray(emotes) ? emotes : []) {
+      const raw = asRecord(item);
+      if (typeof raw?.id !== 'number' || typeof raw.name !== 'string' || !/^\w+$/.test(raw.name)) continue;
+      found.set(raw.id, {
+        id: raw.id,
+        name: raw.name,
+        ...(raw.subscribers_only === true ? { subscribersOnly: true } : {}),
+      });
+    }
+  }
+  return [...found.values()];
+}
+
 /** Read a chat message, from either the live socket or the history endpoint. */
 export function parseKickChatLine(
   raw: unknown,
@@ -108,6 +126,7 @@ export function parseKickChatLine(
     text: message.content,
     badges: parseBadges(identity, subscriberBadges),
     ...(typeof replyTo === 'string' ? { replyTo } : {}),
+    ...(typeof message.thread_parent_id === 'string' ? { threadId: message.thread_parent_id } : {}),
   };
 }
 
@@ -141,7 +160,7 @@ export function createLiveChat(options: LiveChatOptions): LiveChat {
   const clientId = randomUUID();
   let stopCurrent: (() => void) | null = null;
 
-  const request = async (url: string, body?: unknown): Promise<Json | null> => {
+  const requestRaw = async (url: string, body?: unknown): Promise<unknown> => {
     try {
       const res = await fetchFn(url, {
         method: body === undefined ? 'GET' : 'POST',
@@ -155,11 +174,13 @@ export function createLiveChat(options: LiveChatOptions): LiveChat {
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-      return res.ok ? asRecord(await res.json()) : null;
+      return res.ok ? await res.json() : null;
     } catch {
       return null;
     }
   };
+  const request = async (url: string, body?: unknown): Promise<Json | null> =>
+    asRecord(await requestRaw(url, body));
 
   const loadTarget = async (slug: string): Promise<ChatTarget | null> => {
     const data = await request(`https://kick.com/api/v2/channels/${encodeURIComponent(slug)}`);
@@ -250,6 +271,11 @@ export function createLiveChat(options: LiveChatOptions): LiveChat {
     const loadEmotes = async (userId: number | null): Promise<void> => {
       const emotes = await sevenTv.loadEmotes(userId);
       if (!stopped) emit({ slug, type: 'emotes', emotes });
+    };
+
+    const loadKickEmotes = async (): Promise<void> => {
+      const emotes = parseKickEmotes(await requestRaw(`https://kick.com/emotes/${slug}`));
+      if (!stopped && emotes.length > 0) emit({ slug, type: 'kickEmotes', emotes });
     };
 
     const poll = (): void => {
@@ -373,6 +399,7 @@ export function createLiveChat(options: LiveChatOptions): LiveChat {
         }
         void loadHistory();
         void loadEmotes(target.userId);
+        void loadKickEmotes();
       }
       const room = target;
       const [token, url] = await Promise.all([fetchToken(), fetchSocketUrl(room.channelId)]);

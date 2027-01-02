@@ -12,6 +12,7 @@ import {
   type AutoChatState,
   type ChatObservation,
 } from '@kick-tracker/core';
+import type { ChatReplyTarget } from '../shared/chat.js';
 import type { ChatChannelInfo, ChatHistoryLine, ChatSendOutcome } from './kickChat.js';
 
 /** Wait this long after a refused message before trying that channel again. */
@@ -22,7 +23,11 @@ const MAX_OBSERVATIONS = 1000;
 export interface AutoChatActions {
   fetchChatChannel(slug: string): Promise<ChatChannelInfo | null>;
   fetchChatHistory(channelId: number): Promise<ChatHistoryLine[]>;
-  sendChatMessage(chatroomId: number, text: string): Promise<ChatSendOutcome>;
+  sendChatMessage(
+    chatroomId: number,
+    text: string,
+    replyTo?: ChatReplyTarget,
+  ): Promise<ChatSendOutcome>;
 }
 
 export interface AutoChatRunInput {
@@ -51,7 +56,12 @@ export interface AutoChatRunner {
   /** A line the user wrote (in the app or from the phone), sent to one channel. */
   reply(
     input: AutoChatRunInput,
-    reply: { channelSlug: string; text: string; mentionId: string | null },
+    reply: {
+      channelSlug: string;
+      text: string;
+      mentionId: string | null;
+      replyTo?: ChatReplyTarget;
+    },
   ): Promise<AutoChatRunResult>;
 }
 
@@ -250,7 +260,7 @@ export function createAutoChatRunner(actions: AutoChatActions): AutoChatRunner {
         : failed(`${slug}: not sent, ${outcome.error ?? 'unknown error'}.`);
     },
 
-    async reply(input, { channelSlug, text, mentionId }) {
+    async reply(input, { channelSlug, text, mentionId, replyTo }) {
       const { autoChat, nowMs } = input;
       const slug = channelSlug.trim().toLowerCase();
       const line = text.replace(/\s+/g, ' ').trim();
@@ -259,7 +269,9 @@ export function createAutoChatRunner(actions: AutoChatActions): AutoChatRunner {
       if (!line) return failed('Write a message first.');
       const channel = await actions.fetchChatChannel(slug);
       if (!channel) return failed(`${slug}: could not load the channel, check the name.`);
-      const outcome = await actions.sendChatMessage(channel.chatroomId, line);
+      const outcome = replyTo
+        ? await actions.sendChatMessage(channel.chatroomId, line, replyTo)
+        : await actions.sendChatMessage(channel.chatroomId, line);
       if (!outcome.ok) return failed(`${slug}: not sent, ${outcome.error ?? 'unknown error'}.`);
       return {
         autoChat: recordAutoChatReply(autoChat, {

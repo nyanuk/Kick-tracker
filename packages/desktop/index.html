@@ -1545,14 +1545,14 @@
 
       .kd-watch {
         display: grid;
-        grid-template-columns: 220px minmax(0, 1fr) 340px;
+        grid-template-columns: 220px minmax(0, 1fr) var(--kd-chat-width, 340px);
         gap: 12px;
         height: 100%;
         min-height: 0;
       }
 
       .kd-watch-theatre {
-        grid-template-columns: minmax(0, 1fr) 340px;
+        grid-template-columns: minmax(0, 1fr) var(--kd-chat-width, 340px);
       }
 
       .kd-watch-main {
@@ -1634,8 +1634,9 @@
 
       .kd-watch-meta-side {
         display: flex;
-        align-items: center;
-        gap: 12px;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 4px;
         flex-shrink: 0;
       }
 
@@ -1658,6 +1659,91 @@
         font-weight: 600;
         color: #53FC18;
         white-space: nowrap;
+      }
+
+      .kd-watch-uptime {
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      /* What the streamer put under the stream */
+      .kd-about,
+      .kd-about-cards article {
+        border-radius: 12px;
+        background: #17181A;
+        font-size: 13px;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+      }
+
+      .kd-about {
+        display: grid;
+        gap: 8px;
+        padding: 16px;
+      }
+
+      .kd-about h2,
+      .kd-about-cards h3 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+      }
+
+      .kd-about p,
+      .kd-about-cards p {
+        margin: 0;
+        color: #D6D7D9;
+        white-space: pre-line;
+      }
+
+      .kd-about-followers {
+        font-variant-numeric: tabular-nums;
+      }
+
+      .kd-about-followers strong {
+        font-weight: 600;
+      }
+
+      .kd-about-socials {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 16px;
+      }
+
+      .kd-about a[href],
+      .kd-about-cards a[href] {
+        color: #EDEEEF;
+        text-decoration: underline;
+        text-decoration-color: #5A5C60;
+        text-underline-offset: 2px;
+      }
+
+      .kd-about a[href]:hover,
+      .kd-about-cards a[href]:hover {
+        text-decoration-color: currentColor;
+      }
+
+      .kd-about-cards {
+        columns: 240px;
+        column-gap: 12px;
+      }
+
+      .kd-about-cards article {
+        margin-bottom: 12px;
+        break-inside: avoid;
+        overflow: hidden;
+      }
+
+      .kd-about-cards article > div {
+        display: grid;
+        gap: 8px;
+        padding: 12px;
+      }
+
+      .kd-about-cards img {
+        display: block;
+        width: 100%;
       }
 
       .kd-watch-quality {
@@ -1850,6 +1936,45 @@
         min-height: 0;
       }
 
+      .kd-watch-nochat {
+        --kd-chat-width: 36px;
+      }
+
+      .kd-watch-chat {
+        height: 100%;
+      }
+
+      .kd-watch-chat[hidden] {
+        display: none;
+      }
+
+      .kd-chat-show {
+        appearance: none;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        height: 100%;
+        padding: 16px 0;
+        border: none;
+        border-radius: 12px;
+        background: #17181A;
+        color: #A3A5A9;
+        font: inherit;
+        font-size: 13px;
+        cursor: pointer;
+      }
+
+      .kd-chat-show span {
+        writing-mode: vertical-rl;
+      }
+
+      .kd-chat-show:hover {
+        background: #1D1E21;
+        color: #EDEEEF;
+      }
+
       /* Channel list */
       .kd-rail {
         display: flex;
@@ -2009,11 +2134,11 @@
       /* Names stay at every window size; the columns just get tighter. */
       @media (max-width: 1180px) {
         .kd-watch {
-          grid-template-columns: 192px minmax(0, 1fr) 288px;
+          grid-template-columns: 192px minmax(0, 1fr) var(--kd-chat-width, 288px);
         }
 
         .kd-watch-theatre {
-          grid-template-columns: minmax(0, 1fr) 288px;
+          grid-template-columns: minmax(0, 1fr) var(--kd-chat-width, 288px);
         }
       }
 
@@ -2028,7 +2153,7 @@
         }
 
         .kd-watch {
-          grid-template-columns: 152px minmax(0, 1fr) 256px;
+          grid-template-columns: 152px minmax(0, 1fr) var(--kd-chat-width, 256px);
           gap: 8px;
         }
 
@@ -2062,7 +2187,12 @@
       }
 
       .kd-chat-status {
+        flex: 0 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
         font-size: 12px;
+        white-space: nowrap;
       }
 
       .kd-chat-body {
@@ -2082,6 +2212,138 @@
 
       .kd-chat-line {
         padding: 2px 0;
+      }
+
+      /* Someone is talking to you. */
+      .kd-chat-line.is-ping {
+        margin: 0 -12px;
+        padding: 2px 12px 2px 10px;
+        border-left: 2px solid #EDEEEF;
+        background: #2F3034;
+      }
+
+      .kd-chatters {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        height: 100%;
+        padding: 12px;
+        font-size: 13px;
+      }
+
+      .kd-chatters ul {
+        flex: 1;
+        min-height: 0;
+        margin: 0 -8px;
+        padding: 0;
+        overflow-y: auto;
+        list-style: none;
+      }
+
+      .kd-chatters li button,
+      .kd-chat-suggest button,
+      .kd-context-menu button {
+        appearance: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 6px 8px;
+        border: none;
+        border-radius: 8px;
+        background: none;
+        color: #EDEEEF;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .kd-chatters li button > :first-child,
+      .kd-chat-suggest button > span:first-of-type {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .kd-chatters li button > :first-child {
+        font-weight: 600;
+      }
+
+      .kd-chatters li button > :last-child,
+      .kd-chat-suggest .kd-muted {
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .kd-chatters li button:hover,
+      .kd-chat-suggest button:hover,
+      .kd-chat-suggest [aria-selected='true'] button,
+      .kd-context-menu button:hover,
+      .kd-context-menu button:focus-visible {
+        background: #28292C;
+      }
+
+      .kd-chat-suggest {
+        margin: 0;
+        padding: 8px;
+        border-top: 1px solid #28292C;
+        list-style: none;
+        font-size: 13px;
+      }
+
+      .kd-chat-suggest img {
+        width: 24px;
+        height: 24px;
+        object-fit: contain;
+      }
+
+      .kd-chat-suggest-hint {
+        padding: 4px 8px 0;
+      }
+
+      .kd-chat-replying {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 12px 0;
+        border-top: 1px solid #28292C;
+        font-size: 12px;
+      }
+
+      .kd-chat-replying + .kd-chat-send {
+        border-top: none;
+        padding-top: 8px;
+      }
+
+      .kd-chat-replying > div {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .kd-chat-replying .kd-muted {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .kd-context-menu {
+        position: fixed;
+        z-index: 1000;
+        min-width: 176px;
+        padding: 4px;
+        border: 1px solid #36383B;
+        border-radius: 12px;
+        background: #1D1E21;
+        font-size: 13px;
+        outline: none;
+      }
+
+      .kd-context-menu button:disabled {
+        color: #6F7176;
+        cursor: default;
+        background: none;
       }
 
       .kd-chat-line.is-removed {
@@ -2141,7 +2403,7 @@
 
       .kd-chat-tabs {
         display: flex;
-        gap: 4px;
+        flex-shrink: 0;
       }
 
       .kd-chat-tabs button,
@@ -2156,9 +2418,10 @@
 
       .kd-chat-tabs button {
         display: inline-flex;
-        gap: 6px;
+        gap: 4px;
         padding: 4px 8px;
         border-radius: 8px;
+        white-space: nowrap;
       }
 
       .kd-chat-tabs button:hover,

@@ -1,3 +1,4 @@
+import type { ChannelInfo } from '../shared/channelInfo.js';
 import type { ChannelPicture } from '../shared/channelPictures.js';
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import {
@@ -88,6 +89,10 @@ const kickDesktopApi: KickDesktopApi = {
     return ipcRenderer.invoke(IPC_CHANNELS.CHANNEL_PICTURES, slugs) as Promise<
       Record<string, ChannelPicture>
     >;
+  },
+
+  channelInfo(slug: string): Promise<ChannelInfo | null> {
+    return ipcRenderer.invoke(IPC_CHANNELS.CHANNEL_INFO, slug) as Promise<ChannelInfo | null>;
   },
 
   subscribeChat(listener: (update: ChatUpdate) => void): () => void {

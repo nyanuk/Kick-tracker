@@ -16,6 +16,10 @@ import { ChatPanel } from '../chat/ChatPanel.js';
 import { useLiveChat } from '../chat/useLiveChat.js';
 import { useModeration } from '../chat/useModeration.js';
 import { wantsModTools } from '../../shared/chatMod.js';
+import { ChannelAbout, useChannelInfo } from '../components/ChannelAbout.js';
+import { formatUptime } from '../../shared/channelInfo.js';
+import type { ChatReplyTarget } from '../../shared/chat.js';
+import { Icon } from '../components/Icon.js';
 import { ChannelRail } from '../components/ChannelRail.js';
 import { ChannelAvatar } from '../components/ChannelAvatar.js';
 import { PlayerControls } from '../player/PlayerControls.js';
@@ -26,7 +30,11 @@ export interface WatchTabProps {
   busy?: boolean;
   onWatch: (slug: string | null) => Promise<DesktopActionOutcome>;
   onRefresh: () => Promise<DesktopActionOutcome>;
-  onSendChat?: (channelSlug: string, text: string) => Promise<DesktopActionOutcome>;
+  onSendChat?: (
+    channelSlug: string,
+    text: string,
+    replyTo?: ChatReplyTarget,
+  ) => Promise<DesktopActionOutcome>;
 }
 
 /** The controls fade out this long after the mouse last moved. */
@@ -37,6 +45,7 @@ const VOLUME_STEP = 0.05;
 export type WatchLayout = 'default' | 'theatre';
 
 const LAYOUT_STORAGE_KEY = 'kd.watch.layout';
+const CHAT_STORAGE_KEY = 'kd.watch.chat';
 const VOLUME_STORAGE_KEY = 'kd.watch.volume';
 const MUTED_STORAGE_KEY = 'kd.watch.muted';
 const LOW_LATENCY_STORAGE_KEY = 'kd.watch.lowLatency';
@@ -122,10 +131,27 @@ export function WatchTab({
     readStored(LAYOUT_STORAGE_KEY, ['default', 'theatre'] as const, 'default'),
   );
 
+  const [chatShown, setChatShown] = useState(
+    () => readStored(CHAT_STORAGE_KEY, ['shown', 'hidden'] as const, 'shown') === 'shown',
+  );
+  const toggleChat = useCallback((): void => {
+    setChatShown((shown) => {
+      store(CHAT_STORAGE_KEY, shown ? 'hidden' : 'shown');
+      return !shown;
+    });
+  }, []);
+
   const watch = snapshot.status.watch;
   const playbackUrl = watch?.playbackUrl ?? null;
   const watchedSlug = watch?.slug ?? null;
   const chat = useLiveChat(watchedSlug);
+  const info = useChannelInfo(watchedSlug, watch?.isLive === true);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    setNowMs(Date.now());
+    const timer = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, [info]);
   const { roles, modTimeoutMinutes, activeKickAccountId } = snapshot.desktopConfig;
   const moderation = useModeration(watchedSlug, wantsModTools(roles), activeKickAccountId);
 
@@ -322,6 +348,7 @@ export function WatchTab({
       k: togglePlay,
       m: toggleMute,
       t: toggleLayout,
+      c: toggleChat,
       f: toggleFullscreen,
       ArrowUp: () => changeVolume(level + VOLUME_STEP),
       ArrowDown: () => changeVolume(level - VOLUME_STEP),
@@ -338,7 +365,9 @@ export function WatchTab({
   const theatre = layout === 'theatre';
 
   return (
-    <div className={`kd-watch${theatre ? ' kd-watch-theatre' : ''}`}>
+    <div
+      className={`kd-watch${theatre ? ' kd-watch-theatre' : ''}${chatShown ? '' : ' kd-watch-nochat'}`}
+    >
       {!theatre && (
         <ChannelRail
           liveChannels={liveChannels}
@@ -483,7 +512,11 @@ export function WatchTab({
             <div className="kd-watch-meta-text">
               <div className="kd-watch-name">{name}</div>
               {title && <div className="kd-watch-title">{title}</div>}
-              <div className="kd-muted kd-watch-sub">{watch?.category ?? 'No category'}</div>
+              <div className="kd-muted kd-watch-sub">
+                {[watch?.category ?? 'No category', info?.language, ...(info?.tags ?? [])]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </div>
             </div>
             <div className="kd-watch-meta-side">
               {watch?.isLive && (
@@ -491,24 +524,49 @@ export function WatchTab({
                   {formatViewers(watch.viewerCount)} watching
                 </span>
               )}
+              {watch?.isLive && info?.startedAt != null && (
+                <span className="kd-muted kd-watch-uptime">
+                  Live for {formatUptime(info.startedAt, nowMs)}
+                </span>
+              )}
             </div>
           </div>
         )}
 
         {(error ?? watch?.error) && <div className="kd-alert">{error ?? watch?.error}</div>}
+
+        {name && info && !theatre && <ChannelAbout name={name} info={info} />}
       </div>
 
       <aside className="kd-watch-side" aria-label="Chat">
-        <ChatPanel
-          chat={chat}
-          roles={roles}
-          moderation={moderation}
-          timeoutMinutes={modTimeoutMinutes}
-          myUsername={snapshot.appState.profileProgress?.username ?? null}
-          onSend={
-            onSendChat && watchedSlug ? (text) => onSendChat(watchedSlug, text) : undefined
-          }
-        />
+        {!chatShown && (
+          <button
+            type="button"
+            className="kd-chat-show"
+            title="Show chat (C)"
+            aria-label="Show chat"
+            onClick={toggleChat}
+          >
+            <Icon name="left" />
+            <span>Chat</span>
+          </button>
+        )}
+        {/* Only hidden, so a half-written message and the chatter list carry on. */}
+        <div className="kd-watch-chat" hidden={!chatShown}>
+          <ChatPanel
+            chat={chat}
+            roles={roles}
+            moderation={moderation}
+            timeoutMinutes={modTimeoutMinutes}
+            myUsername={snapshot.appState.profileProgress?.username ?? null}
+            onHide={toggleChat}
+            onSend={
+              onSendChat && watchedSlug
+                ? (text, replyTo) => onSendChat(watchedSlug, text, replyTo)
+                : undefined
+            }
+          />
+        </div>
       </aside>
     </div>
   );

@@ -2700,6 +2700,7 @@ export function createDesktopKeeperEngine(
               channelSlug: action.channelSlug,
               text: action.text,
               mentionId: action.mentionId ?? null,
+              ...(action.replyTo ? { replyTo: action.replyTo } : {}),
             });
             if (result.error) {
               return {

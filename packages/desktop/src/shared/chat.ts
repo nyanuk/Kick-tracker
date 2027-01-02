@@ -29,6 +29,24 @@ export interface ChatLine {
   badges: ChatBadge[];
   /** Who this line answers, when it is a reply. */
   replyTo?: string;
+  /** The thread this line belongs to, needed to answer it. */
+  threadId?: string;
+}
+
+/** The message a new line answers. */
+export interface ChatReplyTarget {
+  messageId: string;
+  text: string;
+  senderId: number;
+  sender: string;
+  threadId?: string;
+}
+
+/** A Kick emote this channel's chat can use. */
+export interface KickEmote {
+  id: number;
+  name: string;
+  subscribersOnly?: boolean;
 }
 
 export interface SevenTvEmote {
@@ -64,6 +82,7 @@ export type ChatUpdate = { slug: string } & (
   | { type: 'log'; entry: ModLogEntry }
   | { type: 'modes'; modes: ChatModes; at?: number }
   | { type: 'emotes'; emotes: Record<string, SevenTvEmote> }
+  | { type: 'kickEmotes'; emotes: KickEmote[] }
   | { type: 'styles'; styles: Record<number, ChatterStyle> }
 );
 
@@ -79,6 +98,7 @@ export interface ChatState {
   /** Ids of lines a moderator removed: kept, but greyed out. */
   removed: ReadonlySet<string>;
   emotes: Record<string, SevenTvEmote>;
+  kickEmotes: KickEmote[];
   styles: Record<number, ChatterStyle>;
   /** Null until Kick has told us. */
   modes: ChatModes | null;
@@ -93,6 +113,7 @@ export function createChatState(slug: string | null = null): ChatState {
     lines: [],
     removed: new Set(),
     emotes: {},
+    kickEmotes: [],
     styles: {},
     modes: null,
     log: [],
@@ -197,6 +218,8 @@ export function applyChatUpdate(state: ChatState, update: ChatUpdate): ChatState
     }
     case 'emotes':
       return { ...state, emotes: update.emotes };
+    case 'kickEmotes':
+      return { ...state, kickEmotes: update.emotes };
     case 'styles':
       return { ...state, styles: { ...state.styles, ...update.styles } };
   }
@@ -240,6 +263,11 @@ export function kickEmoteUrl(id: string): string {
 
 export function sevenTvEmoteUrl(id: string): string {
   return `https://cdn.7tv.app/emote/${id}/2x.webp`;
+}
+
+/** A message as people read it, with Kick's emote codes written as their names. */
+export function plainChatText(text: string): string {
+  return text.replace(KICK_EMOTE, '$2');
 }
 
 /** Split a message into text, mentions, Kick emotes and 7TV emotes. */

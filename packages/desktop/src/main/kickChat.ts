@@ -1,4 +1,5 @@
 import type { ChatObservation } from '@kick-tracker/core';
+import type { ChatReplyTarget } from '../shared/chat.js';
 
 const CHAT_FETCH_TIMEOUT_MS = 8_000;
 
@@ -28,6 +29,7 @@ const LINE_ERRORS = new Set([
   'MAX_SPECIAL_CHARS_ERROR',
   'MESSAGE_CONTENT_LENGTH_ERROR',
   'NO_LINKS_ERROR',
+  'ORIGINAL_MESSAGE_NOT_FOUND_ERROR',
   'SUBSCRIBERS_ONLY_EMOTE_ERROR',
 ]);
 
@@ -42,6 +44,7 @@ const SEND_ERRORS: Record<string, string> = {
   MAX_SPECIAL_CHARS_ERROR: 'the message has too many special characters',
   MESSAGE_CONTENT_LENGTH_ERROR: 'the message is too long',
   NO_LINKS_ERROR: 'links are not allowed in this chat',
+  ORIGINAL_MESSAGE_NOT_FOUND_ERROR: 'the message you are replying to is gone',
   RATE_LIMIT_ERROR: 'you are sending messages too fast',
   SLOW_MODE_ERROR: 'this chat is in slow mode',
   SUBSCRIBERS_ONLY_EMOTE_ERROR: 'that emote is for subscribers only',
@@ -141,6 +144,8 @@ export async function fetchChatHistory(
 export async function sendKickChatMessage(options: {
   chatroomId: number;
   text: string;
+  /** Set to answer a message instead of starting a new line. */
+  replyTo?: ChatReplyTarget | null;
   sessionToken: string | null;
   fetchFn: typeof fetch;
   nowMs?: number;
@@ -148,6 +153,7 @@ export async function sendKickChatMessage(options: {
   if (!options.sessionToken) {
     return { ok: false, error: 'you are not signed in to Kick in the app' };
   }
+  const { replyTo } = options;
   const { status, data } = await requestJson(
     options.fetchFn,
     `https://kick.com/api/v2/messages/send/${options.chatroomId}`,
@@ -162,7 +168,16 @@ export async function sendKickChatMessage(options: {
       },
       body: JSON.stringify({
         content: options.text,
-        type: 'message',
+        ...(replyTo
+          ? {
+              type: 'reply',
+              metadata: {
+                original_message: { id: replyTo.messageId, content: replyTo.text },
+                original_sender: { id: replyTo.senderId, username: replyTo.sender },
+              },
+              ...(replyTo.threadId ? { thread_parent_id: replyTo.threadId } : {}),
+            }
+          : { type: 'message' }),
         message_ref: String(options.nowMs ?? Date.now()),
       }),
     },

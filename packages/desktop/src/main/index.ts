@@ -78,6 +78,7 @@ import {
   type PhonePing,
   type PhoneToPcMessage,
 } from './phoneLink.js';
+import { fetchChannelInfo } from './channelInfo.js';
 import { createChannelPictures } from './channelPictures.js';
 import { createLiveChat } from './liveChat.js';
 import { normalizeModRequest, type ChatModResult } from '../shared/chatMod.js';
@@ -1492,6 +1493,11 @@ if (!gotSingleInstanceLock) {
     ipcMain.handle(IPC_CHANNELS.CHANNEL_PICTURES, async (event, slugs: unknown) => {
       assertFromDashboard(event);
       return channelPictures.get(Array.isArray(slugs) ? slugs : []);
+    });
+
+    ipcMain.handle(IPC_CHANNELS.CHANNEL_INFO, async (event, slug: unknown) => {
+      assertFromDashboard(event);
+      return fetchChannelInfo(slug, net.fetch as typeof fetch);
     });
 
     ipcMain.handle(

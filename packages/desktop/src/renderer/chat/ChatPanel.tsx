@@ -2,16 +2,20 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import {
   parseChatMessage,
+  plainChatText,
   readableNameColor,
   type ChatBadge,
   type ChatLine,
+  type ChatReplyTarget,
   type ChatState,
   type ChatterStyle,
   type SevenTvEmote,
@@ -24,10 +28,21 @@ import {
   type UserRole,
   wantsModTools,
 } from '../../shared/chatMod.js';
+import {
+  completeWord,
+  encodePickedEmotes,
+  insertCompletion,
+  pingsUser,
+  wordAtCaret,
+  type Completion,
+} from '../../shared/chatComplete.js';
 import { Icon, isIconName, type IconName } from '../components/Icon.js';
 import type { DesktopActionOutcome } from '../desktopView.js';
 import { ChatModesPanel } from './ChatModesPanel.js';
+import { ChatterList } from './ChatterList.js';
+import { useChatters } from './chatters.js';
 import { chatTime } from './chatTime.js';
+import { MessageMenu } from './MessageMenu.js';
 import { ModLog } from './ModLog.js';
 import { UserCard } from './UserCard.js';
 import type { Moderation } from './useModeration.js';
@@ -85,6 +100,9 @@ interface ChatRowProps {
   style: ChatterStyle | undefined;
   emotes: Record<string, SevenTvEmote>;
   removed: boolean;
+  /** It mentions or answers the signed-in account. */
+  pinged?: boolean;
+  onMenu?: (line: ChatLine, x: number, y: number) => void;
   onUser?: (username: string) => void;
   /** Set when this line can be moderated. */
   onModerate?: (request: ChatModRequest) => void;
@@ -97,13 +115,22 @@ export const ChatRow = memo(function ChatRow({
   style,
   emotes,
   removed,
+  pinged = false,
+  onMenu,
   onUser,
   onModerate,
   timeoutMinutes = [],
 }: ChatRowProps) {
   const parts = useMemo(() => parseChatMessage(line.text, emotes), [line.text, emotes]);
   return (
-    <div className={`kd-chat-line${removed ? ' is-removed' : ''}`}>
+    <div
+      className={`kd-chat-line${removed ? ' is-removed' : ''}${pinged ? ' is-ping' : ''}`}
+      onContextMenu={(e) => {
+        if (!onMenu) return;
+        e.preventDefault();
+        onMenu(line, e.clientX, e.clientY);
+      }}
+    >
       {line.replyTo && <div className="kd-muted kd-chat-reply">↪ replying to @{line.replyTo}</div>}
       <span className="kd-muted kd-chat-time">{chatTime(line.at)}</span>
       {line.badges.map((badge, i) => (
@@ -186,12 +213,26 @@ export const ChatRow = memo(function ChatRow({
 
 export interface ChatPanelProps {
   chat: ChatState;
-  onSend?: (text: string) => Promise<DesktopActionOutcome>;
+  onSend?: (text: string, replyTo?: ChatReplyTarget) => Promise<DesktopActionOutcome>;
   roles?: readonly UserRole[];
   moderation?: Moderation;
   timeoutMinutes?: readonly number[];
+  onHide?: () => void;
   /** The signed-in account, whose own lines get no ban button. */
   myUsername?: string | null;
+}
+
+/** How many suggestions fit above the box. */
+const MAX_SUGGESTIONS = 8;
+
+/** The list above the box. `index` is the one in the box now, or -1 before Tab. */
+interface Completing {
+  items: Completion[];
+  index: number;
+  start: number;
+  end: number;
+  /** What was typed, to put back with Escape. */
+  typed: string;
 }
 
 /** Kick refuses to moderate the streamer, and nobody bans themselves. */
@@ -230,6 +271,7 @@ export function ChatPanel({
   roles = [],
   moderation,
   timeoutMinutes = [],
+  onHide,
   myUsername = null,
 }: ChatPanelProps) {
   const logRef = useRef<HTMLDivElement | null>(null);
@@ -242,13 +284,23 @@ export function ChatPanel({
   const [held, setHeld] = useState(false);
   const [input, setInput] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<'chat' | 'log'>('chat');
+  const [view, setView] = useState<'chat' | 'log' | 'chatters'>('chat');
   const [modesOpen, setModesOpen] = useState(false);
   const [modBusy, setModBusy] = useState(false);
   const [cardUser, setCardUser] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const [notice, setNotice] = useState<{ text: string; undo?: ChatModRequest } | null>(null);
   const [ownDeletes, setOwnDeletes] = useState<ReadonlySet<string>>(() => new Set());
+
+  const [menu, setMenu] = useState<{ line: ChatLine; x: number; y: number } | null>(null);
+  const [replyTo, setReplyTo] = useState<ChatLine | null>(null);
+  const [completing, setCompleting] = useState<Completing | null>(null);
+  /** Kick emotes put in from the list, by name, with the code Kick needs. */
+  const pickedRef = useRef(new Map<string, string>());
+  /** Where the caret goes once the new text is in the box. */
+  const caretRef = useRef<number | null>(null);
+  const chatters = useChatters(chat.slug, chat.lines);
+  const names = useMemo(() => chatters.map((c) => c.name), [chatters]);
 
   const showLog = wantsModTools(roles);
   const canModerate = showLog && moderation?.canModerate === true;
@@ -275,6 +327,96 @@ export function ChatPanel({
     [ask],
   );
   const closeCard = useCallback(() => setCardUser(null), []);
+  const openMenu = useCallback(
+    (line: ChatLine, x: number, y: number) => {
+      setCompleting(null);
+      setMenu({ line, x, y });
+    },
+    [],
+  );
+  const closeMenu = useCallback(() => setMenu(null), []);
+
+  useLayoutEffect(() => {
+    const box = inputRef.current;
+    if (!box || caretRef.current === null) return;
+    box.focus();
+    box.setSelectionRange(caretRef.current, caretRef.current);
+    caretRef.current = null;
+    // Every render: filling in the same word again leaves the text as it was.
+  });
+
+  const copy = async (text: string, done: string): Promise<void> => {
+    setError(null);
+    try {
+      await navigator.clipboard.writeText(text);
+      setNotice({ text: done });
+    } catch {
+      setError('Could not copy the message');
+    }
+  };
+
+  const ping = (name: string): void => {
+    const before = input && !/\s$/.test(input) ? `${input} ` : input;
+    const next = `${before}@${name} `;
+    caretRef.current = next.length;
+    setCompleting(null);
+    setView('chat');
+    setInput(next);
+  };
+
+  /** Suggestions open by themselves after an @ or a colon, and on Tab otherwise. */
+  const suggest = (text: string, caret: number, asked: boolean): Completing | null => {
+    const word = wordAtCaret(text, caret);
+    if (!word || (!asked && !/^(@|:\w)/.test(word.text))) return null;
+    const items = completeWord(word.text, {
+      names,
+      // Commands such as /ban take a name, never an emote.
+      emotes: text.startsWith('/') ? {} : chat.emotes,
+      kickEmotes: text.startsWith('/') ? [] : chat.kickEmotes,
+    });
+    return items.length > 0
+      ? { items, index: -1, start: word.start, end: word.end, typed: text.slice(word.start, word.end) }
+      : null;
+  };
+
+  const complete = (list: Completing, index: number): void => {
+    const item = list.items[index];
+    if (!item) return;
+    const next = insertCompletion(input, list, item.insert);
+    if (item.token) pickedRef.current.set(item.insert, item.token);
+    else pickedRef.current.delete(item.insert);
+    caretRef.current = next.caret;
+    setInput(next.text);
+    setCompleting({ ...list, index, end: next.end });
+  };
+
+  const onInputKey = (e: ReactKeyboardEvent<HTMLInputElement>): void => {
+    if (e.nativeEvent.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key === 'Escape') {
+      if (completing) {
+        if (completing.index >= 0) {
+          caretRef.current = completing.start + completing.typed.length;
+          setInput(input.slice(0, completing.start) + completing.typed + input.slice(completing.end));
+        }
+        setCompleting(null);
+      } else if (replyTo) setReplyTo(null);
+      return;
+    }
+    const caret = e.currentTarget.selectionStart ?? input.length;
+    const arrow = e.key === 'ArrowDown' || e.key === 'ArrowUp';
+    if (e.key !== 'Tab' && !(arrow && completing)) return;
+    const list = completing ?? suggest(input, caret, true);
+    if (!list) {
+      // Nothing to fill in: keep the caret here unless the box is empty.
+      if (e.key === 'Tab' && !e.shiftKey && wordAtCaret(input, caret)) e.preventDefault();
+      return;
+    }
+    if (e.key === 'Tab' && e.shiftKey && list.index < 0) return;
+    e.preventDefault();
+    const back = e.key === 'ArrowUp' || e.shiftKey;
+    const count = list.items.length;
+    complete(list, back ? (Math.max(list.index, 0) - 1 + count) % count : (list.index + 1) % count);
+  };
 
   useEffect(() => {
     if (!notice) return undefined;
@@ -295,13 +437,28 @@ export function ChatPanel({
     setModesOpen(false);
     setView('chat');
     setOwnDeletes(new Set());
+    setMenu(null);
+    setReplyTo(null);
+    setCompleting(null);
+    pickedRef.current.clear();
   }, [chat.slug, setFollow]);
 
   // Scroll the chat box alone. scrollIntoView would also move the page.
   useEffect(() => {
     const log = logRef.current;
-    if (log && followRef.current && !held) log.scrollTop = log.scrollHeight;
-  }, [chat.lines, chat.emotes, chat.styles, chat.slug, view, held]);
+    if (log && followRef.current && !held && !menu) log.scrollTop = log.scrollHeight;
+  }, [chat.lines, chat.emotes, chat.styles, chat.slug, view, held, menu]);
+
+  // The box shrinks when suggestions or a reply open under it: stay on the newest line.
+  useEffect(() => {
+    const log = logRef.current;
+    if (!log || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => {
+      if (followRef.current) log.scrollTop = log.scrollHeight;
+    });
+    observer.observe(log);
+    return () => observer.disconnect();
+  }, []);
 
   const handleScroll = useCallback((): void => {
     const log = logRef.current;
@@ -315,6 +472,7 @@ export function ChatPanel({
   const send = async (): Promise<void> => {
     const text = input.trim();
     if (!text || !chat.slug) return;
+    setCompleting(null);
     const command = parseChatCommand(text);
     if (command) {
       if (command.kind === 'error') {
@@ -338,9 +496,21 @@ export function ChatPanel({
     setInput('');
     setError(null);
     setFollow(true);
-    const res = await onSend(text);
+    const answering = replyTo;
+    setReplyTo(null);
+    const encoded = encodePickedEmotes(text, pickedRef.current);
+    const res = await (answering && answering.senderId !== null
+      ? onSend(encoded, {
+          messageId: answering.id,
+          text: answering.text,
+          senderId: answering.senderId,
+          sender: answering.sender,
+          ...(answering.threadId ? { threadId: answering.threadId } : {}),
+        })
+      : onSend(encoded));
     if (!res.ok) {
       setError(res.error);
+      setReplyTo((current) => current ?? answering);
       // Give the text back rather than losing it, unless they typed on.
       setInput((current) => current || text);
     }
@@ -349,7 +519,7 @@ export function ChatPanel({
   return (
     <div className="kd-chat">
       <div className="kd-chat-head">
-        {showLog ? (
+        {chat.slug ? (
           <div className="kd-chat-tabs" role="tablist">
             <button
               type="button"
@@ -362,19 +532,31 @@ export function ChatPanel({
             <button
               type="button"
               role="tab"
-              aria-selected={view === 'log'}
-              onClick={() => setView('log')}
+              aria-selected={view === 'chatters'}
+              onClick={() => setView('chatters')}
             >
-              Mod log
-              {chat.log.length > 0 && <span className="kd-muted">{chat.log.length}</span>}
+              Chatters
             </button>
+            {showLog && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={view === 'log'}
+                onClick={() => setView('log')}
+              >
+                Mod log
+                {chat.log.length > 0 && <span className="kd-muted">{chat.log.length}</span>}
+              </button>
+            )}
             {canModerate && chat.modes && (
               <button
                 type="button"
+                title="Chat modes"
+                aria-label="Chat modes"
                 aria-expanded={modesOpen}
                 onClick={() => setModesOpen((open) => !open)}
               >
-                Modes
+                <Icon name="settings" />
               </button>
             )}
           </div>
@@ -383,7 +565,7 @@ export function ChatPanel({
         )}
         {chat.slug && (
           <span className="kd-muted kd-chat-status">
-            {held && view === 'chat'
+            {(held || menu) && view === 'chat'
               ? 'Paused'
               : chat.status === 'live'
               ? 'Live'
@@ -391,6 +573,17 @@ export function ChatPanel({
                 ? 'Reconnecting…'
                 : 'Connecting…'}
           </span>
+        )}
+        {onHide && (
+          <button
+            type="button"
+            className="kd-icon-btn"
+            title="Hide chat (C)"
+            aria-label="Hide chat"
+            onClick={onHide}
+          >
+            <Icon name="right" />
+          </button>
         )}
       </div>
       {modesOpen && canModerate && chat.modes && (
@@ -417,10 +610,11 @@ export function ChatPanel({
         {view === 'log' && (
           <ModLog entries={chat.log} ownDeletes={ownDeletes} onUser={setCardUser} />
         )}
+        {view === 'chatters' && <ChatterList chatters={chatters} onPick={ping} />}
         <div
           ref={logRef}
           className="kd-chat-log"
-          hidden={view === 'log'}
+          hidden={view !== 'chat'}
           onScroll={handleScroll}
           onMouseEnter={() => setHeld(canModerate)}
           onMouseLeave={() => setHeld(false)}
@@ -437,6 +631,8 @@ export function ChatPanel({
                 style={line.senderId === null ? undefined : chat.styles[line.senderId]}
                 emotes={chat.emotes}
                 removed={chat.removed.has(line.id)}
+                pinged={pingsUser(line, myUsername)}
+                onMenu={openMenu}
                 onUser={setCardUser}
                 onModerate={
                   canModerate && canActOn(line, myUsername) ? moderate : undefined
@@ -497,6 +693,53 @@ export function ChatPanel({
           ))}
         </ul>
       )}
+      {completing && (
+        <ul className="kd-chat-suggest" role="listbox" aria-label="Suggestions">
+          {(() => {
+            // Keep the chosen one in view without a scrollbar.
+            const first = Math.max(
+              0,
+              Math.min(completing.index - MAX_SUGGESTIONS + 1, completing.items.length - MAX_SUGGESTIONS),
+            );
+            return completing.items.slice(first, first + MAX_SUGGESTIONS).map((item, i) => (
+              <li key={item.key} role="option" aria-selected={first + i === completing.index}>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    complete(completing, first + i);
+                    setCompleting(null);
+                  }}
+                >
+                  {item.url && <img src={item.url} alt="" />}
+                  <span>{item.label}</span>
+                  {item.note && <span className="kd-muted">{item.note}</span>}
+                </button>
+              </li>
+            ));
+          })()}
+          <li className="kd-muted kd-chat-suggest-hint" role="presentation">
+            <kbd className="kd-kbd">Tab</kbd> to fill in, again for the next
+          </li>
+        </ul>
+      )}
+      {replyTo && (
+        <div className="kd-chat-replying">
+          <div>
+            <span>Replying to {replyTo.sender}</span>
+            <div className="kd-muted">{plainChatText(replyTo.text)}</div>
+          </div>
+          <button
+            type="button"
+            className="kd-icon-btn"
+            aria-label="Cancel reply"
+            onClick={() => setReplyTo(null)}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+      )}
       <form
         className="kd-chat-send"
         onSubmit={(e) => {
@@ -511,7 +754,14 @@ export function ChatPanel({
           aria-label="Chat message"
           value={input}
           disabled={!onSend || !chat.slug}
-          onChange={(e) => setInput(e.target.value)}
+          autoComplete="off"
+          onChange={(e) => {
+            const { value, selectionStart } = e.target;
+            setInput(value);
+            setCompleting(suggest(value, selectionStart ?? value.length, false));
+          }}
+          onKeyDown={onInputKey}
+          onBlur={() => setCompleting(null)}
         />
         <button
           type="submit"
@@ -521,6 +771,35 @@ export function ChatPanel({
           Chat
         </button>
       </form>
+      {menu && (
+        <MessageMenu
+          x={menu.x}
+          y={menu.y}
+          onClose={closeMenu}
+          items={[
+            {
+              label: 'Reply',
+              disabled: !onSend || menu.line.senderId === null || chat.removed.has(menu.line.id),
+              onSelect: () => {
+                setReplyTo(menu.line);
+                inputRef.current?.focus();
+              },
+            },
+            {
+              label: 'Copy message',
+              onSelect: () => void copy(plainChatText(menu.line.text), 'Message copied'),
+            },
+            {
+              label: 'Copy full message',
+              onSelect: () =>
+                void copy(
+                  `[${chatTime(menu.line.at)}] ${menu.line.sender}: ${plainChatText(menu.line.text)}`,
+                  'Full message copied',
+                ),
+            },
+          ]}
+        />
+      )}
     </div>
   );
 }

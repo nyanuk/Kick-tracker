@@ -1,5 +1,6 @@
+import type { ChannelInfo } from './channelInfo.js';
 import type { ChannelPicture } from './channelPictures.js';
-import type { ChatUpdate } from './chat.js';
+import type { ChatReplyTarget, ChatUpdate } from './chat.js';
 import type { ChatModRequest, ChatModResult } from './chatMod.js';
 import type {
   AccountSyncSummary,
@@ -274,7 +275,14 @@ export type DesktopRendererAction =
   | { type: 'AUTO_CHAT_UPDATE_CONFIG'; patch: Partial<AutoChatConfig> }
   | { type: 'AUTO_CHAT_SEND_NOW' }
   | { type: 'AUTO_CHAT_CLEAR_LOG' }
-  | { type: 'AUTO_CHAT_REPLY'; channelSlug: string; text: string; mentionId?: string | null }
+  | {
+      type: 'AUTO_CHAT_REPLY';
+      channelSlug: string;
+      text: string;
+      mentionId?: string | null;
+      /** The message this answers, when it is a reply. */
+      replyTo?: ChatReplyTarget;
+    }
   | { type: 'AUTO_CHAT_CLEAR_MENTIONS' }
   | { type: 'PHONE_LINK_PAIR' }
   | { type: 'PHONE_LINK_UNPAIR' }
@@ -331,6 +339,7 @@ export const IPC_CHANNELS = {
   CHAT_UPDATE: 'kick-desktop:chat-update',
   MODERATE_CHAT: 'kick-desktop:moderate-chat',
   CHANNEL_PICTURES: 'kick-desktop:channel-pictures',
+  CHANNEL_INFO: 'kick-desktop:channel-info',
 } as const;
 
 /** A newer version, and how far along installing it is. */
@@ -387,6 +396,8 @@ export interface KickDesktopApi {
   moderateChat(slug: string, request: ChatModRequest): Promise<ChatModResult>;
   /** Profile pictures and ids for the channel list, by slug. */
   channelPictures?(slugs: readonly string[]): Promise<Record<string, ChannelPicture>>;
+  /** What a channel shows under its stream. */
+  channelInfo?(slug: string): Promise<ChannelInfo | null>;
 }
 
 /**

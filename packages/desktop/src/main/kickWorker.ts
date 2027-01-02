@@ -40,6 +40,7 @@ import {
   type ChatHistoryLine,
   type ChatSendOutcome,
 } from './kickChat.js';
+import type { ChatReplyTarget } from '../shared/chat.js';
 import { moderateKickChat } from './kickModeration.js';
 import type { ChatModRequest, ChatModResult } from '../shared/chatMod.js';
 import { installResourceFilter, type ResourceFilterSession } from './resourceFilter.js';
@@ -2406,10 +2407,15 @@ export function createKickWorkerManager(options: KickWorkerManagerOptions): Kick
       return fetchChatHistory(channelId, resolveSessionFetch() ?? globalThis.fetch);
     },
 
-    async sendChatMessage(chatroomId: number, text: string): Promise<ChatSendOutcome> {
+    async sendChatMessage(
+      chatroomId: number,
+      text: string,
+      replyTo?: ChatReplyTarget,
+    ): Promise<ChatSendOutcome> {
       return sendKickChatMessage({
         chatroomId,
         text,
+        replyTo,
         sessionToken: decodeCookieToken(await readRawSessionToken()),
         fetchFn: resolveSessionFetch() ?? globalThis.fetch,
       });

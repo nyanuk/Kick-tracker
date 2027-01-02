@@ -4,6 +4,14 @@ All notable changes to Kicker (formerly Kick Tracker) are documented here.
 
 ## [Unreleased]
 
+### Added
+- Tab fills in names and emotes in chat. Suggestions open after an @ or a colon; press Tab again for the next one.
+- A Chatters list that remembers who wrote in each channel, to search for a name and ping it.
+- Right-click a message to reply, copy the message, or copy it with the time and name.
+- Chat can be folded away to the side, with the arrow in its corner or C.
+- Messages that mention you or answer you are highlighted.
+- Channel details under the stream: about text, followers, links, the streamer's own cards, and how long they have been live.
+
 ## [0.17.2] - 2027-01-02
 
 ### Added
