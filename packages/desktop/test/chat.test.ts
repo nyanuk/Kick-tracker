@@ -254,6 +254,17 @@ describe('live chat connection', () => {
       { action: 'timeout', by: 'ModA', target: 'bob', detail: '10m' },
       { action: 'unban', by: 'ModB', target: 'bob' },
     ]);
+    // The same raid on both feeds is one line.
+    ws.say(
+      push('StreamHostedEvent', { message: { numberOfViewers: 16 }, user: { id: 3, username: 'Rampik83' } }),
+      push('StreamHostEvent', { host_username: 'Rampik83', number_viewers: 16, optional_message: '' }),
+    );
+    await vi.advanceTimersByTimeAsync(200);
+    const raids = updates.flatMap((u) =>
+      u.type === 'lines' ? u.lines.filter((l) => l.event?.kind === 'raid') : [],
+    );
+    expect(raids).toMatchObject([{ sender: 'Rampik83', event: { kind: 'raid', viewers: 16 } }]);
+    expect(ws.sent.some((s) => s.includes('"chatrooms.99"'))).toBe(true);
     // A refused channel feed must not take the chat down with it.
     ws.say({ id: 4, error: { code: 103 } });
     expect(updates.some((u) => u.type === 'status' && u.status === 'polling')).toBe(false);

@@ -21,6 +21,8 @@ const POLL_MS = 3_000;
 /** The server pings every 25s; a socket silent for longer than this is dead. */
 const SILENCE_MS = 60_000;
 const MAX_RETRY_MS = 30_000;
+/** One raid can be announced on two feeds. */
+const RAID_REPEAT_MS = 30_000;
 
 type Json = Record<string, unknown>;
 
@@ -259,6 +261,7 @@ export function createLiveChat(options: LiveChatOptions): LiveChat {
     let attempt = 0;
     let pinnedId: string | null = null;
     let redeems = 0;
+    let lastRaid = { host: '', at: 0 };
     let live = false;
     let pending: ChatLine[] = [];
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -367,6 +370,30 @@ export function createLiveChat(options: LiveChatOptions): LiveChat {
         case 'PinnedMessageDeletedEvent':
           showPin(null);
           return;
+        // Kick's page listens for the first; the second is the same raid on the chat feed.
+        case 'StreamHostedEvent':
+        case 'StreamHostEvent': {
+          const host = asRecord(payload.user)?.username ?? payload.host_username;
+          const viewers = asRecord(payload.message)?.numberOfViewers ?? payload.number_viewers;
+          const said = payload.optional_message;
+          if (typeof host !== 'string' || !host) return;
+          const at = Date.now();
+          if (lastRaid.host === host && at - lastRaid.at < RAID_REPEAT_MS) return;
+          lastRaid = { host, at };
+          push([
+            {
+              id: `raid:${at}:${host}`,
+              at,
+              senderId: null,
+              sender: host,
+              color: null,
+              text: typeof said === 'string' ? said : '',
+              badges: [],
+              event: { kind: 'raid', viewers: Math.max(0, Number(viewers) || 0) },
+            },
+          ]);
+          return;
+        }
         case 'RewardRedeemedEvent': {
           const { username, reward_title: title, user_input: said, user_id: userId } = payload;
           if (typeof username !== 'string' || typeof title !== 'string') return;
@@ -480,6 +507,7 @@ export function createLiveChat(options: LiveChatOptions): LiveChat {
       const SUBSCRIBE_ID = 2;
       const CHANNEL_SUBSCRIBE_ID = 4;
       const EVENTS_SUBSCRIBE_ID = 5;
+      const RAIDS_SUBSCRIBE_ID = 6;
       const heard = (): void => {
         if (silenceTimer) clearTimeout(silenceTimer);
         silenceTimer = setTimeout(() => ws.close(), SILENCE_MS);
@@ -499,8 +527,14 @@ export function createLiveChat(options: LiveChatOptions): LiveChat {
         );
       };
       const handleReply = (reply: Json): void => {
-        // Without these feeds only mode changes and claimed rewards are missed; chat works.
-        if (reply.id === CHANNEL_SUBSCRIBE_ID || reply.id === EVENTS_SUBSCRIBE_ID) return;
+        // Without these feeds only mode changes, claimed rewards and raids are missed; chat works.
+        if (
+          reply.id === CHANNEL_SUBSCRIBE_ID ||
+          reply.id === EVENTS_SUBSCRIBE_ID ||
+          reply.id === RAIDS_SUBSCRIBE_ID
+        ) {
+          return;
+        }
         if (reply.error) {
           ws.close();
           return;
@@ -526,6 +560,13 @@ export function createLiveChat(options: LiveChatOptions): LiveChat {
             JSON.stringify({
               subscribe: { channel: `chatroom_${room.chatroomId}` },
               id: EVENTS_SUBSCRIBE_ID,
+            }),
+          );
+          // So do raids.
+          ws.send(
+            JSON.stringify({
+              subscribe: { channel: `chatrooms.${room.chatroomId}` },
+              id: RAIDS_SUBSCRIBE_ID,
             }),
           );
           return;

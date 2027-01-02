@@ -32,7 +32,11 @@ export interface ChatLine {
   /** What that message said. */
   replyText?: string;
   /** Set when this is not a message but something that happened in chat. */
-  event?: { kind: 'redeem'; title: string; color: string | null } | { kind: 'notice' };
+  event?:
+    | { kind: 'redeem'; title: string; color: string | null }
+    /** Another streamer sent their viewers here. Kick calls it a host. */
+    | { kind: 'raid'; viewers: number }
+    | { kind: 'notice' };
   /** The thread this line belongs to, needed to answer it. */
   threadId?: string;
 }

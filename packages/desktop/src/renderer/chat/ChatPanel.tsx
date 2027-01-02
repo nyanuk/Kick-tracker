@@ -136,7 +136,9 @@ export const ChatRow = memo(function ChatRow({
     return (
       <div
         className="kd-chat-line kd-chat-redeem"
-        style={{ borderLeftColor: line.event.color ?? '#A3A5A9' }}
+        style={{
+          borderLeftColor: (line.event.kind === 'redeem' && line.event.color) || '#A3A5A9',
+        }}
       >
         <div>
           <span className="kd-muted kd-chat-time">{chatTime(line.at)}</span>
@@ -147,7 +149,19 @@ export const ChatRow = memo(function ChatRow({
           >
             {line.sender}
           </button>{' '}
-          claimed <strong>{line.event.title}</strong>
+          {line.event.kind === 'raid' ? (
+            <>
+              raided with{' '}
+              <strong>
+                {line.event.viewers.toLocaleString('en-US')}{' '}
+                {line.event.viewers === 1 ? 'viewer' : 'viewers'}
+              </strong>
+            </>
+          ) : (
+            <>
+              claimed <strong>{line.event.title}</strong>
+            </>
+          )}
         </div>
         {line.text && <MessageText text={line.text} emotes={emotes} />}
       </div>

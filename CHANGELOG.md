@@ -4,6 +4,9 @@ All notable changes to Kicker (formerly Kick Tracker) are documented here.
 
 ## [Unreleased]
 
+### Added
+- Raids show up in chat, with who raided and how many viewers came along.
+
 ## [0.20.0] - 2027-01-02
 
 ### Changed

@@ -58,7 +58,7 @@ Chrome MV3 companion extension. npm workspaces monorepo.
   minute. Any extra parameter gets a 400; put a cache marker after `#`.
 - Rewards: `channels/<slug>/rewards` (public), `/points`, `POST /rewards/<id>/redeem` with a ULID
   `transaction_id`. Claims arrive as `RewardRedeemedEvent` on `chatroom_<id>`. The pin is
-  `pinned_message` in the chat history answer. Never claim for real in a test: it spends points.
+  `pinned_message` in the chat history answer. Raids are `StreamHostedEvent` on `chatrooms.<id>` (no `.v2`). Never claim for real in a test: it spends points.
 
 ## Conventions and gotchas
 - Updates: `src/main/autoUpdater.ts` runs the setup file with `/S --updated` (plus
