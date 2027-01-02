@@ -34,7 +34,7 @@ import { BadgeRadarTab } from './tabs/BadgeRadarTab.js';
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette.js';
 import { SetupGuide } from './components/SetupGuide.js';
 import { shouldOpenSetupGuideOnLaunch } from './components/setupGuideSteps.js';
-import { UpdateBanner } from './components/UpdateBanner.js';
+import { UpdateBanner, downloadPercent } from './components/UpdateBanner.js';
 import { ToastStack, useToasts } from './components/ToastStack.js';
 import { AccountSwitcher } from './components/AccountSwitcher.js';
 import {
@@ -925,6 +925,13 @@ export function DashboardApp({
       style={{ background: KICK_THEME.bg, color: KICK_THEME.colors.text }}
     >
       <header className="kd-topnav">
+        <UpdateBanner
+          update={visibleUpdate}
+          automatic={snapshot?.desktopConfig.autoUpdateEnabled ?? false}
+          busy={installingUpdate}
+          onInstall={() => void handleInstallUpdate()}
+          onDismiss={dismissUpdateBanner}
+        />
         <div className="kd-topnav-row">
           <button
             type="button"
@@ -965,6 +972,18 @@ export function DashboardApp({
           </nav>
 
           <div className="kd-topnav-actions">
+            {/* Put off, not forgotten: brings the strip back. */}
+            {appUpdate?.version && appUpdate.phase !== 'none' && !visibleUpdate && (
+              <button
+                type="button"
+                className="kd-btn kd-btn-sm kd-update-chip"
+                title={`Kicker ${appUpdate.version}`}
+                onClick={() => setDismissedUpdate(null)}
+              >
+                <span className="kd-update-dot" aria-hidden="true" />
+                {appUpdate.phase === 'downloading' ? `${downloadPercent(appUpdate)}%` : 'Update'}
+              </button>
+            )}
             <button
               type="button"
               className="kd-topnav-account kd-mono"
@@ -1202,16 +1221,6 @@ export function DashboardApp({
           </nav>
         )}
       </header>
-
-      {visibleUpdate && (
-        <UpdateBanner
-          update={visibleUpdate}
-          automatic={snapshot?.desktopConfig.autoUpdateEnabled ?? false}
-          busy={installingUpdate}
-          onInstall={() => void handleInstallUpdate()}
-          onDismiss={dismissUpdateBanner}
-        />
-      )}
 
       {status.xpStagnationWarning && (
         <div

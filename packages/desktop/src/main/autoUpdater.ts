@@ -5,9 +5,10 @@ import path from 'node:path';
 import type { AppUpdateStatus, DesktopUpdateCheckResult } from '../shared/ipc.js';
 import { INSTALLER_ASSET_NAME } from './appUpdater.js';
 
-const CHECK_INTERVAL_MS = 6 * 60 * 60_000;
-/** GitHub allows few anonymous requests an hour, so a failed check waits a while. */
-const RETRY_INTERVAL_MS = 30 * 60_000;
+const CHECK_INTERVAL_MS = 15 * 60_000;
+const RETRY_INTERVAL_MS = 5 * 60_000;
+/** Opening the window checks as well, unless that was just done. */
+const RECHECK_AFTER_MS = 2 * 60_000;
 const TICK_MS = 60_000;
 const FIRST_CHECK_DELAY_MS = 20_000;
 /** Often enough for the bar to look smooth, without flooding the window. */
@@ -48,6 +49,10 @@ export interface AutoUpdater {
   start: () => void;
   stop: () => void;
   tick: () => Promise<void>;
+  /** Ask GitHub now and show what it says; any download carries on afterwards. */
+  checkNow: () => Promise<DesktopUpdateCheckResult>;
+  /** The window was opened or came to the front. */
+  handleWindowActive: () => void;
   getStatus: () => AppUpdateStatus;
   /** Restart into the new version now. False when only the setup window can do it. */
   installNow: () => Promise<boolean>;
@@ -88,6 +93,8 @@ export function createAutoUpdater(options: AutoUpdaterOptions): AutoUpdater {
   let status: AppUpdateStatus = { phase: 'none', version: null, downloadUrl: null };
   let release: DesktopUpdateCheckResult | null = null;
   let nextCheckAt = 0;
+  let lastCheckAt = -Infinity;
+  let checking: Promise<DesktopUpdateCheckResult> | null = null;
   let preparing: Promise<boolean> | null = null;
   let restartRequested = false;
   let stoodDown = false;
@@ -126,23 +133,34 @@ export function createAutoUpdater(options: AutoUpdaterOptions): AutoUpdater {
     }
   };
 
-  const check = async (): Promise<void> => {
+  const runCheck = async (): Promise<DesktopUpdateCheckResult> => {
+    lastCheckAt = now();
     nextCheckAt = now() + CHECK_INTERVAL_MS;
     const result = await options.check();
     if (!result.ok) {
       nextCheckAt = now() + RETRY_INTERVAL_MS;
       log(`[update] check failed: ${result.error ?? 'unknown error'}`);
-      return;
+      return result;
     }
+    // A download is under way; anything newer than it is picked up by the next check.
+    if (preparing) return result;
     if (!result.updateAvailable || !result.downloadUrl) {
       release = null;
       removeInstaller();
       if (status.phase !== 'none') setPhase('none');
-      return;
+      return result;
     }
-    if (status.phase === 'ready' && result.sha256 === release?.sha256) return;
+    if (status.phase === 'ready' && result.sha256 === release?.sha256) return result;
     release = result;
     setPhase('available');
+    return result;
+  };
+
+  const check = (): Promise<DesktopUpdateCheckResult> => {
+    checking ??= runCheck().finally(() => {
+      checking = null;
+    });
+    return checking;
   };
 
   const prepare = (): Promise<boolean> => {
@@ -221,6 +239,16 @@ export function createAutoUpdater(options: AutoUpdaterOptions): AutoUpdater {
     },
     stop,
     tick,
+    checkNow: async () => {
+      const result = await check();
+      if (status.phase === 'available' && options.isEnabled() && !stoodDown) void prepare();
+      return result;
+    },
+    handleWindowActive: () => {
+      if (!timer || now() - lastCheckAt < RECHECK_AFTER_MS) return;
+      nextCheckAt = 0;
+      void tick();
+    },
     getStatus: () => status,
     installNow: async () => {
       if (!release) await check();

@@ -52,8 +52,8 @@ function normalizeToken(token?: string | null): string | null {
 }
 
 /**
- * The same answer from GitHub's ordinary web pages. The API allows 60 requests an
- * hour per internet address, which a shared address can use up without us.
+ * The answer from GitHub's ordinary web pages, which is asked first. The API allows
+ * 60 requests an hour per internet address, and a shared address uses that up.
  * The checksum is its own small file next to the installer.
  */
 async function checkWithoutApi(
@@ -102,6 +102,10 @@ export async function checkForAppUpdate(
     downloadUrl: null,
   };
 
+  // A token means a private repository, which has no public pages.
+  const fromWeb = authToken ? null : await checkWithoutApi(base, fetchImpl);
+  if (fromWeb && (!fromWeb.updateAvailable || fromWeb.sha256)) return fromWeb;
+
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json',
     'User-Agent': 'KickTracker',
@@ -114,6 +118,7 @@ export async function checkForAppUpdate(
   try {
     res = await fetchImpl(GITHUB_LATEST_RELEASE_API, { headers });
   } catch (err) {
+    if (fromWeb) return fromWeb;
     return {
       ...base,
       error: err instanceof Error ? err.message : 'Network error while checking for updates.',
@@ -121,10 +126,7 @@ export async function checkForAppUpdate(
   }
 
   if (!res.ok) {
-    if (res.status === 403 || res.status === 429) {
-      const fromWeb = await checkWithoutApi(base, fetchImpl);
-      if (fromWeb) return fromWeb;
-    }
+    if (fromWeb) return fromWeb;
     if ((res.status === 401 || res.status === 404) && !authToken) {
       return { ...base, error: PRIVATE_REPO_ERROR };
     }

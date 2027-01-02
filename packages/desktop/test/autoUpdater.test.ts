@@ -177,7 +177,61 @@ describe('automatic updates', () => {
     expect(launch).not.toHaveBeenCalled();
   });
 
-  it('asks GitHub again after half an hour when a check fails', async () => {
+  it('finds a version published while the app is open within 15 minutes', async () => {
+    let clock = 0;
+    let latest = '1.0.0';
+    const check = vi.fn(async () => ({
+      ok: true,
+      currentVersion: '1.0.0',
+      latestVersion: latest,
+      updateAvailable: latest !== '1.0.0',
+      releaseUrl: '',
+      downloadUrl: 'https://github.com/x/file',
+      sha256: SHA,
+    }));
+    const { updater } = setup({ check, now: () => clock });
+    await updater.tick();
+    expect(updater.getStatus().phase).toBe('none');
+    latest = '1.1.0';
+    clock = 16 * 60_000;
+    await updater.tick();
+    expect(updater.getStatus()).toMatchObject({ phase: 'ready', version: '1.1.0' });
+  });
+
+  it('shows what a check by hand finds, without disturbing a running download', async () => {
+    let finish = (): void => undefined;
+    const download = vi.fn(async (_url: string, to: string) => {
+      await new Promise<void>((resolve) => (finish = resolve));
+      await fs.writeFile(path.join(to, ASSET), FILE);
+      return path.join(to, ASSET);
+    });
+    const { updater } = setup({ download });
+    expect((await updater.checkNow()).updateAvailable).toBe(true);
+    expect(updater.getStatus().phase).toBe('downloading');
+    await updater.checkNow();
+    expect(updater.getStatus().phase).toBe('downloading');
+    expect(download).toHaveBeenCalledTimes(1);
+    finish();
+    await vi.waitFor(() => expect(updater.getStatus().phase).toBe('ready'));
+  });
+
+  it('checks when the window is opened, but not over and over', async () => {
+    let clock = 0;
+    const { updater, check } = setup({ now: () => clock });
+    updater.handleWindowActive();
+    expect(check).not.toHaveBeenCalled();
+    updater.start();
+    updater.handleWindowActive();
+    updater.handleWindowActive();
+    expect(check).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(updater.getStatus().phase).toBe('ready'));
+    clock = 3 * 60_000;
+    updater.handleWindowActive();
+    expect(check).toHaveBeenCalledTimes(2);
+    updater.stop();
+  });
+
+  it('asks GitHub again after five minutes when a check fails', async () => {
     let clock = 0;
     const check = vi.fn(async () => ({
       ok: false,
@@ -190,10 +244,10 @@ describe('automatic updates', () => {
     }));
     const { updater } = setup({ check, now: () => clock });
     await updater.tick();
-    clock = 29 * 60_000;
+    clock = 4 * 60_000;
     await updater.tick();
     expect(check).toHaveBeenCalledTimes(1);
-    clock = 31 * 60_000;
+    clock = 6 * 60_000;
     await updater.tick();
     expect(check).toHaveBeenCalledTimes(2);
   });

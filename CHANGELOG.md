@@ -4,6 +4,13 @@ All notable changes to Kicker (formerly Kick Tracker) are documented here.
 
 ## [Unreleased]
 
+### Changed
+- New versions show up within 15 minutes, or when you open the window, instead of every 6 hours.
+- The update slides in along the top of the app. Later keeps an Update button next to Start farming.
+
+### Fixed
+- Update checks no longer depend on GitHub's hourly limit.
+
 ## [0.19.0] - 2027-01-02
 
 ### Added

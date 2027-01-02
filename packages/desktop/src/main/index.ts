@@ -652,6 +652,7 @@ if (!gotSingleInstanceLock) {
       // Deliver any snapshot held back while the window was hidden/minimized.
       win.on('show', flushDashboardSnapshot);
       win.on('restore', flushDashboardSnapshot);
+      win.on('focus', () => autoUpdaterRef?.handleWindowActive());
 
       win.on('closed', () => {
         if (dashboardWindow === win) {
@@ -1445,6 +1446,8 @@ if (!gotSingleInstanceLock) {
       IPC_CHANNELS.CHECK_FOR_UPDATES,
       async (event): Promise<DesktopUpdateCheckResult> => {
         assertFromDashboard(event);
+        // Through the updater, so what it finds also shows at the top of the app.
+        if (app.isPackaged && process.platform === 'win32') return autoUpdater.checkNow();
         const desktopConfig = await configStore.loadDesktopConfig();
         return checkForAppUpdate(app.getVersion(), desktopConfig.githubUpdateToken);
       },

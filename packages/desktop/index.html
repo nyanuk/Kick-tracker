@@ -3676,77 +3676,111 @@
         background: var(--kd-accent);
       }
 
-      .kd-update-banner {
+      /* A new version slides down from the top edge of the app, pushing the page along. */
+      .kd-update {
+        display: grid;
+        grid-template-rows: 1fr;
+        margin-inline: -20px;
+        font-size: 13px;
+        animation: kd-update-open 420ms var(--kd-ease) both;
+      }
+
+      .kd-shell-watch .kd-update {
+        margin-inline: -12px;
+      }
+
+      .kd-update.is-leaving {
+        animation: kd-update-close 240ms ease-in both;
+      }
+
+      .kd-update-clip {
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      .kd-update-strip {
+        position: relative;
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        justify-content: space-between;
-        gap: 12px 16px;
-        padding: 12px 16px;
-        border-radius: 12px;
-        border: 1px solid rgba(83, 252, 24, 0.42);
-        background: #17181A;
-        color: var(--kd-text, #D6D7D9);
-        font-size: 13px;
-        animation: kd-fade-up var(--kd-med) var(--kd-ease) both;
+        justify-content: center;
+        gap: 8px 24px;
+        padding: 8px 20px;
+        border-bottom: 1px solid #28292C;
+        background: #1D1E21;
+        animation: kd-update-drop 420ms var(--kd-ease) both;
       }
 
-      .kd-update-banner-text {
+      .kd-update-text {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
-        gap: 12px;
-        min-width: 0;
-        flex: 1 1 260px;
+        gap: 4px 12px;
+        font-variant-numeric: tabular-nums;
+        animation: kd-fade-up 320ms var(--kd-ease) 120ms both;
       }
 
-      .kd-update-banner-text strong {
-        color: var(--kd-accent);
+      .kd-update-text strong {
+        font-weight: 600;
+        color: #EDEEEF;
       }
 
-      .kd-update-banner-dot {
+      .kd-update-dot {
         flex: none;
         width: 8px;
         height: 8px;
         border-radius: 50%;
-        background: var(--kd-accent);
+        background: #53FC18;
+        animation: kd-update-dot 360ms var(--kd-ease) 300ms both;
       }
 
-      .kd-update-banner-actions {
+      .kd-update-actions {
         display: flex;
-        flex-wrap: wrap;
         gap: 8px;
       }
 
-      .kd-update-banner-amount {
-        align-self: center;
-        color: #A3A5A9;
-        font-size: 12px;
-        font-variant-numeric: tabular-nums;
+      /* Along the bottom edge; each step glides into the next, so it never jumps. */
+      .kd-update-bar {
+        position: absolute;
+        inset: auto 0 -1px;
+        height: 2px;
+        margin: 0;
+        border-radius: 0;
       }
 
-      .kd-update-banner-bar {
-        flex: 1 0 100%;
-      }
-
-      /* Each step glides into the next one, so the bar never jumps. */
-      .kd-update-banner-bar .kd-bar-fill {
-        background: var(--kd-accent);
+      .kd-update-bar .kd-bar-fill {
+        background: #53FC18;
+        border-radius: 0;
         transition: width 400ms linear;
       }
 
-      .kd-update-banner-compact {
-        padding: 8px 12px;
-        font-size: 12px;
+      .kd-update-bar .kd-bar-fill::after {
+        display: none;
       }
 
-      @media (max-width: 560px) {
-        .kd-update-banner-actions {
-          width: 100%;
-        }
+      .kd-update-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        animation: kd-pop-in 240ms var(--kd-ease) both;
+      }
 
-        .kd-update-banner-actions .kd-btn {
-          flex: 1 1 0;
-        }
+      @keyframes kd-update-open {
+        from { grid-template-rows: 0fr; }
+      }
+
+      @keyframes kd-update-close {
+        to { grid-template-rows: 0fr; opacity: 0; }
+      }
+
+      @keyframes kd-update-drop {
+        from { transform: translateY(-100%); }
+      }
+
+      @keyframes kd-update-dot {
+        from { transform: scale(0); }
       }
 
       /* ===================== Layout v2: workspaces, subfolders & calm cards ===================== */

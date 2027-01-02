@@ -85,9 +85,10 @@ describe('checkForAppUpdate', () => {
     const fetchMock = mockFetch(() => jsonResponse(RELEASE_BODY));
     const result = await checkForAppUpdate('0.2.0', null, asFetch(fetchMock));
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0]?.[0]).toBe(GITHUB_LATEST_RELEASE_API);
-    const headers = headersOf(fetchMock);
+    // The web page comes first; here it does not help, so the API is asked.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(GITHUB_LATEST_RELEASE_API);
+    const headers = headersOf(fetchMock, 1);
     expect(headers.Accept).toBe('application/vnd.github+json');
     expect(headers['User-Agent']).toBe('KickTracker');
     expect(headers.Authorization).toBeUndefined();
@@ -212,7 +213,7 @@ describe('downloadInstallerToTemp', () => {
   });
 });
 
-describe('when the GitHub API limit is used up', () => {
+describe('reading the release pages', () => {
   const SHA = 'a'.repeat(64);
   const limited = (sum: Response) =>
     vi.fn(async (input: string | URL | Request) => {
@@ -235,6 +236,15 @@ describe('when the GitHub API limit is used up', () => {
       downloadUrl: INSTALLER_BROWSER_URL,
       sha256: SHA,
     });
+  });
+
+  it('leaves the API alone when the pages have the answer', async () => {
+    const fetchImpl = limited(new Response(SHA));
+    await checkForAppUpdate('0.2.0', null, fetchImpl);
+    await checkForAppUpdate('0.3.0', null, fetchImpl);
+    const asked = vi.mocked(fetchImpl).mock.calls.map(([url]) => String(url));
+    expect(asked).toHaveLength(3);
+    expect(asked.some((url) => url.includes('api.github.com'))).toBe(false);
   });
 
   it('still tells about the update when there is no checksum file', async () => {
