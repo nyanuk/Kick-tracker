@@ -4,6 +4,8 @@ All notable changes to Kicker (formerly Kick Tracker) are documented here.
 
 ## [Unreleased]
 
+## [0.17.2] - 2027-01-02
+
 ### Added
 - A progress bar that fills while an update downloads, with the size so far.
 
