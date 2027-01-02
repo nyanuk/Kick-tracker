@@ -3297,6 +3297,23 @@
         gap: 8px;
       }
 
+      .kd-update-banner-amount {
+        align-self: center;
+        color: #A3A5A9;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .kd-update-banner-bar {
+        flex: 1 0 100%;
+      }
+
+      /* Each step glides into the next one, so the bar never jumps. */
+      .kd-update-banner-bar .kd-bar-fill {
+        background: var(--kd-accent);
+        transition: width 400ms linear;
+      }
+
       .kd-update-banner-compact {
         padding: 8px 12px;
         font-size: 12px;

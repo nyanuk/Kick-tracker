@@ -242,3 +242,12 @@ describe('when the GitHub API limit is used up', () => {
     expect(result).toMatchObject({ ok: true, updateAvailable: true, sha256: null });
   });
 });
+
+it('reports download progress up to the full size', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kicker-progress-'));
+  tempDirs.push(dir);
+  const progress = vi.fn();
+  const body = new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Length': '3' } });
+  await downloadInstallerToTemp(INSTALLER_BROWSER_URL, dir, null, mockFetch(() => body), progress);
+  expect(progress).toHaveBeenLastCalledWith(3, 3);
+});

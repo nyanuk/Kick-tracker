@@ -34,6 +34,7 @@ import { BadgeRadarTab } from './tabs/BadgeRadarTab.js';
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette.js';
 import { SetupGuide } from './components/SetupGuide.js';
 import { shouldOpenSetupGuideOnLaunch } from './components/setupGuideSteps.js';
+import { UpdateBanner } from './components/UpdateBanner.js';
 import { ToastStack, useToasts } from './components/ToastStack.js';
 import { AccountSwitcher } from './components/AccountSwitcher.js';
 import {
@@ -1203,40 +1204,13 @@ export function DashboardApp({
       </header>
 
       {visibleUpdate && (
-        <div className="kd-update-banner" role="status">
-          <div className="kd-update-banner-text">
-            <span className="kd-update-banner-dot" aria-hidden="true" />
-            <span>
-              <strong>
-                {`Kicker ${visibleUpdate.version} ${visibleUpdate.phase === 'ready' ? 'is ready' : 'is available'}`}
-              </strong>{' '}
-              <span className="kd-muted">
-                {visibleUpdate.phase === 'downloading'
-                  ? 'Downloading'
-                  : visibleUpdate.phase === 'ready' && snapshot?.desktopConfig.autoUpdateEnabled
-                    ? 'Installs when Kicker is idle, or when you quit'
-                    : ''}
-              </span>
-            </span>
-          </div>
-          <div className="kd-update-banner-actions">
-            <button
-              type="button"
-              className="kd-btn kd-btn-primary"
-              disabled={installingUpdate || visibleUpdate.phase === 'downloading'}
-              onClick={() => void handleInstallUpdate()}
-            >
-              {visibleUpdate.phase === 'ready'
-                ? 'Restart to update'
-                : installingUpdate || visibleUpdate.phase === 'downloading'
-                  ? 'Downloading…'
-                  : 'Download and install'}
-            </button>
-            <button type="button" className="kd-btn" onClick={dismissUpdateBanner}>
-              Later
-            </button>
-          </div>
-        </div>
+        <UpdateBanner
+          update={visibleUpdate}
+          automatic={snapshot?.desktopConfig.autoUpdateEnabled ?? false}
+          busy={installingUpdate}
+          onInstall={() => void handleInstallUpdate()}
+          onDismiss={dismissUpdateBanner}
+        />
       )}
 
       {status.xpStagnationWarning && (

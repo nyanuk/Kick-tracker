@@ -182,6 +182,7 @@ export async function downloadInstallerToTemp(
   tempDir: string,
   token?: string | null,
   fetchImpl: typeof fetch = fetch,
+  onProgress?: (received: number, total: number) => void,
 ): Promise<string> {
   let parsed: URL;
   try {
@@ -204,7 +205,18 @@ export async function downloadInstallerToTemp(
   if (!res.ok) {
     throw new Error(`Installer download failed (HTTP ${res.status}).`);
   }
-  const data = Buffer.from(await res.arrayBuffer());
+  const total = Number(res.headers.get('content-length')) || 0;
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  const reader = res.body?.getReader();
+  while (reader) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    received += value.length;
+    onProgress?.(received, total);
+  }
+  const data = Buffer.concat(chunks);
   if (data.length === 0) {
     throw new Error('Downloaded installer is empty.');
   }

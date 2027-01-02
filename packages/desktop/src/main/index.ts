@@ -1272,7 +1272,8 @@ if (!gotSingleInstanceLock) {
       currentVersion: app.getVersion(),
       dir: updatesDir,
       check: () => checkForAppUpdate(app.getVersion(), currentConfig.githubUpdateToken),
-      download: (url, dir) => downloadInstallerToTemp(url, dir, currentConfig.githubUpdateToken),
+      download: (url, dir, onProgress) =>
+        downloadInstallerToTemp(url, dir, currentConfig.githubUpdateToken, fetch, onProgress),
       isEnabled: () => currentConfig.autoUpdateEnabled,
       isIdle: isIdleForUpdate,
       isWindowHidden: () => !dashboardOpenAtQuit,

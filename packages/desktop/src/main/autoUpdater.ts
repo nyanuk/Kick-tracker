@@ -10,6 +10,8 @@ const CHECK_INTERVAL_MS = 6 * 60 * 60_000;
 const RETRY_INTERVAL_MS = 30 * 60_000;
 const TICK_MS = 60_000;
 const FIRST_CHECK_DELAY_MS = 20_000;
+/** Often enough for the bar to look smooth, without flooding the window. */
+const PROGRESS_INTERVAL_MS = 250;
 /** An update that did not take twice is left for the user to install by hand. */
 const MAX_ATTEMPTS = 2;
 
@@ -26,7 +28,11 @@ export interface AutoUpdaterOptions {
   dir: string;
   check: () => Promise<DesktopUpdateCheckResult>;
   /** Downloads into `dir` and returns the file path. */
-  download: (downloadUrl: string, dir: string) => Promise<string>;
+  download: (
+    downloadUrl: string,
+    dir: string,
+    onProgress: (received: number, total: number) => void,
+  ) => Promise<string>;
   isEnabled: () => boolean;
   /** Nothing is farming or playing, and nobody is using the computer. */
   isIdle: () => boolean;
@@ -148,7 +154,14 @@ export function createAutoUpdater(options: AutoUpdaterOptions): AutoUpdater {
       try {
         if (!isVerified()) {
           setPhase('downloading');
-          await options.download(target.downloadUrl, dir);
+          let lastShownAt = -Infinity;
+          await options.download(target.downloadUrl, dir, (received, total) => {
+            const at = now();
+            if (at - lastShownAt < PROGRESS_INTERVAL_MS && received !== total) return;
+            lastShownAt = at;
+            status = { ...status, received, total };
+            options.onStatus();
+          });
         }
         if (!isVerified()) {
           removeInstaller();

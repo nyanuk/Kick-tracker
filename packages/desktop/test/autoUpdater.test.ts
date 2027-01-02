@@ -63,6 +63,29 @@ describe('automatic updates', () => {
     expect(launch).not.toHaveBeenCalled();
   });
 
+  it('reports how far the download is, without flooding the window', async () => {
+    const seen: number[] = [];
+    let clock = 0;
+    const { updater } = setup({
+      now: () => clock,
+      onStatus: () => {
+        const received = updater.getStatus().received;
+        if (received !== undefined) seen.push(received);
+      },
+      download: async (_url, to, onProgress) => {
+        for (let received = 10; received <= 100; received += 10) {
+          clock += 100;
+          onProgress(received, 100);
+        }
+        await fs.writeFile(path.join(to, ASSET), FILE);
+        return path.join(to, ASSET);
+      },
+    });
+    await updater.tick();
+    expect(seen).toEqual([10, 40, 70, 100]);
+    expect(updater.getStatus().received).toBeUndefined();
+  });
+
   it('restarts into the new version once idle', async () => {
     let idle = false;
     const { updater, quit, launch } = setup({ isIdle: () => idle });

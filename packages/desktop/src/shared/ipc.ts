@@ -338,6 +338,9 @@ export interface AppUpdateStatus {
   phase: 'none' | 'available' | 'downloading' | 'ready';
   version: string | null;
   downloadUrl: string | null;
+  /** Bytes so far while downloading; total is 0 when GitHub does not say. */
+  received?: number;
+  total?: number;
 }
 
 export interface DesktopUpdateCheckResult {
